@@ -564,12 +564,16 @@ wakes a tab before reading its citation tags, because a discarded tab has no doc
 read and would route to the note destination silently. The bridge cannot wake: that is
 `tabs_load`'s own gated act, and a read must never navigate as a side effect. So a discarded
 tab is refused outright (`tab-discarded`, with `tabs_load` as the remedy) rather than read.
-The exception is a PDF on a known paper host, whose citation data comes from the abstract
-page its URL maps to by a fixed table, never an address the agent gives, so a discarded one
-is filed ([#120](https://github.com/mlsimon734/tabglutton/issues/120)). A tab that is
-_loaded and still navigating_ is read, and a page whose `<head>` has not arrived carries no
-tags yet and is filed as a note. The window is the head's own load time; waking on the
-bridge's behalf would close it, and is the wrong trade.
+The exception is a tab whose URL alone resolves the paper (a PDF on a known paper host): its
+citation data is fetched from an address a fixed table derives from that URL, never one the
+agent gives, so a discarded one is filed
+([#120](https://github.com/mlsimon734/tabglutton/issues/120)). An ACM paper page is not an
+exception: ACM bot-checks the extension background, so its export and PDF are fetched from
+inside the tab's own page, which needs a document; a discarded ACM tab is refused like any
+other ([#134](https://github.com/mlsimon734/tabglutton/issues/134)). A tab that is _loaded and still
+navigating_ is read, and a page whose `<head>` has not arrived carries no tags yet and is
+filed as a note. The window is the head's own load time; waking on the bridge's behalf would
+close it, and is the wrong trade.
 
 A Zotero clip is `destination: "zotero"` with `confirmedBy: "browser"`, no `file` and no
 `vault`. Nothing is extracted: routing injects only a reader of the page's `citation_*` meta

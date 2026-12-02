@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { citationSnapshotFromHtml, landingPageVerdict } from "../src/landing-page.js";
 import {
-  citationSnapshotFromHtml,
-  landingPageVerdict,
-  type LandingPageResponse,
-} from "../src/landing-page.js";
-import { pdfPaperSource, type PdfPaperSource } from "../src/paper-source.js";
+  urlPaperSource,
+  type LandingPageSource,
+  type SourceResponse,
+} from "../src/paper-source.js";
 
 const NOW = "2026-12-01T00:00:00.000Z";
 
@@ -54,14 +54,14 @@ const OPENREVIEW_HTML = `<!DOCTYPE html><html><head><title>Forum | OpenReview</t
 <meta name="citation_conference_title" content="The Thirteenth International Conference on Learning Representations"/>
 </head><body><script>self.__next_f.push('<meta name="citation_title" content="decoy">')</script></body></html>`;
 
-function source(url: string): PdfPaperSource {
-  const found = pdfPaperSource(url);
-  if (!found) throw new Error(`${url} should resolve`);
+function source(url: string): LandingPageSource & { pdfUrl: string } {
+  const found = urlPaperSource(url);
+  if (found?.kind !== "landing-page") throw new Error(`${url} should resolve to a landing page`);
   return found;
 }
 
-function ok(finalUrl: string, html: string): LandingPageResponse {
-  return { status: 200, finalUrl, mitigated: null, html };
+function ok(finalUrl: string, text: string): SourceResponse {
+  return { status: 200, finalUrl, mitigated: null, contentType: "text/html", text };
 }
 
 describe("citationSnapshotFromHtml", () => {
@@ -174,23 +174,15 @@ describe("landingPageVerdict", () => {
     }
   });
 
-  test("a page that could not be read fails, and the sentence says how", () => {
+  test("OpenReview's challenge redirect and interstitial are bot checks", () => {
     const openReview = source("https://openreview.net/pdf?id=YicbFdNTTy");
-    const landing = openReview.landingUrl;
-    const answers: Array<[LandingPageResponse, string]> = [
-      [{ status: 403, finalUrl: landing, mitigated: "challenge", html: "" }, "bot check"],
-      [
-        ok("https://openreview.net/challenge?redirect=%2Fforum", "<title>Forum</title>"),
-        "bot check",
-      ],
-      [ok(landing, "<title>Verifying your browser</title>"), "bot check"],
-      [{ status: 404, finalUrl: landing, mitigated: null, html: "" }, "HTTP 404"],
-      [ok("https://login.example/sso?next=forum", OPENREVIEW_HTML), "login.example"],
-    ];
-    for (const [response, fragment] of answers) {
+    for (const response of [
+      ok("https://openreview.net/challenge?redirect=%2Fforum", "<title>Forum</title>"),
+      ok(openReview.landingUrl, "<title>Verifying your browser</title>"),
+    ]) {
       const verdict = landingPageVerdict(openReview, response, NOW);
       expect(verdict.kind).toBe("failed");
-      if (verdict.kind === "failed") expect(verdict.detail).toContain(fragment);
+      if (verdict.kind === "failed") expect(verdict.detail).toContain("bot check");
     }
   });
 

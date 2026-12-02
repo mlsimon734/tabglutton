@@ -5,7 +5,13 @@
 // break the Firefox background, which tsc emits unbundled — the bare specifier
 // is unresolvable in a Firefox module service worker and aborts registration.
 import { BridgeClient, type BridgeStatus } from "./bridge-client.js";
-import { BridgeMethodRunner, isHttpUrl, queryAllTabs, readUndoLog } from "./bridge-methods.js";
+import {
+  BridgeMethodRunner,
+  isHttpUrl,
+  queryAllTabs,
+  readUndoLog,
+  tabUrl,
+} from "./bridge-methods.js";
 import {
   digestCounts,
   type ClipMark,
@@ -50,15 +56,25 @@ import {
 } from "./clip-format.js";
 import { normalizeUrl, type NormalizeOpts } from "./normalize.js";
 import {
-  landingPageVerdict,
-  MAX_LANDING_PAGE_BYTES,
-  type LandingPageResponse,
-} from "./landing-page.js";
+  bytesFromBase64,
+  citationExportVerdict,
+  parsePageAnswer,
+  type PageAnswer,
+} from "./citation-export.js";
+import { landingPageVerdict } from "./landing-page.js";
 import {
+  acmExportRequest,
+  MAX_SOURCE_RESPONSE_BYTES,
   paperHostName,
-  pdfPaperSource,
+  sourceRemedy,
+  sourceResponseFailure,
+  tabExportSource,
+  urlPaperSource,
+  type CitationExportSource,
   type PaperHost,
-  type PdfPaperSource,
+  type SourceResponse,
+  type SourceVerdict,
+  type UrlPaperSource,
 } from "./paper-source.js";
 import {
   CLIP_ORIGINS,
@@ -372,7 +388,11 @@ const bridgeRunner = new BridgeMethodRunner({
   // citation data never navigates — `destinationForTab` is where the popup's
   // wake lives.
   zoteroCitation: async (tabId, url) => {
-    const destination = await zoteroDestination(tabId, pdfPaperSource(url), null);
+    const destination = await zoteroDestination(
+      tabId,
+      urlPaperSource(url) ?? tabExportSource(url),
+      null,
+    );
     if (destination === null) return null;
     // A page that could not be read is reported as such, never flattened into
     // "not a paper" — that `null` would file a paper into Obsidian.
@@ -1077,8 +1097,9 @@ function needsExtraction(destination: TabDestination): boolean {
  *
  * The wake has to come first because whether a page is a paper is read from
  * its live document's citation tags, and Devour's normal workload is a backlog
- * of discarded tabs, which have no document to read. A PDF on a known paper
- * host is the exception: its tags are read from the abstract page instead.
+ * of discarded tabs, which have no document to read. A tab that resolves from
+ * its URL (`urlPaperSource`) is the exception: its citation data is read from
+ * its host instead. An ACM tab is not: it is read through its own page.
  */
 async function destinationForTab(
   tabId: number,
@@ -1098,9 +1119,10 @@ async function destinationForTab(
   // missing Zotero fails loudly rather than silently going elsewhere.
   const forced = rule?.disposition === "zotero" ? { title, url } : null;
   const routesPapers = forced !== null || settings.zoteroRoutingEnabled;
-  // A PDF on a known paper host is read from its abstract page, not from the
-  // tab, so it needs no document and is not woken for one.
-  const paper = routesPapers ? pdfPaperSource(url) : null;
+  // A tab that resolves from its URL alone (a PDF on a known paper host) is
+  // read from its host, not from the tab, so it needs no document and is not
+  // woken for one.
+  const paper = routesPapers ? urlPaperSource(url) : null;
   if (paper) {
     const zotero = await zoteroDestination(tabId, paper, forced);
     if (zotero) return zotero;
@@ -1120,7 +1142,7 @@ async function destinationForTab(
       return { kind: "failed", reason: "extract-failed", detail: errorMessage(err) };
     }
     if (routesPapers) {
-      const zotero = await zoteroDestination(tabId, null, forced);
+      const zotero = await zoteroDestination(tabId, tabExportSource(url), forced);
       if (zotero) return zotero;
     }
   }
@@ -1160,29 +1182,36 @@ async function destinationForTab(
  * for papers to go to Zotero, and not knowing whether this is one is not
  * permission to file it somewhere else.
  *
- * `paper` is the tab's address as a PDF on a known paper host. That tab cannot
- * be read (Firefox's PDF viewer takes no injection), so its citation data comes
- * from the abstract page the address maps to (#120). Without one, the tab is
- * read.
+ * `paper` is the tab's address as a known paper. A PDF on a known paper host
+ * cannot be read (Firefox's PDF viewer takes no injection), so its citation
+ * data comes from the abstract page the address maps to, fetched by the
+ * background (#120). An ACM page carries none, and ACM refuses the background,
+ * so its export is fetched from inside the tab (#134). Without one, the tab's
+ * own tags are read.
  */
 async function zoteroDestination(
   tabId: number,
-  paper: PdfPaperSource | null,
+  paper: UrlPaperSource | CitationExportSource | null,
   forced: { title: string; url: string } | null,
 ): Promise<TabDestination | null> {
   if (paper) {
     const accessDate = new Date().toISOString();
-    let response: LandingPageResponse;
-    try {
-      response = await fetchLandingPage(paper.landingUrl);
-    } catch (err) {
-      return {
-        kind: "failed",
-        reason: "zotero-failed",
-        detail: await landingFetchFailure(paper.host, err),
-      };
+    let verdict: SourceVerdict;
+    if (paper.kind === "landing-page") {
+      let response: SourceResponse;
+      try {
+        response = await fetchSourceText(paper.landingUrl);
+      } catch (err) {
+        return {
+          kind: "failed",
+          reason: "zotero-failed",
+          detail: await sourceFetchFailure(paper.host, err),
+        };
+      }
+      verdict = landingPageVerdict(paper, response, accessDate);
+    } else {
+      verdict = await acmTabVerdict(tabId, paper, accessDate);
     }
-    const verdict = landingPageVerdict(paper, response, accessDate);
     if (verdict.kind === "citation") return { kind: "zotero", citation: verdict.citation };
     // A `zotero` rule files a page that is not a paper as a web page, here as
     // anywhere; a page that could not be read is not known to be that page.
@@ -1290,56 +1319,282 @@ async function fetchPdfBytes(url: string): Promise<Uint8Array<ArrayBuffer>> {
   }
 }
 
-/** An abstract page is small; a server that takes this long is not going to answer. */
-const LANDING_PAGE_FETCH_TIMEOUT_MS = 20_000;
+/** An abstract page or an export is small; a server that takes this long is not going to answer. */
+const SOURCE_FETCH_TIMEOUT_MS = 20_000;
 
 /**
  * A PDF tab's abstract page, fetched with the browser's own view of the site,
  * cookies included, so a host that has already let the user through its bot
- * check lets this through too. Only a landing URL `pdfPaperSource` derived from
- * the tab's own address ever reaches here. Reads at most
- * `MAX_LANDING_PAGE_BYTES` and stops: the tags are near the top.
+ * check lets this through too. Only an address `urlPaperSource` derived from
+ * the tab's own URL ever reaches here. Reads at most `MAX_SOURCE_RESPONSE_BYTES`
+ * and stops.
  */
-async function fetchLandingPage(url: string): Promise<LandingPageResponse> {
-  const signal = AbortSignal.timeout(LANDING_PAGE_FETCH_TIMEOUT_MS);
+async function fetchSourceText(url: string): Promise<SourceResponse> {
+  const signal = AbortSignal.timeout(SOURCE_FETCH_TIMEOUT_MS);
   const response = await fetch(url, { credentials: "include", signal });
   const base = {
     status: response.status,
     finalUrl: response.url,
     mitigated: response.headers.get("cf-mitigated"),
+    contentType: response.headers.get("Content-Type"),
   };
   if (!response.ok || !response.body) {
     await response.body?.cancel();
-    return { ...base, html: "" };
+    return { ...base, text: "" };
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  let html = "";
+  let text = "";
   let bytes = 0;
-  while (bytes < MAX_LANDING_PAGE_BYTES) {
+  while (bytes < MAX_SOURCE_RESPONSE_BYTES) {
     const { done, value } = await reader.read();
     if (done) break;
     bytes += value.byteLength;
-    html += decoder.decode(value, { stream: true });
+    text += decoder.decode(value, { stream: true });
   }
   await reader.cancel();
-  return { ...base, html: html + decoder.decode() };
+  return { ...base, text: text + decoder.decode() };
+}
+
+// Runs in the ACM tab's own page (`world: "MAIN"`) as a `scripting.executeScript`
+// `func`, so it is serialized and re-parsed there and may close over nothing.
+// The page's world is where ACM's clearance counts: the same POST and GET from
+// the extension background were answered 403 with `cf-mitigated: challenge`,
+// and from here 200 (measured 2026-12-02 in Firefox). Every argument is a plain
+// value built by the background from the tab's DOI, and the request is built
+// here, because a request object passed in through `args` was refused in
+// Firefox. It never throws: Chrome and Firefox report a thrown error
+// differently, so every outcome comes back as a tagged object, which
+// `parsePageAnswer` shape-checks. `base64` encodes the body for the PDF, since
+// Chrome returns results as JSON.
+async function fetchInPage(
+  url: string,
+  body: string | null,
+  encoding: "text" | "base64",
+  maxBytes: number,
+  timeoutMs: number,
+): Promise<
+  | {
+      kind: "response";
+      status: number;
+      finalUrl: string;
+      mitigated: string | null;
+      contentType: string | null;
+      text: string;
+    }
+  | { kind: "elsewhere" }
+  | { kind: "too-large" }
+  | { kind: "error"; name: string }
+> {
+  if (location.hostname !== "dl.acm.org") return { kind: "elsewhere" };
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+      ...(body === null
+        ? {}
+        : {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body,
+          }),
+    });
+    const head = {
+      status: response.status,
+      finalUrl: response.url,
+      mitigated: response.headers.get("cf-mitigated"),
+      contentType: response.headers.get("Content-Type"),
+    };
+    if (Number(response.headers.get("Content-Length")) > maxBytes) {
+      await response.body?.cancel();
+      return { kind: "too-large" };
+    }
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength > maxBytes) return { kind: "too-large" };
+    if (encoding === "text") {
+      return { kind: "response", ...head, text: new TextDecoder().decode(buffer) };
+    }
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let index = 0; index < bytes.length; index += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    }
+    return { kind: "response", ...head, text: btoa(binary) };
+  } catch (err) {
+    return { kind: "error", name: err instanceof Error ? err.name : "" };
+  }
+}
+
+const PAGE_FETCH_GRACE_MS = 5_000;
+
+/**
+ * Run `fetchInPage` in the tab and shape-check what it says. Rejects only when
+ * the injection itself fails, which is the caller's to word: an ACM PDF in
+ * Firefox's viewer takes no injection.
+ */
+async function fetchInAcmTab(
+  tabId: number,
+  request: { url: string; body: string | null },
+  encoding: "text" | "base64",
+  maxBytes: number,
+  timeoutMs: number,
+): Promise<PageAnswer | null> {
+  const injected = browser.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    func: fetchInPage,
+    args: [request.url, request.body, encoding, maxBytes, timeoutMs],
+  });
+  // The page's own timeout is only as good as the page's `fetch` and
+  // `AbortSignal`, which it can replace, so the background bounds the wait too.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs + PAGE_FETCH_GRACE_MS);
+  });
+  const results = await Promise.race([injected, late]).finally(() => clearTimeout(timer));
+  if (!results) return { kind: "error", timedOut: true };
+  // base64 is four characters for every three bytes.
+  return parsePageAnswer(results[0]?.result, encoding === "base64" ? maxBytes * 2 : maxBytes);
 }
 
 /**
- * Why the abstract page could not be fetched at all, in the user's terms. On
+ * The item an ACM tab files as, read through its own page: the export now, and
+ * the PDF at save time through `citation.fetchPdf`, from the same tab. Both
+ * addresses come from the tab's DOI (`acmExportRequest`, the source's
+ * `pdfUrl`); only the answers come from the page.
+ */
+async function acmTabVerdict(
+  tabId: number,
+  source: CitationExportSource,
+  accessDate: string,
+): Promise<SourceVerdict> {
+  const request = acmExportRequest(source.doi);
+  let answer: PageAnswer | null;
+  try {
+    answer = await fetchInAcmTab(
+      tabId,
+      request,
+      "text",
+      MAX_SOURCE_RESPONSE_BYTES,
+      SOURCE_FETCH_TIMEOUT_MS,
+    );
+  } catch (err) {
+    if ((await originsGrant(CLIP_ORIGINS)) === "missing") {
+      return { kind: "failed", detail: SITE_ACCESS_GONE_FOR_PAPER };
+    }
+    return { kind: "failed", detail: acmUninjectableDetail(source, errorMessage(err)) };
+  }
+  if (answer?.kind !== "response") {
+    return { kind: "failed", detail: acmPageProblem(source, answer) };
+  }
+  const verdict = citationExportVerdict(source, answer.response, accessDate);
+  if (verdict.kind !== "citation") return verdict;
+  return {
+    kind: "citation",
+    citation: { ...verdict.citation, fetchPdf: (url) => fetchAcmPdfInTab(tabId, source, url) },
+  };
+}
+
+/**
+ * A failed ACM PDF, said with what is true: the item is filed already, a
+ * re-clip attaches nothing, and `zotero_attach_pdf` refuses ACM, so only
+ * Zotero itself can add the PDF.
+ */
+function acmPdfFailure(why: string): Error {
+  return new Error(
+    `${why} The paper is filed without it; Zotero's Find Available PDF, or dragging the PDF onto the item in Zotero, adds it.`,
+  );
+}
+
+/**
+ * The paper's PDF, fetched from inside its tab when the save asks for it. The
+ * tab is read again first: a tab that has moved to another paper since routing
+ * must not supply this one's PDF. Size and the `%PDF-` check are the save's,
+ * as for every PDF.
+ */
+async function fetchAcmPdfInTab(
+  tabId: number,
+  source: CitationExportSource,
+  url: string,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const now = await browser.tabs.get(tabId).then(tabUrl, () => undefined);
+  if (tabExportSource(now)?.doi !== source.doi) {
+    throw acmPdfFailure("The tab no longer shows this paper, so its PDF was not attached.");
+  }
+  let answer: PageAnswer | null;
+  try {
+    answer = await fetchInAcmTab(
+      tabId,
+      { url, body: null },
+      "base64",
+      ZOTERO_MAX_PDF_BYTES,
+      PDF_FETCH_TIMEOUT_MS,
+    );
+  } catch (err) {
+    throw acmPdfFailure(
+      `Tabglutton could not run in the tab to fetch the PDF (${errorMessage(err)}), so none was attached.`,
+    );
+  }
+  // The item is already saved when this runs, so these say what happened to
+  // the PDF and nothing about the tab.
+  if (answer?.kind === "too-large") {
+    throw acmPdfFailure(
+      `The PDF is larger than ${ZOTERO_MAX_PDF_BYTES / (1024 * 1024)} MB, so it was not attached.`,
+    );
+  }
+  if (answer?.kind !== "response") {
+    const cause = answer?.kind === "error" && answer.timedOut ? " in time" : "";
+    throw acmPdfFailure(
+      `The PDF could not be fetched from inside the tab${cause}, so none was attached.`,
+    );
+  }
+  const failure = sourceResponseFailure(source, answer.response);
+  if (failure === "bot-check") {
+    throw acmPdfFailure("ACM answered the PDF request with a bot check, so no PDF was attached.");
+  }
+  if (failure) {
+    throw acmPdfFailure(
+      failure === "redirect"
+        ? "ACM sent the PDF request off its own site, so no PDF was attached."
+        : `ACM did not serve the PDF (HTTP ${failure.status}), so none was attached.`,
+    );
+  }
+  const bytes = bytesFromBase64(answer.response.text);
+  if (!bytes)
+    throw acmPdfFailure("The tab sent back something that is not a file, so no PDF was attached.");
+  return bytes;
+}
+
+/** An ACM tab that takes no injection, said with what the user can do instead. */
+function acmUninjectableDetail(source: CitationExportSource, engine: string): string {
+  return `Tabglutton could not run in this ACM Digital Library tab (${engine}), so it left the tab open. A PDF shown in the browser's own viewer cannot be read this way: open the paper's page ${source.landingUrl} and clip that tab instead.`;
+}
+
+/** What went wrong inside the tab before ACM answered, in the user's terms. */
+function acmPageProblem(source: CitationExportSource, answer: PageAnswer | null): string {
+  if (answer?.kind === "elsewhere") {
+    return "The tab is no longer on the ACM Digital Library, so Tabglutton could not read this paper's citation data and left the tab open.";
+  }
+  if (answer?.kind === "too-large") {
+    return "ACM Digital Library's citation export for this paper was larger than Tabglutton reads, so it left the tab open.";
+  }
+  const cause = answer?.kind === "error" && answer.timedOut ? " in time" : "";
+  return `Tabglutton could not fetch this paper's citation data from inside the ACM Digital Library tab${cause}, so it left the tab open. ${sourceRemedy(source)}`;
+}
+
+/**
+ * Why a citation source could not be fetched at all, in the user's terms. On
  * Chrome the site grant is optional and revocable, and without it the fetch
  * fails the way a site that is down does, so the grant is asked about before
  * the site is blamed — only once the fetch has failed, so a working run pays
  * nothing for it.
  */
-async function landingFetchFailure(host: PaperHost, err: unknown): Promise<string> {
+async function sourceFetchFailure(host: PaperHost, err: unknown): Promise<string> {
   const site = paperHostName(host);
   if (err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError")) {
-    return `${site} took longer than ${LANDING_PAGE_FETCH_TIMEOUT_MS / 1000} seconds to serve this paper's abstract page, so Tabglutton could not read its citation data and left the tab open. Try again later.`;
+    return `${site} took longer than ${SOURCE_FETCH_TIMEOUT_MS / 1000} seconds to serve this paper's citation data, so Tabglutton could not read it and left the tab open. Try again later.`;
   }
   if ((await originsGrant(CLIP_ORIGINS)) === "missing") return SITE_ACCESS_GONE_FOR_PAPER;
-  return `Tabglutton could not reach ${site} to read this paper's abstract page (${errorMessage(err)}), so it left the tab open. Try again once the site answers.`;
+  return `Tabglutton could not reach ${site} to read this paper's citation data (${errorMessage(err)}), so it left the tab open. Try again once the site answers.`;
 }
 
 type ExtractOutcome = { kind: "ok"; res: ClipCurrentResponse } | { kind: "threw"; err: unknown };

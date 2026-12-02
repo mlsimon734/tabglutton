@@ -272,7 +272,13 @@ export function saveCitationToZotero(
 
     if (!citation.pdfUrl) return { itemKey, pdf: "none" };
     try {
-      await attachPdf(itemKey, citation.pdfUrl, citation.item, options.fetchPdf, writeHeaders);
+      await attachPdf(
+        itemKey,
+        citation.pdfUrl,
+        citation.item,
+        citation.fetchPdf ?? options.fetchPdf,
+        writeHeaders,
+      );
       return { itemKey, pdf: "attached" };
     } catch (err) {
       // Even a key or instance failure: it fails the next save on its own, at

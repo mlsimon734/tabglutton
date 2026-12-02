@@ -62,7 +62,7 @@ import {
   updateDigest,
 } from "./digest-store.js";
 import type { NormalizeOpts } from "./normalize.js";
-import { pdfPaperSource } from "./paper-source.js";
+import { tabExportSource, urlPaperSource } from "./paper-source.js";
 import { getFilePlatformOnce } from "./platform.js";
 import { createTaskQueue, delay } from "./serialize.js";
 import type { ZoteroSaveReceipt } from "./zotero.js";
@@ -259,7 +259,7 @@ async function requireClipAccess(): Promise<void> {
  * there, so that stays a known limitation — narrow in practice, since triage
  * acts on tabs that came back from a listing and have long since committed.
  */
-function tabUrl(tab: browser.tabs.Tab): string | undefined {
+export function tabUrl(tab: browser.tabs.Tab): string | undefined {
   return tab.url || (tab as { pendingUrl?: string }).pendingUrl || undefined;
 }
 
@@ -1012,16 +1012,19 @@ export class BridgeMethodRunner {
    * Same routing function as the popup, but **not** the same precondition:
    * Devour wakes a tab before asking, and this cannot — waking is `tabs_load`'s
    * own gated act. A discarded tab is therefore refused outright rather than
-   * read, unless it is a PDF on a known paper host: that one's citation data is
-   * read from its abstract page, which needs no document (#120).
+   * read, unless it resolves from its URL (a PDF on a known paper host, #120):
+   * its citation data is fetched from its host, which needs no document. An
+   * ACM tab is not one of those: its export is fetched from inside its own page
+   * (#134), so it needs the document like any other read.
    */
   private async zoteroClip(tabId: number, settings: Settings): Promise<ZoteroClipResult | null> {
     if (!settings.zoteroRoutingEnabled) return null;
     // Ahead of the read, not after it: a discarded tab has no document to read
     // citation data from, and this already has the remedy for that.
     const listed = await getTabOrFail(tabId);
-    const fromAbstractPage = pdfPaperSource(listed.url) !== null;
-    const tab = fromAbstractPage ? listed : requireLoaded(listed, tabId);
+    const resolvesFromUrl = urlPaperSource(listed.url) !== null;
+    const acm = tabExportSource(listed.url) !== null;
+    const tab = resolvesFromUrl ? listed : requireLoaded(listed, tabId);
 
     let citation: ZoteroCitation | null;
     try {
@@ -1030,11 +1033,14 @@ export class BridgeMethodRunner {
       const message = errorMessage(first);
       // The background has already asked about the site grant for an abstract
       // page and said what happened.
-      if (fromAbstractPage) fail("zotero-failed", message);
+      if (resolvesFromUrl) fail("zotero-failed", message);
       // The read is an injection, so it fails the ways `readTab`'s does and
       // gets the same handling: the grant first, then one pause for a page
       // still swapping documents, then the engine's words.
       await requireClipAccess();
+      // An ACM tab is known to be a paper, and the background's sentence says
+      // what failed in the tab and what to do about it.
+      if (acm) fail("zotero-failed", message);
       if (!isNoInjectionTargetError(message)) {
         // Never a fallthrough to Obsidian. The user asked for papers to go to
         // Zotero, and "could not tell whether this is one" is not permission
