@@ -2,7 +2,15 @@
 
 All notable changes to Tabglutton are documented here.
 
-## [0.5.3](https://github.com/mlsimon734/tabglutton/compare/v0.5.2...v0.5.3) (unreleased)
+## [0.5.3](https://github.com/mlsimon734/tabglutton/compare/v0.5.2...v0.5.3) (2026-12-02)
+
+One thread: clearing a backlog of paper tabs into Zotero. PDF tabs on arXiv, OpenReview, ACL
+Anthology and PMLR, and ACM Digital Library pages, now file with their PDFs. An agent can name
+the collection for each paper, is told when a paper is already in the library, and can attach a
+missing PDF afterwards. The bridge protocol and the manifest's permissions are unchanged, so no
+running hub has to be stopped; the agent-facing parts need Gullet 0.5.3 as well.
+
+### Features
 
 - **PDF tabs from arXiv, OpenReview, ACL Anthology and PMLR now file to Zotero.** With Route
   papers to Zotero on, Tabglutton reads such a paper's details from its abstract page and saves
