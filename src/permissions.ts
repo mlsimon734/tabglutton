@@ -139,6 +139,15 @@ export const ZOTERO_ACCESS_GONE =
   "Tabglutton has no access to Zotero on this computer. Press Connect to Zotero in Tabglutton's settings, which asks for it.";
 
 /**
+ * What a routed clip says when a PDF tab's abstract page could not be fetched
+ * and the site grant turns out to be gone: on Chrome the grant is optional and
+ * revocable, and without it the fetch fails exactly the way a site that is down
+ * does.
+ */
+export const SITE_ACCESS_GONE_FOR_PAPER =
+  "Tabglutton has no access to sites, so it could not read this paper's abstract page and left the tab open. Devour asks for that access when it starts; allow it there, then try again.";
+
+/**
  * What the surfaces with no gesture say instead. Neither the background page
  * nor the bridge can ask for anything, so both name the one place that can —
  * and that name is only truthful because the options page reverts the

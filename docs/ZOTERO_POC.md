@@ -96,7 +96,8 @@ against the tag sets arXiv, ACL, and PMLR served on 2026-10-19.
 ## What it gives up against the Connector
 
 The Connector's roughly 600 translators recognised pages this route does not: any site without
-`citation_*` tags, and **standalone PDF tabs**, which no longer route to Zotero. It also loses
+`citation_*` tags, and **standalone PDF tabs** from any host but arXiv, OpenReview, ACL Anthology and
+PMLR, whose PDFs are read from their abstract pages ([#120](https://github.com/mlsimon734/tabglutton/issues/120)). It also loses
 arXiv's category tags, author comment, and version links; publisher fields only the BibTeX carries;
 the translators' per-site name order; PDFs behind a paywall the browser cannot fetch; and the
 Connector's "save to the current collection" UI. For papers on arXiv, OpenReview, and conference

@@ -50,9 +50,22 @@ import {
 } from "./clip-format.js";
 import { normalizeUrl, type NormalizeOpts } from "./normalize.js";
 import {
+  landingPageVerdict,
+  MAX_LANDING_PAGE_BYTES,
+  type LandingPageResponse,
+} from "./landing-page.js";
+import {
+  paperHostName,
+  pdfPaperSource,
+  type PaperHost,
+  type PdfPaperSource,
+} from "./paper-source.js";
+import {
+  CLIP_ORIGINS,
   DOWNLOADS_GONE,
   downloadsGrant,
   originsGrant,
+  SITE_ACCESS_GONE_FOR_PAPER,
   ZOTERO_ACCESS_GONE,
   ZOTERO_ORIGINS,
 } from "./permissions.js";
@@ -358,8 +371,8 @@ const bridgeRunner = new BridgeMethodRunner({
   // No wake: waking is `tabs_load`'s own gated act, and reading a page's
   // citation data never navigates — `destinationForTab` is where the popup's
   // wake lives.
-  zoteroCitation: async (tabId) => {
-    const destination = await zoteroDestination(tabId, null);
+  zoteroCitation: async (tabId, url) => {
+    const destination = await zoteroDestination(tabId, pdfPaperSource(url), null);
     if (destination === null) return null;
     // A page that could not be read is reported as such, never flattened into
     // "not a paper" — that `null` would file a paper into Obsidian.
@@ -1064,7 +1077,8 @@ function needsExtraction(destination: TabDestination): boolean {
  *
  * The wake has to come first because whether a page is a paper is read from
  * its live document's citation tags, and Devour's normal workload is a backlog
- * of discarded tabs, which have no document to read.
+ * of discarded tabs, which have no document to read. A PDF on a known paper
+ * host is the exception: its tags are read from the abstract page instead.
  */
 async function destinationForTab(
   tabId: number,
@@ -1078,6 +1092,19 @@ async function destinationForTab(
   // tabs would spend what discarding saved.
   if (rule?.disposition === "never-devour") return { kind: "never-devour", rule };
   if (rule?.disposition === "auto-close") return { kind: "auto-close" };
+  // A zotero rule names the destination outright, the same way a `vault`
+  // override names Obsidian, and holds whether or not routing is on: a page
+  // with no citation data still goes, as a web page. The save is where a
+  // missing Zotero fails loudly rather than silently going elsewhere.
+  const forced = rule?.disposition === "zotero" ? { title, url } : null;
+  const routesPapers = forced !== null || settings.zoteroRoutingEnabled;
+  // A PDF on a known paper host is read from its abstract page, not from the
+  // tab, so it needs no document and is not woken for one.
+  const paper = routesPapers ? pdfPaperSource(url) : null;
+  if (paper) {
+    const zotero = await zoteroDestination(tabId, paper, forced);
+    if (zotero) return zotero;
+  }
   // clipTab re-checks the scheme against its own fresh read and owns the error
   // message; this gate only keeps a tab that provably cannot be clipped from
   // being woken and probed for nothing. An address we cannot read yet is not
@@ -1092,13 +1119,8 @@ async function destinationForTab(
       // extract failure, which is what the Obsidian path always called it.
       return { kind: "failed", reason: "extract-failed", detail: errorMessage(err) };
     }
-    // A zotero rule names the destination outright, the same way a `vault`
-    // override names Obsidian, and holds whether or not routing is on: a page
-    // with no citation data still goes, as a web page. The save is where a
-    // missing Zotero fails loudly rather than silently going elsewhere.
-    const forced = rule?.disposition === "zotero";
-    if (forced || settings.zoteroRoutingEnabled) {
-      const zotero = await zoteroDestination(tabId, forced ? { title, url } : null);
+    if (routesPapers) {
+      const zotero = await zoteroDestination(tabId, null, forced);
       if (zotero) return zotero;
     }
   }
@@ -1137,11 +1159,38 @@ async function destinationForTab(
  * A page that cannot be read is a failure, never "not a paper": the user asked
  * for papers to go to Zotero, and not knowing whether this is one is not
  * permission to file it somewhere else.
+ *
+ * `paper` is the tab's address as a PDF on a known paper host. That tab cannot
+ * be read (Firefox's PDF viewer takes no injection), so its citation data comes
+ * from the abstract page the address maps to (#120). Without one, the tab is
+ * read.
  */
 async function zoteroDestination(
   tabId: number,
+  paper: PdfPaperSource | null,
   forced: { title: string; url: string } | null,
 ): Promise<TabDestination | null> {
+  if (paper) {
+    const accessDate = new Date().toISOString();
+    let response: LandingPageResponse;
+    try {
+      response = await fetchLandingPage(paper.landingUrl);
+    } catch (err) {
+      return {
+        kind: "failed",
+        reason: "zotero-failed",
+        detail: await landingFetchFailure(paper.host, err),
+      };
+    }
+    const verdict = landingPageVerdict(paper, response, accessDate);
+    if (verdict.kind === "citation") return { kind: "zotero", citation: verdict.citation };
+    // A `zotero` rule files a page that is not a paper as a web page, here as
+    // anywhere; a page that could not be read is not known to be that page.
+    if (verdict.kind === "not-a-paper" && forced) {
+      return { kind: "zotero", citation: webpageCitation(forced.title, forced.url, accessDate) };
+    }
+    return { kind: "failed", reason: "zotero-failed", detail: verdict.detail };
+  }
   let raw: unknown;
   try {
     const [injection] = await browser.scripting.executeScript({
@@ -1239,6 +1288,58 @@ async function fetchPdfBytes(url: string): Promise<Uint8Array<ArrayBuffer>> {
     }
     throw err;
   }
+}
+
+/** An abstract page is small; a server that takes this long is not going to answer. */
+const LANDING_PAGE_FETCH_TIMEOUT_MS = 20_000;
+
+/**
+ * A PDF tab's abstract page, fetched with the browser's own view of the site,
+ * cookies included, so a host that has already let the user through its bot
+ * check lets this through too. Only a landing URL `pdfPaperSource` derived from
+ * the tab's own address ever reaches here. Reads at most
+ * `MAX_LANDING_PAGE_BYTES` and stops: the tags are near the top.
+ */
+async function fetchLandingPage(url: string): Promise<LandingPageResponse> {
+  const signal = AbortSignal.timeout(LANDING_PAGE_FETCH_TIMEOUT_MS);
+  const response = await fetch(url, { credentials: "include", signal });
+  const base = {
+    status: response.status,
+    finalUrl: response.url,
+    mitigated: response.headers.get("cf-mitigated"),
+  };
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    return { ...base, html: "" };
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let html = "";
+  let bytes = 0;
+  while (bytes < MAX_LANDING_PAGE_BYTES) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    html += decoder.decode(value, { stream: true });
+  }
+  await reader.cancel();
+  return { ...base, html: html + decoder.decode() };
+}
+
+/**
+ * Why the abstract page could not be fetched at all, in the user's terms. On
+ * Chrome the site grant is optional and revocable, and without it the fetch
+ * fails the way a site that is down does, so the grant is asked about before
+ * the site is blamed — only once the fetch has failed, so a working run pays
+ * nothing for it.
+ */
+async function landingFetchFailure(host: PaperHost, err: unknown): Promise<string> {
+  const site = paperHostName(host);
+  if (err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    return `${site} took longer than ${LANDING_PAGE_FETCH_TIMEOUT_MS / 1000} seconds to serve this paper's abstract page, so Tabglutton could not read its citation data and left the tab open. Try again later.`;
+  }
+  if ((await originsGrant(CLIP_ORIGINS)) === "missing") return SITE_ACCESS_GONE_FOR_PAPER;
+  return `Tabglutton could not reach ${site} to read this paper's abstract page (${errorMessage(err)}), so it left the tab open. Try again once the site answers.`;
 }
 
 type ExtractOutcome = { kind: "ok"; res: ClipCurrentResponse } | { kind: "threw"; err: unknown };
