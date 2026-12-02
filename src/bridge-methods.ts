@@ -1101,9 +1101,17 @@ export class BridgeMethodRunner {
       destination: "zotero",
       confirmedBy: "browser",
       closed: false,
+      itemKey: receipt.itemKey,
       pdf: receipt.pdf,
       ...(receipt.pdfNote ? { pdfNote: receipt.pdfNote } : {}),
       ...(receipt.collection ? { collection: receipt.collection } : {}),
+      ...(receipt.existing
+        ? {
+            existing: true,
+            ...(receipt.matchedBy ? { matchedBy: receipt.matchedBy } : {}),
+            ...(receipt.collectionNote ? { collectionNote: receipt.collectionNote } : {}),
+          }
+        : {}),
     };
   }
 

@@ -611,6 +611,15 @@ that cannot happen: beside `vault`, with routing off, and on a tab with no citat
 `vault`, it is a parameter rather than a setting the agent can write. The contract is the tool
 description in `gullet/src/tools.ts`; the matching rules are `docs/ENGINEERING.md` §Zotero.
 
+▸ **A paper already in the library is reported, not filed twice**
+([#136](https://github.com/mlsimon734/tabglutton/issues/136)). The save looks for the paper
+before writing anything, and a match is `existing: true` with nothing written: no item, no
+PDF, no collection created or changed. `confirmedBy` stays `"browser"`, because the item was
+read from the library, which licenses the close exactly as a new save's read-back does. The
+fields are additive and need no capability: an older extension files a duplicate, which is
+less precise but not a wrong answer about what was asked. The result fields are the tool
+description in `gullet/src/tools.ts`; the identity rules are `docs/ENGINEERING.md` §Zotero.
+
 This did **not** move `BRIDGE_PROTO`. Nothing became mandatory on either end — an older
 extension never sends `"zotero"`, and a newer one meeting an older Gullet degrades in the
 safe direction rather than misreporting anything. Which degradation depends on how old: a

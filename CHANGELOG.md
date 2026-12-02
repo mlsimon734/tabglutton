@@ -23,6 +23,10 @@ All notable changes to Tabglutton are documented here.
   missing or ambiguous one files nothing and leaves the tab open. Your default collection in
   settings is unchanged, and Devour keeps using it
   ([#135](https://github.com/mlsimon734/tabglutton/issues/135)).
+- **A paper already in your Zotero library is no longer filed twice.** Before saving, Devour
+  and agent clips look for the paper by DOI, arXiv id, address, or title and first author. A
+  match writes nothing, the tab closes as for a new save, and Devour's summary says how many
+  were already there ([#136](https://github.com/mlsimon734/tabglutton/issues/136)).
 
 ## [0.5.2](https://github.com/mlsimon734/tabglutton/compare/v0.5.1...v0.5.2) (2026-11-02)
 
