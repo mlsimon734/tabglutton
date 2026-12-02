@@ -8,7 +8,8 @@ All notable changes to Tabglutton are documented here.
   papers to Zotero on, Tabglutton reads such a paper's details from its abstract page and saves
   it with the PDF you had open, even when the tab is unloaded. If the site answers with a bot
   check, the tab stays open and the message tells you to open the abstract page once and try
-  again. A PDF from any other site still stays open, as before
+  again; that includes an OpenReview tab left sitting on its "Verifying your browser" page, which
+  no longer falls through to your notes. A PDF from any other site still stays open, as before
   ([#120](https://github.com/mlsimon734/tabglutton/issues/120)).
 - **ACM Digital Library papers now file to Zotero.** With Route papers to Zotero on, an ACM
   paper tab (its abstract or full-text page) is saved as a full item with its PDF, read from

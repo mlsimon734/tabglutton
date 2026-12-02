@@ -1158,7 +1158,16 @@ async function destinationForTab(
       return { kind: "failed", reason: "extract-failed", detail: errorMessage(err) };
     }
     if (routesPapers) {
-      const zotero = await zoteroDestination(tabId, tabExportSource(url), forced);
+      // Read again: the wake may have landed where the listed URL did not say,
+      // such as OpenReview's bot check, or committed a URL Chrome had left empty.
+      // The woken URL feeds both routes that read from the URL: the no-wake
+      // table (a tab now parked on OpenReview's check) and ACM's in-tab route.
+      const woken = await browser.tabs.get(tabId).then(tabUrl, () => undefined);
+      const zotero = await zoteroDestination(
+        tabId,
+        urlPaperSource(woken) ?? tabExportSource(woken),
+        forced,
+      );
       if (zotero) return zotero;
     }
   }

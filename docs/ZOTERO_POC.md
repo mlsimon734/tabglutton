@@ -79,14 +79,21 @@ Testing 148 and Firefox 154, both headless, each passed the same run:
 - OpenReview served both headless browsers its "Verifying your browser" challenge, so the tab
   carried no citation tags and was correctly not routed. OpenReview's forum page does emit
   `citation_title`, `citation_author`, and `citation_pdf_url` (`app/forum/page.js` in
-  openreview-web), so a tab the user has open past the challenge should route — read from source,
-  not measured.
+  openreview-web), so a tab the user has open past the challenge routes: measured 2026-12-02 in a hand-driven
+  Firefox 154, where `tab_clip` on a forum tab filed the paper with its PDF attached.
 - `tab_clip` with `close: true` through a fresh Gullet on a private port, on arXiv 1810.04805:
   `destination: "zotero"`, `confirmedBy: "browser"`, `pdf: "attached"`, closed; the item and PDF
   were in the library.
 - A key Zotero does not know: `zotero-failed` with "Press Connect to Zotero … and choose Always
   Allow", tab kept open.
 - "Copy diagnostics" carried `zoteroConnected` and not the key.
+
+**Live, 2026-12-01, against Zotero 10.0.9** (`scratch-chrome/zotero-pdf-live.ts`, local only;
+Chrome for Testing 148 and Firefox 154, headless, through `tab_clip`): arXiv, ACL Anthology and PMLR
+PDF tabs filed through their abstract pages on both engines, a discarded one included, each PDF's
+MD5 matching the file on disk. OpenReview and ACM challenged both automated browsers, so their
+routes failed `zotero-failed` with the bot-check sentence and kept the tab; they are measured only
+from a signed-in Chrome page. Details in `docs/ENGINEERING.md` §Zotero.
 
 **Unit-tested only:** the Connect flow (Always Allow, Allow, Deny, rate limit) and the options
 switch's permission request, because both need a person to click; the status table for `401`,
