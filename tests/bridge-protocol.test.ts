@@ -20,6 +20,7 @@ import {
   orderedBridgePortCandidates,
   parseMessage,
   parseTabClipParams,
+  parseZoteroAttachPdfParams,
   parseTabReadParams,
   parseTabsCloseParams,
   parseTabsListParams,
@@ -520,6 +521,34 @@ describe("parseTabClipParams()", () => {
     expect(() => parseTabClipParams({ tabId: 3, vault: "Notes", collection: "Vision" })).toThrow(
       BridgeRequestError,
     );
+  });
+});
+
+describe("parseZoteroAttachPdfParams()", () => {
+  test("takes exactly one of itemKey, doi, or url, trimmed", () => {
+    expect(parseZoteroAttachPdfParams({ itemKey: " ABCD2345 " })).toEqual({ itemKey: "ABCD2345" });
+    expect(parseZoteroAttachPdfParams({ doi: "10.1/x" })).toEqual({ doi: "10.1/x" });
+    expect(parseZoteroAttachPdfParams({ url: "https://arxiv.org/abs/1" })).toEqual({
+      url: "https://arxiv.org/abs/1",
+    });
+  });
+
+  test("reads null as an omitted field", () => {
+    expect(parseZoteroAttachPdfParams({ itemKey: null, doi: "10.1/x", url: null })).toEqual({
+      doi: "10.1/x",
+    });
+  });
+
+  test("refuses none, two, a blank, or a non-web url", () => {
+    for (const raw of [
+      {},
+      { itemKey: null },
+      { itemKey: "A", doi: "B" },
+      { doi: " " },
+      { url: "file:///x" },
+    ]) {
+      expect(() => parseZoteroAttachPdfParams(raw)).toThrow(BridgeRequestError);
+    }
   });
 });
 

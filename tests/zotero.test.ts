@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { md5Hex } from "../src/md5.js";
 import {
+  attachPdfToLibraryItem,
   connectZotero,
   failureForStatus,
   saveCitationToZotero,
+  ZOTERO_SAVE_CONCURRENCY,
   ZOTERO_LOCAL_ORIGIN,
   ZoteroError,
   zoteroReachability,
   type ZoteroFailureKind,
+  type ZoteroAttachOptions,
   type ZoteroSaveOptions,
 } from "../src/zotero.js";
 import type { ZoteroCitation } from "../src/zotero-item.js";
@@ -470,6 +473,24 @@ describe("saveCitationToZotero()", () => {
       expect(receipt.pdfNote).toContain("without a PDF");
     });
 
+    test("a PDF attachment with no file here is not claimed to be either cause", async () => {
+      fakeZotero("S-exists-nolocal", undefined, {
+        items: {
+          OLD: library.OLD,
+          NOFILE23: {
+            itemType: "attachment",
+            parentItem: "OLD",
+            linkMode: "imported_url",
+            contentType: "application/pdf",
+          },
+        },
+      });
+      const receipt = await save();
+      expect(receipt).toMatchObject({ existing: true, pdf: "none" });
+      expect(receipt.pdfNote).toContain("no file on this machine");
+      expect(receipt.pdfNote).toContain("zotero_attach_pdf");
+    });
+
     test("a paper only in the trash is filed again", async () => {
       const seen = fakeZotero("S-trash", undefined, {
         items: { OLD: { ...library.OLD, deleted: true } },
@@ -614,6 +635,182 @@ describe("saveCitationToZotero()", () => {
         }),
       ),
     ).toBe("refused");
+  });
+});
+
+describe("attachPdfToLibraryItem()", () => {
+  const PAPER = "PAPER234";
+  const paperData = {
+    itemType: "preprint",
+    title: "Attention Is All You Need",
+    creators: [{ creatorType: "author", lastName: "Vaswani" }],
+    url: "https://arxiv.org/abs/1706.03762",
+    DOI: "10.48550/arXiv.1706.03762",
+  };
+  const options: ZoteroAttachOptions = {
+    key: "good-key",
+    fetchPdf: async () => PDF,
+    pdfAddress: async () => "https://arxiv.org/pdf/1706.03762",
+  };
+  const attachmentPosts = (seen: Seen[]): Seen[] =>
+    seen.filter(
+      (req) =>
+        req.method === "POST" &&
+        req.path === "/api/users/0/items" &&
+        String(req.body).includes('"attachment"'),
+    );
+
+  test("attaches the PDF the item's own data leads to, and says where it came from", async () => {
+    const seen = fakeZotero("S-attach", undefined, { items: { [PAPER]: paperData } });
+    expect(await attachPdfToLibraryItem({ itemKey: PAPER }, options)).toEqual({
+      itemKey: PAPER,
+      title: "Attention Is All You Need",
+      pdf: "attached",
+      pdfUrl: "https://arxiv.org/pdf/1706.03762",
+    });
+    expect(attachmentPosts(seen).length).toBe(1);
+  });
+
+  test("an item holding a PDF file is left alone, linked files included", async () => {
+    const seen = fakeZotero("S-has", undefined, {
+      items: {
+        [PAPER]: paperData,
+        LINKED23: {
+          itemType: "attachment",
+          parentItem: PAPER,
+          linkMode: "linked_file",
+          contentType: "application/pdf",
+        },
+      },
+    });
+    expect((await attachPdfToLibraryItem({ itemKey: PAPER }, options)).pdf).toBe(
+      "already-attached",
+    );
+    expect(seen.filter((req) => req.method !== "GET")).toEqual([]);
+  });
+
+  // Fresh per test: the fake records an upload on the seeded object itself.
+  const noLocalFile = (): Record<string, Record<string, unknown>> => ({
+    [PAPER]: paperData,
+    EMPTY234: {
+      itemType: "attachment",
+      parentItem: PAPER,
+      linkMode: "imported_url",
+      contentType: "application/pdf",
+    },
+  });
+  const refuseUpload =
+    (serverId: string, text: string) =>
+    (req: Seen): Response | undefined =>
+      req.path === "/api/users/0/items/EMPTY234/file"
+        ? new Response(text, { status: 412, headers: { "Zotero-Server-ID": serverId } })
+        : undefined;
+
+  test("an attachment whose upload never arrived is filled, not joined by a second", async () => {
+    const seen = fakeZotero("S-empty", undefined, { items: noLocalFile() });
+    expect((await attachPdfToLibraryItem({ itemKey: PAPER }, options)).pdf).toBe("attached");
+    expect(attachmentPosts(seen)).toEqual([]);
+    expect(seen.some((req) => req.path === "/api/users/0/items/EMPTY234/file")).toBe(true);
+  });
+
+  test("an attachment whose file synced elsewhere is already attached, not a changed server", async () => {
+    const seen = fakeZotero(
+      "S-synced",
+      refuseUpload("S-synced", "If-None-Match: * set but file exists"),
+      { items: noLocalFile() },
+    );
+    const receipt = await attachPdfToLibraryItem({ itemKey: PAPER }, options);
+    expect(receipt.pdf).toBe("already-attached");
+    expect(receipt.pdfNote).toContain("not downloaded on this machine");
+    expect(attachmentPosts(seen)).toEqual([]);
+    expect(seen.some((req) => req.path.startsWith("/api/local/uploads/"))).toBe(false);
+  });
+
+  test("a server-id 412 on the same request is still a changed server", async () => {
+    fakeZotero("S-sid", refuseUpload("S-sid", "Zotero-Server-ID does not match this server"), {
+      items: noLocalFile(),
+    });
+    expect(await kindOf(attachPdfToLibraryItem({ itemKey: PAPER }, options))).toBe(
+      "server-changed",
+    );
+  });
+
+  test("a DOI named with a resolver prefix finds the item", async () => {
+    fakeZotero("S-prefix", undefined, {
+      items: { [PAPER]: { ...paperData, url: "", DOI: "10.18653/v1/N19-1423" } },
+    });
+    expect(
+      (await attachPdfToLibraryItem({ doi: "https://doi.org/10.18653/v1/N19-1423" }, options))
+        .itemKey,
+    ).toBe(PAPER);
+  });
+
+  test("a DOI two items carry is refused, listing both keys", async () => {
+    fakeZotero("S-twodoi", undefined, {
+      items: { [PAPER]: paperData, COPY2345: { ...paperData, title: "Copy" } },
+    });
+    const failure = attachPdfToLibraryItem({ doi: "10.48550/arXiv.1706.03762" }, options);
+    expect(await kindOf(failure)).toBe("item");
+    await expect(failure).rejects.toThrow(`${PAPER}, COPY2345`);
+  });
+
+  test("a note, a trashed item, or an unknown key attaches nothing", async () => {
+    const seen = fakeZotero("S-notpaper", undefined, {
+      items: {
+        NOTE2345: { itemType: "note", note: "x" },
+        TRASH234: { ...paperData, deleted: true },
+      },
+    });
+    for (const itemKey of ["NOTE2345", "TRASH234", "GONE2345", "../../x"]) {
+      expect(await kindOf(attachPdfToLibraryItem({ itemKey }, options))).toBe("item");
+    }
+    expect(seen.filter((req) => req.method !== "GET")).toEqual([]);
+  });
+
+  test("waits for the item's own save still attaching its PDF, then finds it there", async () => {
+    const seen = fakeZotero("S-wait");
+    const slow = async (): Promise<Uint8Array<ArrayBuffer>> => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return PDF;
+    };
+    const save = saveCitationToZotero(paper("https://example.org/paper.pdf"), {
+      key: "good-key",
+      collection: "",
+      fetchPdf: slow,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const attach = attachPdfToLibraryItem({ doi: "10.18653/v1/N19-1423" }, options);
+    expect((await save).pdf).toBe("attached");
+    expect((await attach).pdf).toBe("already-attached");
+    expect(attachmentPosts(seen).length).toBe(1);
+  });
+
+  // Reports on a paper already there wait for the item's writer; inside the
+  // pool, enough of them would hold every slot while the attach waits for one.
+  test("an attach queued behind a full pool of saves of its paper still runs", async () => {
+    fakeZotero("S-full");
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const pdfUrl = "https://example.org/paper.pdf";
+    const first = saveCitationToZotero(paper(pdfUrl), {
+      key: "good-key",
+      collection: "",
+      fetchPdf: async () => (await gate, PDF),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const attach = attachPdfToLibraryItem({ doi: "10.18653/v1/N19-1423" }, options);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const others = Array.from({ length: ZOTERO_SAVE_CONCURRENCY * 2 }, () =>
+      saveCitationToZotero(paper(pdfUrl), {
+        key: "good-key",
+        collection: "",
+        fetchPdf: async () => PDF,
+      }),
+    );
+    release();
+    expect((await attach).pdf).toBe("already-attached");
+    for (const receipt of await Promise.all([first, ...others]))
+      expect(receipt.itemKey).toBeTruthy();
   });
 });
 

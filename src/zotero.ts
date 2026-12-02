@@ -23,9 +23,11 @@
 // The key is a credential: it lives in settings beside `bridgeToken`, under the
 // same rules — never logged, never in Copy diagnostics.
 
+import type { ZoteroAttachPdfParams, ZoteroAttachPdfResult } from "./bridge-protocol.js";
 import { md5Hex } from "./md5.js";
 import { createTaskPool, createTaskQueue } from "./serialize.js";
 import {
+  bareDoi,
   pdfFileName,
   pruneToSchema,
   type ZoteroCitation,
@@ -40,6 +42,9 @@ import {
   arxivIds,
   normalizePaperUrl,
   normalizeTitle,
+  pdfAttachmentState,
+  identifierProbe,
+  type PdfAttachmentState,
   samePaper,
   stringField,
   type LibraryItemData,
@@ -87,7 +92,9 @@ export type ZoteroFailureKind =
   | "server-changed"
   | "refused"
   /** A per-call collection path that names no single collection; `detail` says why. */
-  | "collection";
+  | "collection"
+  /** An item named to attach a PDF to that is missing, ambiguous, or not a paper; `detail` says which. */
+  | "item";
 
 export class ZoteroError extends Error {
   constructor(
@@ -122,6 +129,7 @@ export function zoteroFailureMessage(kind: ZoteroFailureKind, detail = ""): stri
     case "refused":
       return `Zotero refused the save${detail ? `: ${detail}` : "."}`;
     case "collection":
+    case "item":
       return detail;
   }
 }
@@ -304,7 +312,7 @@ export async function saveCitationToZotero(
     // still run concurrently under the pool.
     let finished = (): void => undefined;
     const step = await lookupAndCreate(async () => {
-      const found = await findExistingPaper(citation);
+      const [found] = await searchLibrary(citation.item, true);
       if (found) return found;
       const created = await createPaperItem(citation, id, options, named, writeHeaders);
       // Claimed before the section is released, so a later save that finds
@@ -433,15 +441,17 @@ const SEARCH_PAGE_SIZE = 100;
 const SEARCH_MAX_PAGES = 10;
 
 /**
- * Look for the paper before filing it. The searches only gather candidates —
- * by DOI, arXiv id and URL across every field, then by title — and `samePaper`
- * decides. A search Zotero refuses fails the save like any other read: filing
- * blind is the very duplicate this exists to prevent.
+ * The library items that are `item`'s paper, each once; only the first when
+ * `firstOnly`. The searches only gather candidates — by DOI, arXiv id and URL
+ * across every field, then by title — and `samePaper` decides. A search Zotero
+ * refuses fails the call like any other read: filing blind is the very
+ * duplicate this exists to prevent.
  */
-async function findExistingPaper(citation: ZoteroCitation): Promise<ExistingPaper | null> {
-  const fields = citation.item as LibraryItemData;
+async function searchLibrary(item: ZoteroItemData, firstOnly: boolean): Promise<ExistingPaper[]> {
+  const fields = item as LibraryItemData;
   const searches = new Map<string, string>();
-  const doi = stringField(fields, "DOI");
+  // Bare, as Zotero stores it: a resolver prefix would match nothing.
+  const doi = bareDoi(stringField(fields, "DOI"));
   if (doi) searches.set(doi, "everything");
   // On their own too: an item saved with only an arXiv URL, or a page's URL,
   // carries no DOI and may carry an older title.
@@ -450,9 +460,10 @@ async function findExistingPaper(citation: ZoteroCitation): Promise<ExistingPape
   if (url) searches.set(url, "everything");
   // Punctuation is left out of the query: Zotero matches words, and a colon in
   // one title and a dash in the other must not hide the match `samePaper` makes.
-  const words = normalizeTitle(citation.item.title);
+  const words = normalizeTitle(item.title);
   if (words && !searches.has(words)) searches.set(words, "titleCreatorYear");
 
+  const found = new Map<string, ExistingPaper>();
   for (const [q, qmode] of searches) {
     for (let page = 0; page < SEARCH_MAX_PAGES; page += 1) {
       const entries = parseJson<Array<{ key?: unknown; data?: unknown }>>(
@@ -465,15 +476,17 @@ async function findExistingPaper(citation: ZoteroCitation): Promise<ExistingPape
         if (typeof entry.key !== "string" || typeof entry.data !== "object" || !entry.data) {
           continue;
         }
+        if (found.has(entry.key)) continue;
         const data = entry.data as LibraryItemData;
-        const matchedBy = samePaper(citation.item, data);
+        const matchedBy = samePaper(item, data);
         if (!matchedBy) continue;
-        return { item: { key: entry.key, data }, matchedBy };
+        found.set(entry.key, { item: { key: entry.key, data }, matchedBy });
+        if (firstOnly) return [...found.values()];
       }
       if (entries.length < SEARCH_PAGE_SIZE) break;
     }
   }
-  return null;
+  return [...found.values()];
 }
 
 /**
@@ -506,38 +519,160 @@ async function existingReceipt(
   // An item this process is still filing is reported once its PDF has settled,
   // not from the moment between its creation and its upload.
   await savesInFlight.get(`${id}\u0000${item.key}`);
-  const attached = await hasPdf(item);
+  const state = await pdfState(item.key);
+  const attached = state.kind === "file";
+  // Said, because the tab is about to close: either the PDF this page names is
+  // not in the library and nothing was written to add it, or Zotero has an
+  // attachment whose file this machine cannot see.
+  const pdfNote =
+    state.kind === "no-local-file"
+      ? "The paper was already in the library with a PDF attachment that has no file on this machine: either an upload that never arrived, or a file Zotero has synced but not downloaded here. zotero_attach_pdf fills the first and reports the second as already attached."
+      : !attached && citation.pdfUrl
+        ? "The paper was already in the library without a PDF, and the PDF this page names was not attached. Zotero's Find Available PDF can add one."
+        : undefined;
   return {
     itemKey: item.key,
     existing: true,
     matchedBy,
     pdf: attached ? "attached" : "none",
-    // The PDF this page names is not in the library, and nothing was written to
-    // add it; said, because the tab is about to close.
-    ...(!attached && citation.pdfUrl
-      ? {
-          pdfNote:
-            "The paper was already in the library without a PDF, and the PDF this page names was not attached. Zotero's Find Available PDF can add one.",
-        }
-      : {}),
+    ...(pdfNote ? { pdfNote } : {}),
     ...(collection ? { collection } : {}),
     ...(collectionNote ? { collectionNote } : {}),
   };
 }
 
+export interface ZoteroAttachOptions {
+  key: string;
+  fetchPdf: (url: string) => Promise<Uint8Array<ArrayBuffer>>;
+  /**
+   * Where the item's own data says its PDF is (`src/zotero-pdf-address.ts`).
+   * Injected because reading the item's page is the background's fetch; rejects
+   * with a sentence naming what was tried. Never an address from the caller.
+   */
+  pdfAddress: (item: LibraryItemData) => Promise<string>;
+}
+
 /**
- * Any PDF attachment counts, linked files included: the user's library holds
- * those without an MD5. One in the trash does not.
+ * Attach the PDF an item already in the library lacks (#137): the repair for a
+ * save whose PDF failed, or a paper found already there without one. Fetched,
+ * checked and uploaded exactly as a save's PDF is (`attachPdf`), under the same
+ * pool. Never a second PDF: an item holding one is reported and left alone, and
+ * a stored attachment with no file here is filled, or reported as already
+ * attached when Zotero says its file synced from elsewhere.
  */
-async function hasPdf(item: LibraryItem): Promise<boolean> {
-  const children = parseJson<
-    Array<{ data?: { itemType?: unknown; contentType?: unknown; deleted?: unknown } }>
-  >(await readOk(`${LIBRARY}/items/${item.key}/children`));
-  return children.some(
-    (child) =>
-      child.data?.itemType === "attachment" &&
-      child.data.contentType === "application/pdf" &&
-      !child.data.deleted,
+export async function attachPdfToLibraryItem(
+  ref: ZoteroAttachPdfParams,
+  options: ZoteroAttachOptions,
+): Promise<ZoteroAttachPdfResult> {
+  if (!options.key) throw new ZoteroError("not-connected", zoteroFailureMessage("not-connected"));
+  const id = await serverId();
+  const writeHeaders = { "Zotero-API-Key": options.key, "Zotero-Server-ID": id };
+  const item = await libraryItemFor(ref);
+  const title = typeof item.data.title === "string" ? item.data.title : "";
+
+  // One writer per item at a time: a save of this paper still attaching its
+  // PDF, or another attach. Waited for outside the pool, so a slot is never
+  // held for another writer's download, and checked and claimed with no await
+  // between, so two callers cannot both find the item free.
+  const inFlight = `${id}\u0000${item.key}`;
+  for (let waiting = savesInFlight.get(inFlight); waiting; waiting = savesInFlight.get(inFlight)) {
+    await waiting;
+  }
+  const release = claimInFlight(inFlight);
+  try {
+    return await savePool(async (): Promise<ZoteroAttachPdfResult> => {
+      const state = await pdfState(item.key);
+      if (state.kind === "file") return { itemKey: item.key, title, pdf: "already-attached" };
+      const pdfUrl = await options.pdfAddress(item.data);
+      const outcome = await attachPdf(
+        item.key,
+        pdfUrl,
+        asItemData(item.data),
+        options.fetchPdf,
+        writeHeaders,
+        state.kind === "no-local-file" ? state.attachmentKey : undefined,
+      );
+      if (outcome === "file-not-here") {
+        return {
+          itemKey: item.key,
+          title,
+          pdf: "already-attached",
+          pdfNote:
+            "Zotero already holds this item's PDF, synced from another computer and not downloaded on this machine, so nothing was attached. Opening it in Zotero downloads it.",
+        };
+      }
+      return { itemKey: item.key, title, pdf: "attached", pdfUrl };
+    });
+  } finally {
+    release();
+  }
+}
+
+/** Zotero's own item keys: eight characters from its alphabet, so one is never a path. */
+const ITEM_KEY = /^[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}$/;
+
+/** The one regular, top-level, untrashed item a reference names, or a sentence saying why not. */
+async function libraryItemFor(ref: ZoteroAttachPdfParams): Promise<LibraryItem> {
+  if ("itemKey" in ref) {
+    const missing = `Zotero has no item ${JSON.stringify(ref.itemKey)}, so nothing was attached.`;
+    if (!ITEM_KEY.test(ref.itemKey)) throw new ZoteroError("item", missing);
+    const response = await call("GET", `${LIBRARY}/items/${ref.itemKey}`);
+    if (response.status === 404) throw new ZoteroError("item", missing);
+    if (response.status !== 200) fail(response, "read");
+    const data = parseJson<{ data?: LibraryItemData }>(response).data ?? {};
+    const type = data.itemType;
+    if (type === "note" || type === "attachment" || type === "annotation" || data.parentItem) {
+      throw new ZoteroError(
+        "item",
+        `Zotero item ${ref.itemKey} is ${typeof type === "string" ? `a ${type}` : "not a paper"}, not a paper a PDF belongs to, so nothing was attached.`,
+      );
+    }
+    if (data.deleted) {
+      throw new ZoteroError(
+        "item",
+        `Zotero item ${ref.itemKey} is in the trash, so nothing was attached. Restore it in Zotero first.`,
+      );
+    }
+    return { key: ref.itemKey, data };
+  }
+
+  // The identifier rules only: a DOI or an address names one paper, a title many.
+  const probe = identifierProbe("doi" in ref ? { doi: ref.doi } : { url: ref.url });
+  const matches = await searchLibrary(probe, false);
+  const what = "doi" in ref ? `DOI ${ref.doi}` : `address ${ref.url}`;
+  const [only, ...others] = matches;
+  if (!only) {
+    throw new ZoteroError(
+      "item",
+      `No item in the Zotero library has the ${what}, so nothing was attached.`,
+    );
+  }
+  if (others.length > 0) {
+    throw new ZoteroError(
+      "item",
+      `${matches.length} items in the Zotero library have the ${what}: ` +
+        `${matches.map((m) => m.item.key).join(", ")}. Nothing was attached; name one by itemKey.`,
+    );
+  }
+  return only.item;
+}
+
+/** A library item's data in the shape `pdfFileName` reads. */
+function asItemData(data: LibraryItemData): ZoteroItemData {
+  return {
+    itemType: typeof data.itemType === "string" ? data.itemType : "document",
+    title: typeof data.title === "string" ? data.title : "",
+    creators: Array.isArray(data.creators) ? (data.creators as ZoteroItemData["creators"]) : [],
+    ...(typeof data.date === "string" ? { date: data.date } : {}),
+  };
+}
+
+/** What PDF the item holds, read from its children (`pdfAttachmentState`). */
+async function pdfState(itemKey: string): Promise<PdfAttachmentState> {
+  return pdfAttachmentState(
+    parseJson<Array<{ key?: unknown; data?: LibraryItemData }>>(
+      await readOk(`${LIBRARY}/items/${itemKey}/children`),
+    ),
   );
 }
 
@@ -691,7 +826,9 @@ function writtenKey(response: ZoteroResponse, what: string): string {
  * The web API's three-step file upload, served locally: authorize with the
  * MD5, send the bytes to the URL Zotero names, register. Zotero hashes what
  * arrived and refuses a mismatch, and the attachment then reads back carrying
- * the MD5 it accepted, which is the check here.
+ * the MD5 it accepted, which is the check here. `file-not-here` answers an
+ * upload into an existing attachment that Zotero says already has a file
+ * (`fileExists`): synced from another computer, not downloaded on this one.
  */
 async function attachPdf(
   parentItem: string,
@@ -699,7 +836,8 @@ async function attachPdf(
   item: ZoteroItemData,
   fetchPdf: (url: string) => Promise<Uint8Array<ArrayBuffer>>,
   writeHeaders: Record<string, string>,
-): Promise<void> {
+  into?: string,
+): Promise<"attached" | "file-not-here"> {
   const bytes = await fetchPdf(pdfUrl);
   if (bytes.length > ZOTERO_MAX_PDF_BYTES) {
     throw new Error(
@@ -713,19 +851,26 @@ async function attachPdf(
   }
   const md5 = md5Hex(bytes);
   const filename = pdfFileName(item);
-  const attachmentKey = await createOne(
-    {
-      itemType: "attachment",
-      parentItem,
-      linkMode: "imported_url",
-      title: "Full Text PDF",
-      url: pdfUrl,
-      contentType: "application/pdf",
-      filename,
-      accessDate: new Date().toISOString(),
-    },
-    writeHeaders,
-  );
+  // A stored attachment with no file here is filled rather than joined by a
+  // second one. Zotero 10.0.9's `authorizeUpload` checks `If-None-Match: *`
+  // against the attachment's synced hash alone: an attachment whose upload
+  // never arrived has none and takes the bytes, and one whose file synced from
+  // elsewhere has one and is refused (`fileExists`), so nothing is replaced.
+  const attachmentKey =
+    into ??
+    (await createOne(
+      {
+        itemType: "attachment",
+        parentItem,
+        linkMode: "imported_url",
+        title: "Full Text PDF",
+        url: pdfUrl,
+        contentType: "application/pdf",
+        filename,
+        accessDate: new Date().toISOString(),
+      },
+      writeHeaders,
+    ));
 
   const filePath = `${LIBRARY}/items/${attachmentKey}/file`;
   const form = {
@@ -742,6 +887,7 @@ async function attachPdf(
       mtime: String(Date.now()),
     }).toString(),
   });
+  if (into && fileExists(authorized)) return "file-not-here";
   if (authorized.status !== 200) fail(authorized, "write");
   const upload = parseJson<{ exists?: unknown; url?: unknown; uploadKey?: unknown }>(authorized);
   if (upload.exists !== 1) {
@@ -762,6 +908,7 @@ async function attachPdf(
       headers: form,
       body: new URLSearchParams({ upload: upload.uploadKey }).toString(),
     });
+    if (into && fileExists(registered)) return "file-not-here";
     if (registered.status !== 204) fail(registered, "write");
   }
 
@@ -774,4 +921,16 @@ async function attachPdf(
       zoteroFailureMessage("refused", "the attached PDF read back with a different checksum"),
     );
   }
+  return "attached";
+}
+
+/**
+ * Zotero's refusal of `If-None-Match: *` on an attachment that has a synced
+ * file. Its other 412 here, a server-id mismatch, is the same status with the
+ * body "Zotero-Server-ID does not match this server" (Zotero 10.0.9's
+ * `server_localAPI.js`), so the body is what tells them apart: that one stays
+ * `server-changed`.
+ */
+function fileExists(response: ZoteroResponse): boolean {
+  return response.status === 412 && response.text.includes("file exists");
 }

@@ -3,8 +3,9 @@
 // injected as a dependency by background.ts, which already owns that machinery;
 // this module only adds the tab/undo-log surface the agent sees.
 //
-// Trust boundary: read + file + close, nothing else. No navigation, no
-// scripting beyond the existing Defuddle clipper, and every close is logged
+// Trust boundary: read + file + close, plus `zotero_attach_pdf`'s fetch of a
+// PDF from a known paper host (docs/BRIDGE.md §Trust boundary). No navigation,
+// no scripting beyond the existing Defuddle clipper, and every close is logged
 // before it happens.
 
 import { clipContentHash } from "./clip-hash.js";
@@ -20,6 +21,7 @@ import {
   parseDigestMirrorParams,
   parseDigestReportParams,
   parseTabClipParams,
+  parseZoteroAttachPdfParams,
   parseTabReadParams,
   parseTabsCloseParams,
   parseTabsListParams,
@@ -43,6 +45,8 @@ import {
   type TabsListResult,
   type TabsLoadResult,
   type UndoCloseResult,
+  type ZoteroAttachPdfParams,
+  type ZoteroAttachPdfResult,
   type ZoteroClipResult,
 } from "./bridge-protocol.js";
 import {
@@ -166,6 +170,11 @@ export interface BridgeMethodDeps {
    * naming the remedy.
    */
   saveToZotero: (citation: ZoteroCitation, collectionPath?: string) => Promise<ZoteroSaveReceipt>;
+  /**
+   * Attach the PDF an item already in the library lacks, from an address its
+   * own data gives. Rejects with a sentence naming the remedy.
+   */
+  attachZoteroPdf: (ref: ZoteroAttachPdfParams) => Promise<ZoteroAttachPdfResult>;
 }
 
 /**
@@ -573,6 +582,29 @@ export class BridgeMethodRunner {
         return this.digestReport(params);
       case "digest_mirror":
         return this.digestMirror(params);
+      case "zotero_attach_pdf":
+        return this.zoteroAttachPdf(params);
+    }
+  }
+
+  /**
+   * Attach a PDF to an item already in the library (#137): the repair for a
+   * save whose PDF failed, or a paper `tab_clip` found already there without
+   * one. Touches no tab. Gated by the user's own routing switch, like every
+   * other Zotero write the bridge can cause.
+   */
+  private async zoteroAttachPdf(raw: unknown): Promise<ZoteroAttachPdfResult> {
+    const ref = parseZoteroAttachPdfParams(raw);
+    if (!this.deps.getSettings().zoteroRoutingEnabled) {
+      fail(
+        "not-enabled",
+        "Route papers to Zotero is off in Tabglutton's settings, so no PDF was attached. The user can turn it on there.",
+      );
+    }
+    try {
+      return await this.deps.attachZoteroPdf(ref);
+    } catch (err) {
+      fail("zotero-failed", errorMessage(err));
     }
   }
 

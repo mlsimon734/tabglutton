@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { samePaper } from "../src/zotero-match.js";
+import { identifierProbe, pdfAttachmentState, samePaper } from "../src/zotero-match.js";
 import type { ZoteroItemData } from "../src/zotero-item.js";
 
 function tab(fields: Partial<ZoteroItemData> = {}): ZoteroItemData {
@@ -67,5 +67,46 @@ describe("samePaper()", () => {
 
   test("a note or attachment is never the paper", () => {
     expect(samePaper(tab(), { itemType: "note", title: "Attention Is All You Need" })).toBeNull();
+  });
+});
+
+describe("identifierProbe()", () => {
+  test("matches by DOI or address, never by title", () => {
+    const item = { title: "Attention Is All You Need", url: "http://arxiv.org/abs/1706.03762" };
+    expect(samePaper(identifierProbe({ url: "https://arxiv.org/abs/1706.03762v2" }), item)).toBe(
+      "arxiv",
+    );
+    expect(samePaper(identifierProbe({ doi: "10.1000/other" }), item)).toBeNull();
+  });
+});
+
+describe("pdfAttachmentState()", () => {
+  const pdf = (fields: Record<string, unknown>) => ({
+    key: "A",
+    data: { itemType: "attachment", contentType: "application/pdf", ...fields },
+  });
+
+  test("a stored file with its MD5, or a linked file, is a PDF", () => {
+    expect(pdfAttachmentState([pdf({ linkMode: "imported_url", md5: "abc" })])).toEqual({
+      kind: "file",
+    });
+    expect(pdfAttachmentState([pdf({ linkMode: "linked_file" })])).toEqual({ kind: "file" });
+  });
+
+  test("a stored attachment with no MD5 has no local file, and is named so it can be filled", () => {
+    expect(pdfAttachmentState([pdf({ linkMode: "imported_url", md5: null })])).toEqual({
+      kind: "no-local-file",
+      attachmentKey: "A",
+    });
+  });
+
+  test("a link, a trashed file, or another type is no PDF", () => {
+    expect(
+      pdfAttachmentState([
+        pdf({ linkMode: "linked_url" }),
+        pdf({ linkMode: "linked_file", deleted: true }),
+        { key: "H", data: { itemType: "attachment", contentType: "text/html", md5: "x" } },
+      ]),
+    ).toEqual({ kind: "none" });
   });
 });
