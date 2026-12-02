@@ -160,11 +160,12 @@ export interface BridgeMethodDeps {
    */
   zoteroCitation: (tabId: number, url: string) => Promise<ZoteroCitation | null>;
   /**
-   * File a routed paper through Zotero's local API. Resolves only once the item
-   * has been read back from the library; rejects with a sentence naming the
-   * remedy.
+   * File a routed paper through Zotero's local API, into `collectionPath` when
+   * the agent named one and the setting's collection otherwise. Resolves only
+   * once the item has been read back from the library; rejects with a sentence
+   * naming the remedy.
    */
-  saveToZotero: (citation: ZoteroCitation) => Promise<ZoteroSaveReceipt>;
+  saveToZotero: (citation: ZoteroCitation, collectionPath?: string) => Promise<ZoteroSaveReceipt>;
 }
 
 /**
@@ -925,6 +926,16 @@ export class BridgeMethodRunner {
       );
     }
 
+    // A named collection means "this paper goes to Zotero", which cannot happen
+    // with routing off. Refused rather than ignored: ignoring it would file the
+    // tab as a note while the agent believes a paper went to Zotero.
+    if (params.collection !== undefined && !settings.zoteroRoutingEnabled) {
+      fail(
+        "not-enabled",
+        "collection files a paper into Zotero, and Route papers to Zotero is off in Tabglutton's settings, so nothing was filed. The user can turn it on there.",
+      );
+    }
+
     // Zotero routing runs next, and runs the *same* routing the popup's Devour
     // does. An agent clearing a backlog for a user who routes papers to Zotero
     // must not quietly file them into Obsidian instead
@@ -932,7 +943,9 @@ export class BridgeMethodRunner {
     // destination the user chose is the user's, whichever surface the clip came
     // from. The one thing that outranks it is an explicit `vault`, which is a
     // destination the caller asked for outright rather than a setting.
-    const routed = params.vault ? null : await this.zoteroClip(params.tabId, settings);
+    const routed = params.vault
+      ? null
+      : await this.zoteroClip(params.tabId, settings, params.collection);
     if (routed) return this.closeAfterClip(params, routed);
 
     const destination = clipDestinationFor(settings, params.vault);
@@ -1017,7 +1030,11 @@ export class BridgeMethodRunner {
    * ACM tab is not one of those: its export is fetched from inside its own page
    * (#134), so it needs the document like any other read.
    */
-  private async zoteroClip(tabId: number, settings: Settings): Promise<ZoteroClipResult | null> {
+  private async zoteroClip(
+    tabId: number,
+    settings: Settings,
+    collection: string | undefined,
+  ): Promise<ZoteroClipResult | null> {
     if (!settings.zoteroRoutingEnabled) return null;
     // Ahead of the read, not after it: a discarded tab has no document to read
     // citation data from, and this already has the remedy for that.
@@ -1057,11 +1074,21 @@ export class BridgeMethodRunner {
         );
       }
     }
-    if (!citation) return null;
+    if (!citation) {
+      // Not a paper. A named collection does not make it one: the agent meant
+      // a paper, and a web-page item or a note would answer a different request.
+      if (collection !== undefined) {
+        fail(
+          "zotero-failed",
+          "This tab carries no citation data, so it is not a paper, and collection applies only to papers going to Zotero. Nothing was filed and the tab was left open; clip it without collection to file it as a note.",
+        );
+      }
+      return null;
+    }
 
     let receipt: ZoteroSaveReceipt;
     try {
-      receipt = await this.deps.saveToZotero(citation);
+      receipt = await this.deps.saveToZotero(citation, collection);
     } catch (err) {
       fail("zotero-failed", errorMessage(err));
     }
@@ -1076,6 +1103,7 @@ export class BridgeMethodRunner {
       closed: false,
       pdf: receipt.pdf,
       ...(receipt.pdfNote ? { pdfNote: receipt.pdfNote } : {}),
+      ...(receipt.collection ? { collection: receipt.collection } : {}),
     };
   }
 

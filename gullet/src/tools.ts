@@ -16,6 +16,7 @@ import {
   parseTabsListParams,
   parseVaultOverride,
   selectTabs,
+  TAB_CLIP_COLLECTION_CAPABILITY,
   TABS_LIST_DEFAULT_GROUP_LIMIT,
   TABS_LIST_DEFAULT_LIMIT,
   TABS_LIST_MAX_LIMIT,
@@ -228,7 +229,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
     name: "tab_clip",
     title: "File a tab as a markdown note",
     description:
-      'Save a tab as a markdown note with frontmatter — exactly what the Tabglutton popup\'s Devour does, including per-site subfolders. Where it lands is the user\'s setting, not your choice: their Obsidian vault, a markdown file in their download folder, or — for a paper, see below — their Zotero library. The result says which under `destination`, with `file` giving the note path — vault-relative for Obsidian, the absolute path on disk for a file — and `vault` naming the vault when there is one. Set close: true to close the tab afterwards; that close is undoable via the returned batchId. Filing alone changes nothing in the browser — the tool is annotated destructive because close: true removes the tab.\n\nA user who has switched on **Route papers to Zotero** gets a third destination, and it is chosen per tab rather than per user: if the page carries citation data (the `citation_*` tags arXiv, OpenReview, journals and proceedings publish), the paper is saved to their Zotero library with its PDF instead of being written as a note, and the result says `destination: "zotero"` with no `file` and no `vault`; `pdf` says whether the PDF was attached (`attached`, `none` when the page names none, or `failed` with `pdfNote` saying why — the item is saved either way). A PDF tab on arXiv, OpenReview, ACL Anthology or PMLR routes too, read from the paper\'s abstract page rather than the tab, and files even while discarded. An ACM Digital Library paper page routes too, through ACM\'s citation export fetched inside the tab, so it must be loaded like any tab you read; an ACM PDF open in the browser\'s viewer fails with the paper\'s page to clip instead. That is the same routing the popup does, so a backlog you clear lands where their own clicks would have put it. Passing `vault` turns it off for that one call. If the page cannot be read or Zotero cannot take the paper, the call fails with `zotero-failed` and the tab is left open — it is never quietly filed into Obsidian instead.\n\nNo tab is closed over a clip nobody could confirm, and `confirmedBy` says whose word it rests on:\n• `"browser"` — the file destination with the browser seen to finish writing the file, or the Zotero destination with the item read back from their library after it was written. Nothing checks either further because nothing is better placed to.\n• `"gullet"` — Obsidian destination, and a fresh note for this page was found in the vault. With a `contentHash` in the result that note is this exact clip\'s text, so it holds even against another agent session clipping the same URL at the same moment; without one it means only "a fresh note for this page landed just now".\n• `"nobody"` — nobody could check. For Obsidian that is an unreadable or unknown vault: the clip was still handed over, and the close, if asked for, still happened. For a file it means the browser had already erased the download\'s record, so there is no proof and no `file` path either — that tab is deliberately left open, with `closeSkipped` saying so. Check the download folder before re-clipping; the note may well be there.\n\nAn Obsidian clip that provably never reached the vault, or that found a note whose text is not the one handed over, is reported as an error with the tab left open.',
+      "Save a tab as a markdown note with frontmatter — exactly what the Tabglutton popup's Devour does, including per-site subfolders. Where it lands is the user's setting, not your choice: their Obsidian vault, a markdown file in their download folder, or — for a paper, see below — their Zotero library. The result says which under `destination`, with `file` giving the note path — vault-relative for Obsidian, the absolute path on disk for a file — and `vault` naming the vault when there is one. Set close: true to close the tab afterwards; that close is undoable via the returned batchId. Filing alone changes nothing in the browser — the tool is annotated destructive because close: true removes the tab.\n\nA user who has switched on **Route papers to Zotero** gets a third destination, and it is chosen per tab rather than per user: if the page carries citation data (the `citation_*` tags arXiv, OpenReview, journals and proceedings publish), the paper is saved to their Zotero library with its PDF instead of being written as a note, and the result says `destination: \"zotero\"` with no `file` and no `vault`; `pdf` says whether the PDF was attached (`attached`, `none` when the page names none, or `failed` with `pdfNote` saying why — the item is saved either way). A PDF tab on arXiv, OpenReview, ACL Anthology or PMLR routes too, read from the paper's abstract page rather than the tab, and files even while discarded. An ACM Digital Library paper page routes too, through ACM's citation export fetched inside the tab, so it must be loaded like any tab you read; an ACM PDF open in the browser's viewer fails with the paper's page to clip instead. That is the same routing the popup does, so a backlog you clear lands where their own clicks would have put it. Passing `vault` turns it off for that one call. Passing `collection` files the paper into that Zotero collection instead of the user's default, and the result's `collection` names the collection the item went into (absent for the library root or an older extension). If the page cannot be read or Zotero cannot take the paper, the call fails with `zotero-failed` and the tab is left open — it is never quietly filed into Obsidian instead.\n\nNo tab is closed over a clip nobody could confirm, and `confirmedBy` says whose word it rests on:\n• `\"browser\"` — the file destination with the browser seen to finish writing the file, or the Zotero destination with the item read back from their library after it was written. Nothing checks either further because nothing is better placed to.\n• `\"gullet\"` — Obsidian destination, and a fresh note for this page was found in the vault. With a `contentHash` in the result that note is this exact clip's text, so it holds even against another agent session clipping the same URL at the same moment; without one it means only \"a fresh note for this page landed just now\".\n• `\"nobody\"` — nobody could check. For Obsidian that is an unreadable or unknown vault: the clip was still handed over, and the close, if asked for, still happened. For a file it means the browser had already erased the download's record, so there is no proof and no `file` path either — that tab is deliberately left open, with `closeSkipped` saying so. Check the download folder before re-clipping; the note may well be there.\n\nAn Obsidian clip that provably never reached the vault, or that found a note whose text is not the one handed over, is reported as an error with the tab left open.",
     inputSchema: {
       type: "object",
       properties: {
@@ -242,6 +243,11 @@ export const GULLET_TOOLS: readonly McpTool[] = [
           type: "string",
           description:
             "File into this vault instead of the configured one, for this call only — nothing is saved. Naming a vault also picks Obsidian as the destination, for a user whose setting files clips as markdown files or routes papers to Zotero. Use ONLY when the user names a destination vault themselves; never choose one on your own, and never guess at a name. Pass the exact name from Obsidian's vault switcher, not a path. Gullet rejects names missing from Obsidian's local registry when it can read that registry; an unavailable or unrecognised registry stays a soft check and does not block the clip.",
+        },
+        collection: {
+          type: "string",
+          description:
+            "File this paper into this Zotero collection instead of the user's default, for this call only — nothing is saved. A name, or a path from the top level such as `Vision/Diffusion`. Use ONLY a collection the user named or approved; never invent one, and never guess at a name. Pass the name or path exactly as Zotero shows it. The collection must already exist and be the only one matching: it is never created, and a missing or ambiguous path files nothing, leaves the tab open, and lists the names that do exist. It applies only to papers: the call is refused with `vault`, when the user has not switched on Route papers to Zotero, and on a tab that carries no citation data.",
         },
       },
       required: ["tabId"],
@@ -393,14 +399,19 @@ async function route(
   // Before `connections()`, deliberately: that call waits up to
   // BRIDGE_CONNECT_WAIT_MS for a browser, and a name we can already prove wrong
   // should fail in milliseconds rather than after a 45s wait for a browser it
-  // was never going to reach.
-  if (name === "tab_clip") await validateVaultOverride(ctx, params.vault);
+  // was never going to reach. The whole call is parsed first, so `collection`
+  // beside `vault` is refused as such rather than as an unknown vault.
+  if (name === "tab_clip") {
+    parseTabClipParams(params);
+    await validateVaultOverride(ctx, params.vault);
+  }
   const summaries = await ctx.connections();
 
   if (name === "tabs_list") return tabsList(ctx, summaries, target, params);
 
   // Everything else is tab-scoped: ids only mean something inside one browser.
   const conn = selectOne(summaries, target);
+  if (name === "tab_clip") requireCollectionSupport(conn, params.collection);
   const result =
     name === "tab_clip"
       ? await clipAndVerify(ctx, conn.connectionId, params)
@@ -673,6 +684,26 @@ async function verifyObsidianClip(
   return verdict === "landed" ? "gullet" : "nobody";
 }
 
+/**
+ * Refuse a `collection` the target extension does not advertise, before
+ * anything is sent. An older extension ignores the key and would file the
+ * paper into the default collection while reporting success; this check is
+ * what lets that parameter ride without a BRIDGE_PROTO bump (docs/BRIDGE.md
+ * §Wire protocol).
+ */
+function requireCollectionSupport(conn: ConnectionSummary, collection: unknown): void {
+  if (collection === undefined) return;
+  if (conn.capabilities?.includes(TAB_CLIP_COLLECTION_CAPABILITY)) return;
+  throw new BridgeRequestError(
+    "unsupported",
+    `${conn.label} did not report support for collection, so nothing was filed and the tab ` +
+      "was left open. Either its Tabglutton extension is too old, and updating it fixes " +
+      "this, or the extension is current and an older Gullet hub is still running, which " +
+      '`pkill -f "gullet.*--detached-hub"` stops. Or clip without collection to use the ' +
+      "user's default collection.",
+  );
+}
+
 /** Reject only when a registry we could read proves the requested name is absent. */
 async function validateVaultOverride(ctx: ToolContext, raw: unknown): Promise<void> {
   // Shared with the extension so trimming, blank rejection, and the path-vs-name
@@ -772,7 +803,15 @@ async function tabsList(
       merged.push(tab);
     }
   }
-  const head = { browsers: targets, ...(failures.length > 0 ? { failures } : {}) };
+  // Projected rather than passed through: a connection's capabilities are how
+  // Gullet decides what to send, not something an agent should reason about.
+  const browsers = targets.map(({ connectionId, browser, label, extVersion }) => ({
+    connectionId,
+    browser,
+    label,
+    extVersion,
+  }));
+  const head = { browsers, ...(failures.length > 0 ? { failures } : {}) };
 
   if (listParams.groupBy === "domain") {
     // filterTabs, not `merged`: the extension may be older than this Gullet and

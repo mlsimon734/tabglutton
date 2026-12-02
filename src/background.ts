@@ -1265,11 +1265,15 @@ async function zoteroDestination(
  * the request fails exactly the way an absent Zotero does. Asked only once a
  * save has failed, so a working run pays nothing for it.
  */
-async function saveRoutedPaper(citation: ZoteroCitation): Promise<ZoteroSaveReceipt> {
+async function saveRoutedPaper(
+  citation: ZoteroCitation,
+  collectionPath?: string,
+): Promise<ZoteroSaveReceipt> {
   try {
     return await saveCitationToZotero(citation, {
       key: settings.zoteroApiKey,
       collection: settings.zoteroCollection,
+      collectionPath,
       fetchPdf: fetchPdfBytes,
     });
   } catch (err) {

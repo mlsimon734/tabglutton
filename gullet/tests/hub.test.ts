@@ -85,7 +85,7 @@ class FakeExtension {
   }
 
   /** Answer the challenge and verify the server's counter-proof. */
-  async handshake(token = TOKEN, proto = BRIDGE_PROTO): Promise<string> {
+  async handshake(token = TOKEN, proto = BRIDGE_PROTO, capabilities?: string[]): Promise<string> {
     const challenge = await this.next();
     if (challenge.type !== "challenge")
       throw new Error(`expected challenge, got ${challenge.type}`);
@@ -96,6 +96,7 @@ class FakeExtension {
       browser: "firefox",
       extVersion: EXT_VERSION,
       label: "Zen",
+      ...(capabilities ? { capabilities } : {}),
       nonce,
       proof: await this.proofFor(challenge.nonce, "browser", token),
     });
@@ -188,9 +189,17 @@ describe("handshake", () => {
     const started = startHub();
     const ext = new FakeExtension(started.port);
     const connectionId = await ext.handshake();
+    // An extension that sends no capabilities, as every older one does, has none.
     expect(started.summaries()).toEqual([
-      { connectionId, browser: "firefox", label: "Zen", extVersion: EXT_VERSION },
+      { connectionId, browser: "firefox", label: "Zen", extVersion: EXT_VERSION, capabilities: [] },
     ]);
+  });
+
+  test("the capabilities a browser advertises are kept on its connection", async () => {
+    const started = startHub();
+    const ext = new FakeExtension(started.port);
+    await ext.handshake(TOKEN, BRIDGE_PROTO, ["tab_clip.collection"]);
+    expect(started.summaries()[0]?.capabilities).toEqual(["tab_clip.collection"]);
   });
 
   test("the token itself never crosses the wire", async () => {

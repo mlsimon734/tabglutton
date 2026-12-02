@@ -31,6 +31,11 @@ import {
   type ZoteroCitation,
   type ZoteroItemData,
 } from "./zotero-item.js";
+import {
+  collectionPathRefusal,
+  resolveCollectionPath,
+  type ZoteroCollectionEntry,
+} from "./zotero-collection.js";
 
 /**
  * The loopback address, not `localhost`: Zotero binds IPv4, and a `localhost`
@@ -71,7 +76,9 @@ export type ZoteroFailureKind =
   | "denied"
   | "rate-limited"
   | "server-changed"
-  | "refused";
+  | "refused"
+  /** A per-call collection path that names no single collection; `detail` says why. */
+  | "collection";
 
 export class ZoteroError extends Error {
   constructor(
@@ -105,6 +112,8 @@ export function zoteroFailureMessage(kind: ZoteroFailureKind, detail = ""): stri
       return "A different Zotero answered partway through the save, so nothing more was written. Try again.";
     case "refused":
       return `Zotero refused the save${detail ? `: ${detail}` : "."}`;
+    case "collection":
+      return detail;
   }
 }
 
@@ -220,12 +229,23 @@ export interface ZoteroSaveReceipt {
   pdf: "attached" | "none" | "failed";
   /** Why there is no PDF, when the page named one. */
   pdfNote?: string;
+  /**
+   * The collection the item was filed into, as its names from the top level
+   * joined by `/`. Absent for the library root.
+   */
+  collection?: string;
 }
 
 export interface ZoteroSaveOptions {
   key: string;
-  /** Top-level collection name; empty files into the library root. */
+  /** The setting's top-level collection name, found or created; empty files into the library root. */
   collection: string;
+  /**
+   * A collection path an agent named for this one save, which outranks
+   * `collection`. It must already name exactly one collection: it is never
+   * created, so a typo cannot add a collection to the user's library.
+   */
+  collectionPath?: string;
   /** Fetch the PDF with the browser's view of the site. Injected so tests need no network. */
   fetchPdf: (url: string) => Promise<Uint8Array<ArrayBuffer>>;
 }
@@ -247,9 +267,18 @@ export function saveCitationToZotero(
     const writeHeaders = { "Zotero-API-Key": options.key, "Zotero-Server-ID": id };
 
     const fields = await schemaFields(id, citation.item.itemType);
-    const collectionKey = options.collection.trim()
-      ? await collectionKeyFor(id, options.collection.trim(), writeHeaders)
-      : undefined;
+    // Resolved before anything is written, so a path that names no collection
+    // files nothing at all.
+    const target =
+      options.collectionPath !== undefined
+        ? await collectionAtPath(options.collectionPath)
+        : options.collection.trim()
+          ? {
+              key: await collectionKeyFor(id, options.collection.trim(), writeHeaders),
+              path: options.collection.trim(),
+            }
+          : undefined;
+    const collectionKey = target?.key;
     const item = {
       ...pruneToSchema(citation.item, fields),
       ...(collectionKey ? { collections: [collectionKey] } : {}),
@@ -270,7 +299,10 @@ export function saveCitationToZotero(
       );
     }
 
-    if (!citation.pdfUrl) return { itemKey, pdf: "none" };
+    // The path comes from the library's own names (listed, or found by name),
+    // and the read-back above proved the item is in that collection.
+    const filed = { itemKey, ...(target ? { collection: target.path } : {}) };
+    if (!citation.pdfUrl) return { ...filed, pdf: "none" };
     try {
       await attachPdf(
         itemKey,
@@ -279,11 +311,11 @@ export function saveCitationToZotero(
         citation.fetchPdf ?? options.fetchPdf,
         writeHeaders,
       );
-      return { itemKey, pdf: "attached" };
+      return { ...filed, pdf: "attached" };
     } catch (err) {
       // Even a key or instance failure: it fails the next save on its own, at
       // the item, where it should; this one is already in the library.
-      return { itemKey, pdf: "failed", pdfNote: err instanceof Error ? err.message : String(err) };
+      return { ...filed, pdf: "failed", pdfNote: err instanceof Error ? err.message : String(err) };
     }
   });
 }
@@ -366,6 +398,44 @@ async function findTopCollection(name: string): Promise<string | undefined> {
     const match = page.find((entry) => entry.data?.name === name);
     if (match && typeof match.key === "string") return match.key;
     if (page.length < pageSize) return undefined;
+  }
+}
+
+/**
+ * The one existing collection a path names, read fresh for every save: like
+ * the setting's key, a list kept between saves would outlive the user renaming
+ * or moving a collection.
+ */
+async function collectionAtPath(path: string): Promise<{ key: string; path: string }> {
+  const resolution = resolveCollectionPath(await allCollections(), path);
+  if (resolution.kind !== "found") {
+    throw new ZoteroError("collection", collectionPathRefusal(path.trim(), resolution));
+  }
+  return { key: resolution.key, path: resolution.names.join("/") };
+}
+
+/**
+ * Every collection in the library, subcollections included. The flat listing
+ * carries each one's `parentCollection`, `false` at the top level (measured on
+ * Zotero 10.0.9), so one paged read gives the whole tree.
+ */
+async function allCollections(): Promise<ZoteroCollectionEntry[]> {
+  const pageSize = 100;
+  const entries: ZoteroCollectionEntry[] = [];
+  for (let start = 0; ; start += pageSize) {
+    const page = parseJson<
+      Array<{ key?: unknown; data?: { name?: unknown; parentCollection?: unknown } }>
+    >(await readOk(`${LIBRARY}/collections?limit=${pageSize}&start=${start}`));
+    for (const entry of page) {
+      const parent = entry.data?.parentCollection;
+      if (typeof entry.key !== "string" || typeof entry.data?.name !== "string") continue;
+      entries.push({
+        key: entry.key,
+        name: entry.data.name,
+        parent: typeof parent === "string" ? parent : null,
+      });
+    }
+    if (page.length < pageSize) return entries;
   }
 }
 

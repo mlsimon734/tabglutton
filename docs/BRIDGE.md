@@ -365,7 +365,9 @@ One JSON object per WebSocket frame (the frame is the delimiter), versioned:
 
 - Sidecar → extension on connect: `{ type: "challenge", proto: 2, server, nonce }`.
 - Extension → sidecar: `{ type: "hello", proto: 2, browser: "firefox" | "chrome",
-  extVersion, label, nonce, proof }`.
+  extVersion, label, capabilities?, nonce, proof }`. `capabilities` lists what the extension
+  honours that an older one would silently ignore (today `tab_clip.collection`); absent means
+  none.
 - Sidecar → extension: `{ type: "hello-ack", proto, connectionId, proof, sessions? }`, or
   `{ type: "hello-error", error }`.
 - Sidecar → extension requests: `{ type: "request", id, method, params }`; responses
@@ -416,6 +418,14 @@ the sidecar cannot recompute from what it did send — `tabsList` recomputes bot
 somewhere the caller did not ask for; neither is recoverable downstream, and both are
 reported as success. Recoverable skew is tolerated; a confidently wrong result forces a
 bump.
+
+`tab_clip`'s `collection` would fail that test, since an older extension ignores the key and
+reports the default collection as success. It did not bump the protocol because a current
+Gullet never sends it to an extension that cannot honour it: the hello carries
+`capabilities: ["tab_clip.collection"]`, the hub hands the list to peers, and Gullet refuses
+a `collection` with `unsupported` unless the target advertises it. The residue is an agent
+passing `collection` outside its schema through an older Gullet to an older extension. This
+is the one mechanism for such fields; Gullet does not compare `extVersion`.
 
 ▸ **The token is not sent.** The sketch had the extension put its token in the hello and
 the sidecar echo it back, which proves nothing in the return direction. Instead each side
@@ -592,6 +602,14 @@ The routing check comes _before_ the vault-missing check and needs a loaded tab 
 paper PDF aside), so a discarded tab is reported `tab-discarded`, where "wake it with
 `tabs_load`" is the remedy the agent can act on. The `vault` override still outranks everything: it is a destination
 the caller stated outright.
+
+▸ **`tab_clip`'s `collection` names the Zotero collection for one call**
+([#135](https://github.com/mlsimon734/tabglutton/issues/135)). It is resolved against the
+library's tree and never created, so a missing or ambiguous path files nothing. Naming a
+collection means "this paper goes to Zotero", so it is refused rather than ignored wherever
+that cannot happen: beside `vault`, with routing off, and on a tab with no citation data. Like
+`vault`, it is a parameter rather than a setting the agent can write. The contract is the tool
+description in `gullet/src/tools.ts`; the matching rules are `docs/ENGINEERING.md` §Zotero.
 
 This did **not** move `BRIDGE_PROTO`. Nothing became mandatory on either end — an older
 extension never sends `"zotero"`, and a newer one meeting an older Gullet degrades in the
