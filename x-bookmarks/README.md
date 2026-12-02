@@ -36,7 +36,7 @@ the file.
    and an App.
 2. Buy credits under Billing. Bookmarking costs $0.005 per request, and one request carries up
    to 25 posts, so a 35-post sweep is two requests ($0.01). Listing your own bookmarks is an
-   "Owned Read" at $0.001 per post. Prices from
+   "Owned Read" at $0.001 per post. There is no free tier, but a new account's first credit purchase with a saved credit or debit card earns a one-time $20 of free credits, which expire after 3 months ([free credits](https://docs.x.com/x-api/getting-started/free-credits)). Prices from
    [docs.x.com pricing](https://docs.x.com/x-api/getting-started/pricing), December 2026.
 3. Put the app on the Pay-per-use package in Production: Apps → Manage apps → your app → Move to
    package → Pay-per-use, then move it to the Production environment. Without this, X has been
