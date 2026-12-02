@@ -563,10 +563,13 @@ re-derived, so the verdict cannot drift and every local API wire detail stays in
 wakes a tab before reading its citation tags, because a discarded tab has no document to
 read and would route to the note destination silently. The bridge cannot wake: that is
 `tabs_load`'s own gated act, and a read must never navigate as a side effect. So a discarded
-tab is refused outright (`tab-discarded`, with `tabs_load` as the remedy) rather than read —
-but a tab that is _loaded and still navigating_ is read, and a page whose `<head>` has not
-arrived carries no tags yet and is filed as a note. The window is the head's own load time;
-waking on the bridge's behalf would close it, and is the wrong trade.
+tab is refused outright (`tab-discarded`, with `tabs_load` as the remedy) rather than read.
+The exception is a PDF on a known paper host, whose citation data comes from the abstract
+page its URL maps to by a fixed table, never an address the agent gives, so a discarded one
+is filed ([#120](https://github.com/mlsimon734/tabglutton/issues/120)). A tab that is
+_loaded and still navigating_ is read, and a page whose `<head>` has not arrived carries no
+tags yet and is filed as a note. The window is the head's own load time; waking on the
+bridge's behalf would close it, and is the wrong trade.
 
 A Zotero clip is `destination: "zotero"` with `confirmedBy: "browser"`, no `file` and no
 `vault`. Nothing is extracted: routing injects only a reader of the page's `citation_*` meta
@@ -581,9 +584,9 @@ tab. A save that fails raises `zotero-failed` and leaves the tab open; routing n
 through to Obsidian, because a paper quietly filed into the wrong place is the bug, not the
 remedy.
 
-The routing check comes _before_ the vault-missing check and needs a loaded tab, so a
-discarded tab is reported `tab-discarded`, where "wake it with `tabs_load`" is the remedy
-the agent can act on. The `vault` override still outranks everything: it is a destination
+The routing check comes _before_ the vault-missing check and needs a loaded tab (a known
+paper PDF aside), so a discarded tab is reported `tab-discarded`, where "wake it with
+`tabs_load`" is the remedy the agent can act on. The `vault` override still outranks everything: it is a destination
 the caller stated outright.
 
 This did **not** move `BRIDGE_PROTO`. Nothing became mandatory on either end — an older

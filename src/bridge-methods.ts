@@ -62,6 +62,7 @@ import {
   updateDigest,
 } from "./digest-store.js";
 import type { NormalizeOpts } from "./normalize.js";
+import { pdfPaperSource } from "./paper-source.js";
 import { getFilePlatformOnce } from "./platform.js";
 import { createTaskQueue, delay } from "./serialize.js";
 import type { ZoteroSaveReceipt } from "./zotero.js";
@@ -157,7 +158,7 @@ export interface BridgeMethodDeps {
    * Rejects when the page could not be read. Never a `null`: the caller must
    * not read "I could not ask" as "this is not a paper".
    */
-  zoteroCitation: (tabId: number) => Promise<ZoteroCitation | null>;
+  zoteroCitation: (tabId: number, url: string) => Promise<ZoteroCitation | null>;
   /**
    * File a routed paper through Zotero's local API. Resolves only once the item
    * has been read back from the library; rejects with a sentence naming the
@@ -215,6 +216,23 @@ export function isNoInjectionTargetError(message: string | undefined): boolean {
 
 function fail(code: BridgeErrorCode, message: string): never {
   throw new BridgeRequestError(code, message);
+}
+
+/** The second half of `loadedTab`, for a caller that already holds the tab. */
+function requireLoaded(tab: browser.tabs.Tab, tabId: number): browser.tabs.Tab {
+  // Deliberately the committed `tab.url`, not the `tabUrl` fallback: a tab
+  // still resolving its `pendingUrl` has no document to extract, and `wake` is
+  // false here, so there is nothing to wait for either.
+  if (!isHttpUrl(tab.url)) {
+    fail("unsupported", "Only http and https pages can be read.");
+  }
+  if (tab.discarded) {
+    fail(
+      "tab-discarded",
+      `Tab ${tabId} is unloaded, so its content cannot be read. Wake it with tabs_load and read it again; if that reports the capability is off, the tab needs a manual load.`,
+    );
+  }
+  return tab;
 }
 
 /** Distinguish a real missing host grant from an injection failure. */
@@ -778,20 +796,7 @@ export class BridgeMethodRunner {
    * reply is the one already written here.
    */
   private async loadedTab(tabId: number): Promise<browser.tabs.Tab> {
-    const tab = await getTabOrFail(tabId);
-    // Deliberately the committed `tab.url`, not the `tabUrl` fallback: a tab
-    // still resolving its `pendingUrl` has no document to extract, and `wake` is
-    // false here, so there is nothing to wait for either.
-    if (!isHttpUrl(tab.url)) {
-      fail("unsupported", "Only http and https pages can be read.");
-    }
-    if (tab.discarded) {
-      fail(
-        "tab-discarded",
-        `Tab ${tabId} is unloaded, so its content cannot be read. Wake it with tabs_load and read it again; if that reports the capability is off, the tab needs a manual load.`,
-      );
-    }
-    return tab;
+    return requireLoaded(await getTabOrFail(tabId), tabId);
   }
 
   /**
@@ -1007,23 +1012,29 @@ export class BridgeMethodRunner {
    * Same routing function as the popup, but **not** the same precondition:
    * Devour wakes a tab before asking, and this cannot — waking is `tabs_load`'s
    * own gated act. A discarded tab is therefore refused outright rather than
-   * read.
+   * read, unless it is a PDF on a known paper host: that one's citation data is
+   * read from its abstract page, which needs no document (#120).
    */
   private async zoteroClip(tabId: number, settings: Settings): Promise<ZoteroClipResult | null> {
     if (!settings.zoteroRoutingEnabled) return null;
     // Ahead of the read, not after it: a discarded tab has no document to read
     // citation data from, and this already has the remedy for that.
-    const tab = await this.loadedTab(tabId);
+    const listed = await getTabOrFail(tabId);
+    const fromAbstractPage = pdfPaperSource(listed.url) !== null;
+    const tab = fromAbstractPage ? listed : requireLoaded(listed, tabId);
 
     let citation: ZoteroCitation | null;
     try {
-      citation = await this.deps.zoteroCitation(tabId);
+      citation = await this.deps.zoteroCitation(tabId, listed.url ?? "");
     } catch (first) {
+      const message = errorMessage(first);
+      // The background has already asked about the site grant for an abstract
+      // page and said what happened.
+      if (fromAbstractPage) fail("zotero-failed", message);
       // The read is an injection, so it fails the ways `readTab`'s does and
       // gets the same handling: the grant first, then one pause for a page
       // still swapping documents, then the engine's words.
       await requireClipAccess();
-      const message = errorMessage(first);
       if (!isNoInjectionTargetError(message)) {
         // Never a fallthrough to Obsidian. The user asked for papers to go to
         // Zotero, and "could not tell whether this is one" is not permission
@@ -1032,7 +1043,7 @@ export class BridgeMethodRunner {
       }
       await delay(TRANSIENT_EXTRACT_RETRY_MS);
       try {
-        citation = await this.deps.zoteroCitation(tabId);
+        citation = await this.deps.zoteroCitation(tabId, listed.url ?? "");
       } catch (second) {
         fail(
           "zotero-failed",

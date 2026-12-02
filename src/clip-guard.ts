@@ -68,7 +68,18 @@ const CHALLENGE_SIGNATURES: readonly RegExp[] = [
   /enable javascript and cookies to continue/i,
   /needs to review the security of your connection/i,
   /(?:ddos protection|performance & security) by cloudflare/i,
+  // OpenReview's own interstitial.
+  /verifying your browser/i,
 ];
+
+/**
+ * Whether a text names a known bot check. Shared with the landing-page reader
+ * (`src/landing-page.ts`), under the same rule: a match words a failure the
+ * reader has already found, and never finds one by itself.
+ */
+export function matchesChallengeSignature(text: string): boolean {
+  return CHALLENGE_SIGNATURES.some((signature) => signature.test(text));
+}
 
 /**
  * How much of an extraction is reading matter.
@@ -134,9 +145,8 @@ export function thinClipVerdict(payload: {
 }): ThinClipVerdict | null {
   const chars = clipTextLength(payload.markdown);
   if (chars >= MIN_CLIP_CONTENT_CHARS) return null;
-  const challengeSuspect = CHALLENGE_SIGNATURES.some(
-    (signature) => signature.test(payload.title) || signature.test(payload.markdown),
-  );
+  const challengeSuspect =
+    matchesChallengeSignature(payload.title) || matchesChallengeSignature(payload.markdown);
   return {
     reason: "thin-content",
     chars,
