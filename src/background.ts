@@ -230,8 +230,13 @@ export interface ClipSelectedTabsResponse {
   /** Written as markdown files in the download folder (`clipDestination: "file"`). */
   fileSaved: number;
   zoteroSaved: number;
-  /** Of `zoteroSaved`, the items filed without the PDF their page named. */
+  /**
+   * Of `zoteroSaved`, the items in the library without the PDF their page
+   * named: filed without it, or already there without one.
+   */
   zoteroPdfMissing: number;
+  /** Of `zoteroSaved`, the papers already in the library, so nothing was written for them. */
+  zoteroExisting: number;
   /** Closed without saving by an `auto-close` site rule. */
   ruleClosed: number;
   /** What those closes could reopen — the popups feed this to their undo toast. */
@@ -1645,6 +1650,7 @@ function clipBlocked(blocked: ClipBlockedReason): ClipSelectedTabsResponse {
     fileSaved: 0,
     zoteroSaved: 0,
     zoteroPdfMissing: 0,
+    zoteroExisting: 0,
     ruleClosed: 0,
     ruleClosedRestorable: [],
     blocked,
@@ -1767,6 +1773,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
   let fileSaved = 0;
   let zoteroSaved = 0;
   let zoteroPdfMissing = 0;
+  let zoteroExisting = 0;
   let ruleClosed = 0;
   const ruleClosedRestorable: ClosedTabRecord[] = [];
   const failures: ClipFailure[] = [];
@@ -1847,10 +1854,16 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
           console.warn("[tabglutton] Zotero save failed for tab", tabId, err);
           continue;
         }
-        if (receipt.pdf === "failed") {
+        // Already in the library counts as handled: the paper is where the user
+        // keeps papers, so the tab closes as for a new save.
+        if (receipt.existing) zoteroExisting += 1;
+        // A note is the receipt's word that the page named a PDF the library
+        // does not hold: one that failed to attach, or a paper already there
+        // without one. Either way the tab closes, so the summary says it.
+        if (receipt.pdfNote !== undefined) {
           zoteroPdfMissing += 1;
           console.warn(
-            "[tabglutton] Zotero item saved without its PDF for tab",
+            "[tabglutton] Zotero item in the library without its PDF for tab",
             tabId,
             receipt.pdfNote,
           );
@@ -1998,6 +2011,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
     fileSaved,
     zoteroSaved,
     zoteroPdfMissing,
+    zoteroExisting,
     ruleClosed,
     ruleClosedRestorable,
     failures,

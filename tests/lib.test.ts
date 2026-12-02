@@ -252,6 +252,7 @@ function summary(partial: Partial<ClipSelectedTabsResponse> = {}): ClipSelectedT
     fileSaved: 0,
     zoteroSaved: 0,
     zoteroPdfMissing: 0,
+    zoteroExisting: 0,
     ruleClosed: 0,
     ruleClosedRestorable: [],
     failures: [],
@@ -286,6 +287,12 @@ describe("clipSummary", () => {
   test("an item filed without its PDF is said, since its tab is already closed", () => {
     expect(clipSummary(summary({ zoteroSaved: 3, zoteroPdfMissing: 1, obsidianSaved: 1 }))).toBe(
       "Saved 3 to Zotero (1 without its PDF), 1 to Obsidian",
+    );
+  });
+
+  test("a paper already in the library is counted as saved, and said", () => {
+    expect(clipSummary(summary({ zoteroSaved: 3, zoteroExisting: 2, zoteroPdfMissing: 1 }))).toBe(
+      "Saved 3 to Zotero (2 already there, 1 without its PDF)",
     );
   });
 

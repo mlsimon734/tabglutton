@@ -67,9 +67,12 @@ interface HostPattern {
   match: (url: URL) => { shape: "pdf" | "landing"; landing: string; pdf?: string } | null;
 }
 
-// New-style (`2310.06825`) and old-style (`hep-th/9901001`, `math.GT/0309136`)
-// identifiers, each with an optional version.
-const ARXIV_ID = String.raw`(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Za-z]{2})?/\d{7})(v\d+)?`;
+/**
+ * An arXiv identifier, new-style (`2310.06825`) or old-style (`hep-th/9901001`,
+ * `math.GT/0309136`), captured apart from its optional version. Shared with
+ * the library match (`zotero-match.ts`), so both read the same ids.
+ */
+export const ARXIV_ID = String.raw`(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Za-z]{2})?/\d{7})(v\d+)?`;
 const ARXIV_PDF = new RegExp(String.raw`^/pdf/${ARXIV_ID}(?:\.pdf)?/?$`);
 const ARXIV_ABS = new RegExp(String.raw`^/abs/${ARXIV_ID}/?$`);
 const OPENREVIEW_ID = /^[A-Za-z0-9_-]{1,64}$/;

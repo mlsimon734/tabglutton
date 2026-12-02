@@ -8,6 +8,7 @@ import {
   ZoteroError,
   zoteroReachability,
   type ZoteroFailureKind,
+  type ZoteroSaveOptions,
 } from "../src/zotero.js";
 import type { ZoteroCitation } from "../src/zotero-item.js";
 
@@ -35,11 +36,11 @@ type FakeCollection = { key: string; data: { name: string; parentCollection: str
 function fakeZotero(
   serverId: string,
   override: Handler = () => undefined,
-  existing: FakeCollection[] = [],
+  seed: { collections?: FakeCollection[]; items?: Record<string, Record<string, unknown>> } = {},
 ): Seen[] {
   const seen: Seen[] = [];
-  const items = new Map<string, Record<string, unknown>>();
-  const collections: FakeCollection[] = [...existing];
+  const items = new Map<string, Record<string, unknown>>(Object.entries(seed.items ?? {}));
+  const collections: FakeCollection[] = [...(seed.collections ?? [])];
   let next = 0;
   const pendingMd5 = new Map<string, string>();
   const json = (body: unknown, status = 200): Response =>
@@ -119,6 +120,35 @@ function fakeZotero(
       const expected = pendingMd5.get(upload[1] ?? "");
       return new Response(null, { status: md5Hex(bytes) === expected ? 201 : 412 });
     }
+    // The search leaves child attachments out, as /items/top does; `everything`
+    // matches any field, `titleCreatorYear` every word of the title. It keeps
+    // trashed items, which the real one leaves out, so the client is tested
+    // against the worse answer. Paged by `limit` and `start`.
+    if (req.method === "GET" && url.pathname === "/api/users/0/items/top") {
+      const q = (url.searchParams.get("q") ?? "").toLowerCase();
+      const everything = url.searchParams.get("qmode") === "everything";
+      const hits = [...items].filter(([, data]) => {
+        if (data.parentItem) return false;
+        if (everything) {
+          return Object.values(data).some(
+            (v) => typeof v === "string" && v.toLowerCase().includes(q),
+          );
+        }
+        const title = String(data.title ?? "").toLowerCase();
+        return q.split(" ").every((word) => title.includes(word));
+      });
+      const start = Number(url.searchParams.get("start") ?? 0);
+      const limit = Number(url.searchParams.get("limit") ?? 25);
+      return json(hits.slice(start, start + limit).map(([key, data]) => ({ key, data })));
+    }
+    const children = /^\/api\/users\/0\/items\/(\w+)\/children$/.exec(url.pathname);
+    if (req.method === "GET" && children) {
+      return json(
+        [...items]
+          .filter(([, data]) => data.parentItem === children[1])
+          .map(([key, data]) => ({ key, data })),
+      );
+    }
     const item = /^\/api\/users\/0\/items\/(\w+)$/.exec(url.pathname);
     if (req.method === "GET" && item) {
       const data = items.get(item[1] ?? "");
@@ -131,13 +161,14 @@ function fakeZotero(
 
 const PDF = new TextEncoder().encode("%PDF-1.7 tiny but real enough");
 
-function paper(pdfUrl?: string): ZoteroCitation {
+/** One paper; a `variant` makes a different one, with its own title and DOI. */
+function paper(pdfUrl?: string, variant = ""): ZoteroCitation {
   return {
     item: {
       itemType: "conferencePaper",
-      title: "BERT",
+      title: `BERT${variant}`,
       creators: [{ creatorType: "author", firstName: "Jacob", lastName: "Devlin" }],
-      DOI: "10.18653/v1/N19-1423",
+      DOI: `10.18653/v1/N19-1423${variant}`,
       // Not in the fake schema: must be dropped, not sent.
       proceedingsTitle: "NAACL",
     },
@@ -197,7 +228,9 @@ describe("saveCitationToZotero()", () => {
   test("creates a missing collection once, however many saves race for it", async () => {
     const seen = fakeZotero("S-race");
     const options = { key: "good-key", collection: "Papers", fetchPdf: async () => PDF };
-    await Promise.all([1, 2, 3].map(() => saveCitationToZotero(paper(), options)));
+    await Promise.all(
+      [1, 2, 3].map((n) => saveCitationToZotero(paper(undefined, ` ${n}`), options)),
+    );
     const creates = seen.filter(
       (req) => req.method === "POST" && req.path === "/api/users/0/collections",
     );
@@ -214,7 +247,7 @@ describe("saveCitationToZotero()", () => {
     const options = { key: "good-key", collection: "Papers", fetchPdf: async () => PDF };
     await saveCitationToZotero(paper(), options);
     deleted = true;
-    await saveCitationToZotero(paper(), options);
+    await saveCitationToZotero(paper(undefined, " 2"), options);
     const items = seen
       .filter((req) => req.method === "POST" && req.path === "/api/users/0/items")
       .map((req) => (JSON.parse(String(req.body)) as Array<{ collections?: string[] }>)[0]);
@@ -231,7 +264,7 @@ describe("saveCitationToZotero()", () => {
       seen.filter((req) => req.method === "POST" && req.path === path);
 
     test("files into the existing subcollection the path names, and reports its path", async () => {
-      const seen = fakeZotero("S-path", undefined, shelf);
+      const seen = fakeZotero("S-path", undefined, { collections: shelf });
       const receipt = await saveCitationToZotero(paper(), {
         key: "good-key",
         collection: "Setting default",
@@ -246,7 +279,7 @@ describe("saveCitationToZotero()", () => {
     });
 
     test("a top-level name with a slash in it is one collection", async () => {
-      fakeZotero("S-slash", undefined, shelf);
+      fakeZotero("S-slash", undefined, { collections: shelf });
       const receipt = await saveCitationToZotero(paper(), {
         key: "good-key",
         collection: "",
@@ -257,7 +290,7 @@ describe("saveCitationToZotero()", () => {
     });
 
     test("a path that names nothing files nothing and creates nothing", async () => {
-      const seen = fakeZotero("S-missing", undefined, shelf);
+      const seen = fakeZotero("S-missing", undefined, { collections: shelf });
       const failure = saveCitationToZotero(paper(), {
         key: "good-key",
         collection: "",
@@ -266,6 +299,195 @@ describe("saveCitationToZotero()", () => {
       });
       expect(await kindOf(failure)).toBe("collection");
       expect(seen.filter((req) => req.method === "POST").length).toBe(0);
+    });
+  });
+
+  describe("a paper already in the library", () => {
+    const shelf: FakeCollection[] = [
+      { key: "V", data: { name: "Vision", parentCollection: false } },
+      { key: "L", data: { name: "Language", parentCollection: false } },
+    ];
+    // Saved by the Zotero Connector: resolver-prefixed DOI in another case,
+    // filed in Language, with its PDF as a linked file that carries no MD5.
+    const library = {
+      OLD: {
+        itemType: "conferencePaper",
+        title: "BERT",
+        DOI: "https://doi.org/10.18653/V1/N19-1423",
+        creators: [{ creatorType: "author", lastName: "Devlin" }],
+        collections: ["L"],
+      },
+      PDF: {
+        itemType: "attachment",
+        parentItem: "OLD",
+        linkMode: "linked_file",
+        contentType: "application/pdf",
+      },
+    };
+    const writes = (seen: Seen[]): Seen[] => seen.filter((req) => req.method !== "GET");
+    const save = (options: Partial<ZoteroSaveOptions> = {}) =>
+      saveCitationToZotero(paper("https://example.org/paper.pdf"), {
+        key: "good-key",
+        collection: "",
+        fetchPdf: async () => PDF,
+        ...options,
+      });
+
+    test("is reported, with its PDF, and nothing is written", async () => {
+      const seen = fakeZotero("S-exists", undefined, { collections: shelf, items: library });
+      expect(await save({ collection: "Not there yet" })).toEqual({
+        itemKey: "OLD",
+        existing: true,
+        matchedBy: "doi",
+        pdf: "attached",
+      });
+      // Not even the setting's missing collection is created.
+      expect(writes(seen)).toEqual([]);
+    });
+
+    test("reports the collection it is in, and says when a named one was not applied", async () => {
+      fakeZotero("S-exists-in", undefined, { collections: shelf, items: library });
+      expect((await save({ collectionPath: "Language" })).collection).toBe("Language");
+      const seen = fakeZotero("S-exists-out", undefined, { collections: shelf, items: library });
+      const receipt = await save({ collectionPath: "Vision" });
+      expect(receipt.collection).toBeUndefined();
+      expect(receipt.collectionNote).toContain('not added to the collection "Vision"');
+      expect(writes(seen)).toEqual([]);
+    });
+
+    test("two saves of one paper in flight file it once", async () => {
+      const seen = fakeZotero("S-twice");
+      const options = { key: "good-key", collection: "", fetchPdf: async () => PDF };
+      const receipts = await Promise.all([1, 2].map(() => saveCitationToZotero(paper(), options)));
+      expect(
+        seen.filter((req) => req.method === "POST" && req.path === "/api/users/0/items").length,
+      ).toBe(1);
+      expect(receipts[1]).toMatchObject({ itemKey: receipts[0]?.itemKey, existing: true });
+    });
+
+    test("no two saves linked only by an arXiv id both create", async () => {
+      const seen = fakeZotero("S-arxiv-race");
+      const options = { key: "good-key", collection: "", fetchPdf: async () => PDF };
+      const v1: ZoteroCitation = {
+        item: {
+          itemType: "preprint",
+          title: "Old title",
+          creators: [],
+          url: "https://arxiv.org/abs/1706.03762",
+        },
+      };
+      const v5: ZoteroCitation = {
+        item: {
+          itemType: "preprint",
+          title: "New title",
+          creators: [],
+          archiveID: "arXiv:1706.03762v5",
+        },
+      };
+      const receipts = await Promise.all([v1, v5].map((c) => saveCitationToZotero(c, options)));
+      expect(
+        seen.filter((req) => req.method === "POST" && req.path === "/api/users/0/items").length,
+      ).toBe(1);
+      expect(receipts[1]).toMatchObject({ existing: true, matchedBy: "arxiv" });
+    });
+
+    test("a report on an item still being filed waits for its PDF", async () => {
+      fakeZotero("S-inflight");
+      const slowPdf = async (): Promise<Uint8Array<ArrayBuffer>> => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return PDF;
+      };
+      const options = { key: "good-key", collection: "", fetchPdf: slowPdf };
+      const pdfUrl = "https://example.org/paper.pdf";
+      const receipts = await Promise.all(
+        [1, 2].map(() => saveCitationToZotero(paper(pdfUrl), options)),
+      );
+      expect(receipts[0]?.pdf).toBe("attached");
+      expect(receipts[1]).toMatchObject({ existing: true, pdf: "attached" });
+    });
+
+    test("an item found only by its arXiv URL, under another title, is the paper", async () => {
+      fakeZotero("S-arxiv-url", undefined, {
+        items: {
+          OLD: {
+            itemType: "preprint",
+            title: "A v1 title",
+            url: "http://arxiv.org/abs/1706.03762",
+          },
+        },
+      });
+      const citation: ZoteroCitation = {
+        item: {
+          itemType: "preprint",
+          title: "Attention Is All You Need",
+          creators: [],
+          DOI: "10.48550/arXiv.1706.03762",
+        },
+      };
+      expect(
+        await saveCitationToZotero(citation, {
+          key: "good-key",
+          collection: "",
+          fetchPdf: async () => PDF,
+        }),
+      ).toMatchObject({ itemKey: "OLD", existing: true, matchedBy: "arxiv" });
+    });
+
+    test("found past the first page of a broad title search", async () => {
+      const crowd = Object.fromEntries(
+        Array.from({ length: 150 }, (_, i) => [
+          `N${i}`,
+          { itemType: "journalArticle", title: `BERT ${i}`, creators: [{ lastName: "Other" }] },
+        ]),
+      );
+      fakeZotero("S-paged", undefined, {
+        items: { ...crowd, LAST: { ...library.OLD, DOI: "" } },
+      });
+      const citation = paper();
+      citation.item.DOI = "";
+      expect(
+        await saveCitationToZotero(citation, {
+          key: "good-key",
+          collection: "",
+          fetchPdf: async () => PDF,
+        }),
+      ).toMatchObject({ itemKey: "LAST", matchedBy: "title" });
+    });
+
+    test("a missing per-call path fails as it does for a new paper, writing nothing", async () => {
+      const seen = fakeZotero("S-exists-missing", undefined, {
+        collections: shelf,
+        items: library,
+      });
+      expect(await kindOf(save({ collectionPath: "Vision/Nope" }))).toBe("collection");
+      expect(writes(seen)).toEqual([]);
+    });
+
+    test("a paper already there without a PDF says the page's PDF was not attached", async () => {
+      fakeZotero("S-exists-nopdf", undefined, { items: { OLD: library.OLD } });
+      const receipt = await save();
+      expect(receipt).toMatchObject({ existing: true, pdf: "none" });
+      expect(receipt.pdfNote).toContain("without a PDF");
+    });
+
+    test("a paper only in the trash is filed again", async () => {
+      const seen = fakeZotero("S-trash", undefined, {
+        items: { OLD: { ...library.OLD, deleted: true } },
+      });
+      expect((await save()).existing).toBeUndefined();
+      expect(seen.some((req) => req.method === "POST" && req.path === "/api/users/0/items")).toBe(
+        true,
+      );
+    });
+
+    test("a search Zotero refuses fails the save rather than filing blind", async () => {
+      const seen = fakeZotero("S-nosearch", (req) =>
+        req.path.startsWith("/api/users/0/items/top")
+          ? new Response("", { status: 500 })
+          : undefined,
+      );
+      expect(await kindOf(save())).toBe("refused");
+      expect(writes(seen)).toEqual([]);
     });
   });
 

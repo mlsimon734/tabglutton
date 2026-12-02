@@ -24,7 +24,7 @@
 // same rules — never logged, never in Copy diagnostics.
 
 import { md5Hex } from "./md5.js";
-import { createTaskPool } from "./serialize.js";
+import { createTaskPool, createTaskQueue } from "./serialize.js";
 import {
   pdfFileName,
   pruneToSchema,
@@ -36,6 +36,15 @@ import {
   resolveCollectionPath,
   type ZoteroCollectionEntry,
 } from "./zotero-collection.js";
+import {
+  arxivIds,
+  normalizePaperUrl,
+  normalizeTitle,
+  samePaper,
+  stringField,
+  type LibraryItemData,
+  type PaperMatch,
+} from "./zotero-match.js";
 
 /**
  * The loopback address, not `localhost`: Zotero binds IPv4, and a `localhost`
@@ -227,13 +236,26 @@ export interface ZoteroSaveReceipt {
   itemKey: string;
   /** Whether the PDF the page named is in the library with the bytes that were sent. */
   pdf: "attached" | "none" | "failed";
-  /** Why there is no PDF, when the page named one. */
+  /**
+   * Why the library holds no copy of the PDF the page named: present exactly
+   * when the page named one and the item ends up without it.
+   */
   pdfNote?: string;
   /**
    * The collection the item was filed into, as its names from the top level
-   * joined by `/`. Absent for the library root.
+   * joined by `/`. Absent for the library root. For a paper that was already
+   * there, the collection this save aimed at, and only if the item is in it.
    */
   collection?: string;
+  /**
+   * The paper was already in the library, so nothing was written: `itemKey` is
+   * the existing item, `pdf` says whether it has a PDF, and `matchedBy` which
+   * rule recognised it (`samePaper`).
+   */
+  existing?: true;
+  matchedBy?: PaperMatch;
+  /** Why a per-call collection was not applied to a paper already in the library. */
+  collectionNote?: string;
 }
 
 export interface ZoteroSaveOptions {
@@ -256,68 +278,267 @@ export interface ZoteroSaveOptions {
  * anything that goes wrong with the PDF after that is reported on the receipt,
  * never thrown, because a thrown save keeps the tab open over a paper that is
  * in the library, and the retry it invites files the paper twice.
+ *
+ * A paper already in the library is reported instead of filed (#136), and
+ * nothing is written for it: no item, no PDF, no collection created or changed.
  */
-export function saveCitationToZotero(
+export async function saveCitationToZotero(
   citation: ZoteroCitation,
   options: ZoteroSaveOptions,
 ): Promise<ZoteroSaveReceipt> {
-  return savePool(async () => {
+  const saved = await savePool(async (): Promise<ZoteroSaveReceipt | ExistingReport> => {
     if (!options.key) throw new ZoteroError("not-connected", zoteroFailureMessage("not-connected"));
     const id = await serverId();
     const writeHeaders = { "Zotero-API-Key": options.key, "Zotero-Server-ID": id };
 
-    const fields = await schemaFields(id, citation.item.itemType);
-    // Resolved before anything is written, so a path that names no collection
-    // files nothing at all.
-    const target =
+    // Resolved first, for a paper already there and a new one alike, so a path
+    // that names no single collection fails the call the same way either way.
+    const named =
       options.collectionPath !== undefined
         ? await collectionAtPath(options.collectionPath)
-        : options.collection.trim()
-          ? {
-              key: await collectionKeyFor(id, options.collection.trim(), writeHeaders),
-              path: options.collection.trim(),
-            }
-          : undefined;
-    const collectionKey = target?.key;
-    const item = {
-      ...pruneToSchema(citation.item, fields),
-      ...(collectionKey ? { collections: [collectionKey] } : {}),
-    };
-    const itemKey = await createOne(item, writeHeaders);
+        : undefined;
 
-    const back = parseJson<{ data?: { title?: unknown; collections?: unknown } }>(
-      await readOk(`${LIBRARY}/items/${itemKey}`),
-    );
-    const collections = Array.isArray(back.data?.collections) ? back.data.collections : [];
-    if (
-      !sameText(back.data?.title, item.title) ||
-      (collectionKey && !collections.includes(collectionKey))
-    ) {
-      throw new ZoteroError(
-        "refused",
-        zoteroFailureMessage("refused", "the item read back did not match what was sent"),
-      );
+    // Lookup and create are one critical section, so no two saves of one paper
+    // can both miss and both create, whichever identifier links them. Only
+    // these few local requests are serialized; the PDF downloads after them
+    // still run concurrently under the pool.
+    let finished = (): void => undefined;
+    const step = await lookupAndCreate(async () => {
+      const found = await findExistingPaper(citation);
+      if (found) return found;
+      const created = await createPaperItem(citation, id, options, named, writeHeaders);
+      // Claimed before the section is released, so a later save that finds
+      // this item waits for its PDF instead of reading a half-finished one.
+      finished = claimInFlight(`${id}\u0000${created.itemKey}`);
+      return { created };
+    });
+    if (!("created" in step)) {
+      return () => existingReceipt(id, step, citation, options, named);
     }
 
-    // The path comes from the library's own names (listed, or found by name),
-    // and the read-back above proved the item is in that collection.
-    const filed = { itemKey, ...(target ? { collection: target.path } : {}) };
-    if (!citation.pdfUrl) return { ...filed, pdf: "none" };
     try {
-      await attachPdf(
-        itemKey,
-        citation.pdfUrl,
-        citation.item,
-        citation.fetchPdf ?? options.fetchPdf,
-        writeHeaders,
-      );
-      return { ...filed, pdf: "attached" };
-    } catch (err) {
-      // Even a key or instance failure: it fails the next save on its own, at
-      // the item, where it should; this one is already in the library.
-      return { ...filed, pdf: "failed", pdfNote: err instanceof Error ? err.message : String(err) };
+      const { itemKey, target } = step.created;
+      // The path comes from the library's own names (listed, or found by name),
+      // and the read-back proved the item is in that collection.
+      const filed = { itemKey, ...(target ? { collection: target.path } : {}) };
+      if (!citation.pdfUrl) return { ...filed, pdf: "none" };
+      try {
+        await attachPdf(
+          itemKey,
+          citation.pdfUrl,
+          citation.item,
+          citation.fetchPdf ?? options.fetchPdf,
+          writeHeaders,
+        );
+        return { ...filed, pdf: "attached" };
+      } catch (err) {
+        // Even a key or instance failure: it fails the next save on its own, at
+        // the item, where it should; this one is already in the library.
+        return {
+          ...filed,
+          pdf: "failed",
+          pdfNote: err instanceof Error ? err.message : String(err),
+        };
+      }
+    } finally {
+      finished();
     }
   });
+  // A paper already there is reported outside the pool: the report may wait on
+  // another writer of the item, and holding a slot through that wait can
+  // starve the pool of the slot that writer needs.
+  return typeof saved === "function" ? saved() : saved;
+}
+
+/** The report on a paper already in the library, run once the save's slot is released. */
+type ExistingReport = () => Promise<ZoteroSaveReceipt>;
+
+/** One Zotero answers at the loopback address, so one queue serves every save. */
+const lookupAndCreate = createTaskQueue();
+
+/** Items this process is still writing a PDF to, by instance and item key. */
+const savesInFlight = new Map<string, Promise<void>>();
+
+/** Mark an item as being written to; a reader or writer that finds it waits for the release. */
+function claimInFlight(key: string): () => void {
+  let release = (): void => undefined;
+  savesInFlight.set(
+    key,
+    new Promise<void>((resolve) => {
+      release = () => {
+        savesInFlight.delete(key);
+        resolve();
+      };
+    }),
+  );
+  return release;
+}
+
+/** Write the item into its collection and read it back. Nothing here runs for a paper already filed. */
+async function createPaperItem(
+  citation: ZoteroCitation,
+  id: string,
+  options: ZoteroSaveOptions,
+  named: { key: string; path: string } | undefined,
+  writeHeaders: Record<string, string>,
+): Promise<{ itemKey: string; target?: { key: string; path: string } }> {
+  const fields = await schemaFields(id, citation.item.itemType);
+  const target =
+    named ??
+    (options.collection.trim()
+      ? {
+          key: await collectionKeyFor(id, options.collection.trim(), writeHeaders),
+          path: options.collection.trim(),
+        }
+      : undefined);
+  const collectionKey = target?.key;
+  const item = {
+    ...pruneToSchema(citation.item, fields),
+    ...(collectionKey ? { collections: [collectionKey] } : {}),
+  };
+  const itemKey = await createOne(item, writeHeaders);
+
+  const back = parseJson<{ data?: { title?: unknown; collections?: unknown } }>(
+    await readOk(`${LIBRARY}/items/${itemKey}`),
+  );
+  const collections = Array.isArray(back.data?.collections) ? back.data.collections : [];
+  if (
+    !sameText(back.data?.title, item.title) ||
+    (collectionKey && !collections.includes(collectionKey))
+  ) {
+    throw new ZoteroError(
+      "refused",
+      zoteroFailureMessage("refused", "the item read back did not match what was sent"),
+    );
+  }
+  return { itemKey, ...(target ? { target } : {}) };
+}
+
+interface LibraryItem {
+  key: string;
+  data: LibraryItemData;
+}
+
+interface ExistingPaper {
+  item: LibraryItem;
+  matchedBy: PaperMatch;
+}
+
+const SEARCH_PAGE_SIZE = 100;
+/**
+ * Pages read per search. Title words match anywhere in a title, so a library
+ * with many similar titles can hold the paper well past the first page; past
+ * this many candidates the query is too broad to be worth reading on.
+ */
+const SEARCH_MAX_PAGES = 10;
+
+/**
+ * Look for the paper before filing it. The searches only gather candidates —
+ * by DOI, arXiv id and URL across every field, then by title — and `samePaper`
+ * decides. A search Zotero refuses fails the save like any other read: filing
+ * blind is the very duplicate this exists to prevent.
+ */
+async function findExistingPaper(citation: ZoteroCitation): Promise<ExistingPaper | null> {
+  const fields = citation.item as LibraryItemData;
+  const searches = new Map<string, string>();
+  const doi = stringField(fields, "DOI");
+  if (doi) searches.set(doi, "everything");
+  // On their own too: an item saved with only an arXiv URL, or a page's URL,
+  // carries no DOI and may carry an older title.
+  for (const arxivId of arxivIds(fields)) searches.set(arxivId, "everything");
+  const url = normalizePaperUrl(stringField(fields, "url"));
+  if (url) searches.set(url, "everything");
+  // Punctuation is left out of the query: Zotero matches words, and a colon in
+  // one title and a dash in the other must not hide the match `samePaper` makes.
+  const words = normalizeTitle(citation.item.title);
+  if (words && !searches.has(words)) searches.set(words, "titleCreatorYear");
+
+  for (const [q, qmode] of searches) {
+    for (let page = 0; page < SEARCH_MAX_PAGES; page += 1) {
+      const entries = parseJson<Array<{ key?: unknown; data?: unknown }>>(
+        await readOk(
+          `${LIBRARY}/items/top?q=${encodeURIComponent(q)}&qmode=${qmode}` +
+            `&limit=${SEARCH_PAGE_SIZE}&start=${page * SEARCH_PAGE_SIZE}`,
+        ),
+      );
+      for (const entry of entries) {
+        if (typeof entry.key !== "string" || typeof entry.data !== "object" || !entry.data) {
+          continue;
+        }
+        const data = entry.data as LibraryItemData;
+        const matchedBy = samePaper(citation.item, data);
+        if (!matchedBy) continue;
+        return { item: { key: entry.key, data }, matchedBy };
+      }
+      if (entries.length < SEARCH_PAGE_SIZE) break;
+    }
+  }
+  return null;
+}
+
+/**
+ * What a paper already in the library is reported as. Everything here is a
+ * read: the collection this save aimed at is reported only if the item is
+ * already in it, and a per-call one it is not in is said, never applied.
+ */
+async function existingReceipt(
+  id: string,
+  found: ExistingPaper,
+  citation: ZoteroCitation,
+  options: ZoteroSaveOptions,
+  named: { key: string; path: string } | undefined,
+): Promise<ZoteroSaveReceipt> {
+  const { item, matchedBy } = found;
+  const memberOf = Array.isArray(item.data.collections) ? item.data.collections : [];
+  let collection: string | undefined;
+  let collectionNote: string | undefined;
+  if (named) {
+    if (memberOf.includes(named.key)) collection = named.path;
+    else {
+      collectionNote = `The paper was already in the library and was left as it is: it was not added to the collection ${JSON.stringify(named.path)}.`;
+    }
+  } else if (options.collection.trim()) {
+    // Looked up, never created: creating the setting's collection is a write.
+    const key = await findTopCollection(options.collection.trim());
+    if (key && memberOf.includes(key)) collection = options.collection.trim();
+  }
+
+  // An item this process is still filing is reported once its PDF has settled,
+  // not from the moment between its creation and its upload.
+  await savesInFlight.get(`${id}\u0000${item.key}`);
+  const attached = await hasPdf(item);
+  return {
+    itemKey: item.key,
+    existing: true,
+    matchedBy,
+    pdf: attached ? "attached" : "none",
+    // The PDF this page names is not in the library, and nothing was written to
+    // add it; said, because the tab is about to close.
+    ...(!attached && citation.pdfUrl
+      ? {
+          pdfNote:
+            "The paper was already in the library without a PDF, and the PDF this page names was not attached. Zotero's Find Available PDF can add one.",
+        }
+      : {}),
+    ...(collection ? { collection } : {}),
+    ...(collectionNote ? { collectionNote } : {}),
+  };
+}
+
+/**
+ * Any PDF attachment counts, linked files included: the user's library holds
+ * those without an MD5. One in the trash does not.
+ */
+async function hasPdf(item: LibraryItem): Promise<boolean> {
+  const children = parseJson<
+    Array<{ data?: { itemType?: unknown; contentType?: unknown; deleted?: unknown } }>
+  >(await readOk(`${LIBRARY}/items/${item.key}/children`));
+  return children.some(
+    (child) =>
+      child.data?.itemType === "attachment" &&
+      child.data.contentType === "application/pdf" &&
+      !child.data.deleted,
+  );
 }
 
 /**

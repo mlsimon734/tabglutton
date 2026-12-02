@@ -1100,6 +1100,20 @@ export interface ZoteroClipResult extends TabClipFiling {
    * an older extension.
    */
   collection?: string;
+  /** The Zotero item: the one just written, or the one already there. Absent from an older extension. */
+  itemKey?: string;
+  /**
+   * The paper was already in the library, so nothing was written: no item, no
+   * PDF, no collection change. Still `confirmedBy: "browser"`, because the item
+   * was read from the library, which is what licenses closing the tab. `pdf`
+   * then describes the existing item, and `matchedBy` names the rule that
+   * recognised it: the same DOI, the same arXiv id, the same URL, or the same
+   * title and first author. An older extension files a duplicate instead.
+   */
+  existing?: true;
+  matchedBy?: "doi" | "arxiv" | "url" | "title";
+  /** Why the call's `collection` was not applied to a paper already in the library. */
+  collectionNote?: string;
 }
 
 export type TabClipResult = ObsidianClipResult | FileClipResult | ZoteroClipResult;

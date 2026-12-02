@@ -347,9 +347,13 @@ export function clipSummary(res: ClipSelectedTabsResponse): string {
   const named: string[] = [];
   if (res.zoteroSaved) {
     // Said here because the tab is already closed: the summary is the one place
-    // a run can tell the user an item went in without the PDF it came for.
-    const noPdf = res.zoteroPdfMissing ? ` (${res.zoteroPdfMissing} without its PDF)` : "";
-    named.push(`${res.zoteroSaved} to Zotero${noPdf}`);
+    // a run can tell the user an item went in without the PDF it came for, or
+    // that a paper was already in the library and nothing was filed for it.
+    const notes = [
+      ...(res.zoteroExisting ? [`${res.zoteroExisting} already there`] : []),
+      ...(res.zoteroPdfMissing ? [`${res.zoteroPdfMissing} without its PDF`] : []),
+    ];
+    named.push(`${res.zoteroSaved} to Zotero${notes.length ? ` (${notes.join(", ")})` : ""}`);
   }
   if (res.fileSaved) named.push(`${res.fileSaved} to files`);
   if (res.obsidianSaved) named.push(`${res.obsidianSaved} to Obsidian`);
