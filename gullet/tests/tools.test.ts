@@ -1,5 +1,9 @@
 import { describe, test, expect } from "bun:test";
-import { BridgeRequestError, type BridgeWireMethod } from "../../src/bridge-protocol.js";
+import {
+  BridgeRequestError,
+  TAB_CLIP_COLLECTION_CAPABILITY,
+  type BridgeWireMethod,
+} from "../../src/bridge-protocol.js";
 import type { ObsidianVaultLookup } from "../src/obsidian-vaults.js";
 import type { ConnectionSummary } from "../src/select.js";
 import { createToolCaller, GULLET_TOOLS, type ToolContext } from "../src/tools.js";
@@ -314,6 +318,32 @@ describe("tab-scoped tools", () => {
         'Vault "Guessed" is not in Obsidian\'s local registry. Known vaults in that registry: "Main Vault", "Work". Use an exact name from Obsidian\'s vault switcher, or omit vault to use Tabglutton\'s configured destination.',
     });
     expect(sent).toEqual([]);
+  });
+
+  test("tab_clip refuses collection beside vault as such, not as an unknown vault", async () => {
+    const { call } = caller([zen], () => ({}), {
+      knownObsidianVaults: async () => ["Main Vault"],
+    });
+    const result = await call("tab_clip", { tabId: 7, vault: "Guessed", collection: "Vision" });
+    expect(payload(result)).toMatchObject({ error: "bad-request" });
+    expect(JSON.stringify(payload(result))).toContain("pass one or the other");
+  });
+
+  // An older extension ignores `collection` and would file into the default
+  // collection while reporting success, so it is never handed one.
+  test("tab_clip refuses a collection the browser does not advertise, sending nothing", async () => {
+    const { call, sent } = caller([zen], () => ({}));
+    const result = await call("tab_clip", { tabId: 7, collection: "Vision/Diffusion" });
+    expect(result.isError).toBe(true);
+    expect(payload(result)).toMatchObject({ error: "unsupported" });
+    expect(sent).toEqual([]);
+  });
+
+  test("tab_clip forwards a collection to a browser that advertises it", async () => {
+    const capable = { ...zen, capabilities: [TAB_CLIP_COLLECTION_CAPABILITY] };
+    const { call, sent } = caller([capable], () => ({ destination: "zotero" }));
+    expect((await call("tab_clip", { tabId: 7, collection: "Vision" })).isError).toBeUndefined();
+    expect(sent[0]).toMatchObject({ method: "tab_clip", params: { collection: "Vision" } });
   });
 
   // The extension cannot see whether Obsidian took the handoff, so a dropped

@@ -267,6 +267,18 @@ export interface BridgeError {
 // A hostile page that manages to open the socket cannot answer the challenge,
 // and the extension refuses to talk to a server that cannot answer in return.
 
+/**
+ * What this extension can do that an older one silently could not, advertised
+ * on the hello so Gullet can refuse a call an older extension would answer
+ * wrongly instead of bumping BRIDGE_PROTO (docs/BRIDGE.md §Wire protocol).
+ *
+ * `tab_clip.collection`: `tab_clip` honours `collection`. An older extension's
+ * parser ignores unknown keys, so it would file the paper into the setting's
+ * collection and report success.
+ */
+export const TAB_CLIP_COLLECTION_CAPABILITY = "tab_clip.collection";
+export const EXTENSION_CAPABILITIES: readonly string[] = [TAB_CLIP_COLLECTION_CAPABILITY];
+
 export interface ChallengeMessage {
   type: "challenge";
   proto: number;
@@ -307,6 +319,11 @@ export interface HelloMessage {
    * peer attaching to it retires instead — see RETIRING_FOR_NEWER_PEER.
    */
   gullet?: string;
+  /**
+   * The extension's EXTENSION_CAPABILITIES. Absent means none: an older
+   * extension sends no list, and an older hub ignores this field.
+   */
+  capabilities?: string[];
 }
 
 /**
@@ -937,6 +954,14 @@ export interface TabClipParams {
    * caller asked for outright is not a destination to be routed away from.
    */
   vault?: string;
+  /**
+   * File this paper into this Zotero collection, a name or a path such as
+   * `Vision/Diffusion`, for this call only. It must name one collection that
+   * exists; none is created. Naming one means "this paper goes to Zotero", so
+   * the call is refused, never quietly filed elsewhere, whenever that cannot
+   * happen: with `vault`, with routing off, or on a tab with no citation data.
+   */
+  collection?: string;
 }
 
 /**
@@ -1069,6 +1094,12 @@ export interface ZoteroClipResult extends TabClipFiling {
    */
   pdf?: "attached" | "none" | "failed";
   pdfNote?: string;
+  /**
+   * The collection the item was filed into, as its names from the top level
+   * joined by `/`, taken from the library. Absent means the library root, or
+   * an older extension.
+   */
+  collection?: string;
 }
 
 export type TabClipResult = ObsidianClipResult | FileClipResult | ZoteroClipResult;
@@ -1396,7 +1427,32 @@ export function parseTabClipParams(raw: unknown): TabClipParams {
   if (obj.close !== undefined && typeof obj.close !== "boolean") {
     badRequest("close must be a boolean");
   }
-  return { tabId: requireTabId(raw), close: obj.close ?? false, ...parseVaultOverride(obj.vault) };
+  // Ahead of vault and collection, as before they existed, so a call wrong in
+  // several ways still reports the same error first.
+  const tabId = requireTabId(raw);
+  const vault = parseVaultOverride(obj.vault);
+  const collection = parseCollectionOverride(obj.collection);
+  if (vault.vault !== undefined && collection.collection !== undefined) {
+    badRequest(
+      "collection files a paper into Zotero and vault files a note into Obsidian; pass one or the other",
+    );
+  }
+  return { tabId, close: obj.close ?? false, ...vault, ...collection };
+}
+
+/**
+ * A collection override is absent or a non-blank name or path. A blank one is
+ * refused rather than read as "the setting's collection", for the reason a
+ * blank vault is: the agent asked for a specific place.
+ */
+export function parseCollectionOverride(raw: unknown): { collection?: string } {
+  if (raw === undefined) return {};
+  if (typeof raw !== "string") badRequest("collection must be a string");
+  const collection = raw.trim();
+  if (!collection) {
+    badRequest("collection must not be empty — omit it to use the configured collection");
+  }
+  return { collection };
 }
 
 /**

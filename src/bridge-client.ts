@@ -18,6 +18,7 @@ import {
   BRIDGE_PROTO,
   classifyBridgeProbe,
   deriveProof,
+  EXTENSION_CAPABILITIES,
   isBridgeWireMethod,
   parseMessage,
   proofsMatch,
@@ -723,6 +724,7 @@ export class BridgeClient {
           browser: TARGET,
           extVersion: browser.runtime.getManifest().version,
           label: this.label,
+          capabilities: [...EXTENSION_CAPABILITIES],
           nonce: this.clientNonce,
           // Bound to "browser" and to the port we dialled — see deriveProof. A
           // process squatting a candidate cannot forward this to the real hub,

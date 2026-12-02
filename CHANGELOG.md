@@ -17,6 +17,12 @@ All notable changes to Tabglutton are documented here.
   shows in its own viewer cannot be read this way: the tab stays open and the message gives
   the paper's page to clip instead. If ACM answers with a bot check, reload the paper's page in
   the tab, finish any check it shows, and clip again ([#134](https://github.com/mlsimon734/tabglutton/issues/134)).
+- **An agent can choose the Zotero collection for each paper.** `tab_clip` takes an optional
+  `collection`, a name or a path such as `Vision/Diffusion`, for that call only, and reports
+  the collection the paper was filed into. It must name a collection that already exists; a
+  missing or ambiguous one files nothing and leaves the tab open. Your default collection in
+  settings is unchanged, and Devour keeps using it
+  ([#135](https://github.com/mlsimon734/tabglutton/issues/135)).
 
 ## [0.5.2](https://github.com/mlsimon734/tabglutton/compare/v0.5.1...v0.5.2) (2026-11-02)
 

@@ -30,10 +30,16 @@ type Handler = (req: Seen) => Response | undefined;
  * at 10.0.6. Each test gets its own server id, because the client caches the
  * schema and collections per instance.
  */
-function fakeZotero(serverId: string, override: Handler = () => undefined): Seen[] {
+type FakeCollection = { key: string; data: { name: string; parentCollection: string | false } };
+
+function fakeZotero(
+  serverId: string,
+  override: Handler = () => undefined,
+  existing: FakeCollection[] = [],
+): Seen[] {
   const seen: Seen[] = [];
   const items = new Map<string, Record<string, unknown>>();
-  const collections: Array<{ key: string; data: { name: string } }> = [];
+  const collections: FakeCollection[] = [...existing];
   let next = 0;
   const pendingMd5 = new Map<string, string>();
   const json = (body: unknown, status = 200): Response =>
@@ -75,12 +81,16 @@ function fakeZotero(serverId: string, override: Handler = () => undefined): Seen
       if (headers["zotero-api-key"] !== "good-key") return new Response("", { status: 401 });
     }
     if (req.method === "GET" && url.pathname === "/api/users/0/collections/top") {
+      return json(collections.filter((c) => c.data.parentCollection === false));
+    }
+    // The flat listing holds subcollections too, each naming its parent.
+    if (req.method === "GET" && url.pathname === "/api/users/0/collections") {
       return json(collections);
     }
     if (req.method === "POST" && url.pathname === "/api/users/0/collections") {
       const [created] = JSON.parse(String(body)) as Array<{ name: string }>;
       const key = `C${(next += 1)}`;
-      collections.push({ key, data: { name: created?.name ?? "" } });
+      collections.push({ key, data: { name: created?.name ?? "", parentCollection: false } });
       return json({ successful: { "0": { key } }, failed: {} });
     }
     if (req.method === "POST" && url.pathname === "/api/users/0/items") {
@@ -167,7 +177,11 @@ describe("saveCitationToZotero()", () => {
       collection: "Tabglutton test",
       fetchPdf: async () => PDF,
     });
-    expect(receipt).toEqual({ itemKey: expect.any(String), pdf: "attached" });
+    expect(receipt).toEqual({
+      itemKey: expect.any(String),
+      pdf: "attached",
+      collection: "Tabglutton test",
+    });
 
     // Every request carries the allow header, or Zotero would have dropped it.
     expect(seen.every((req) => req.headers["zotero-allowed-request"] === "1")).toBe(true);
@@ -205,6 +219,54 @@ describe("saveCitationToZotero()", () => {
       .filter((req) => req.method === "POST" && req.path === "/api/users/0/items")
       .map((req) => (JSON.parse(String(req.body)) as Array<{ collections?: string[] }>)[0]);
     expect(items.map((item) => item?.collections)).toEqual([["C1"], ["C3"]]);
+  });
+
+  describe("a collection named for one save", () => {
+    const shelf: FakeCollection[] = [
+      { key: "TOP", data: { name: "Read/Later", parentCollection: false } },
+      { key: "V", data: { name: "Vision", parentCollection: false } },
+      { key: "VD", data: { name: "Diffusion", parentCollection: "V" } },
+    ];
+    const posts = (seen: Seen[], path: string): Seen[] =>
+      seen.filter((req) => req.method === "POST" && req.path === path);
+
+    test("files into the existing subcollection the path names, and reports its path", async () => {
+      const seen = fakeZotero("S-path", undefined, shelf);
+      const receipt = await saveCitationToZotero(paper(), {
+        key: "good-key",
+        collection: "Setting default",
+        collectionPath: "Vision/Diffusion",
+        fetchPdf: async () => PDF,
+      });
+      expect(receipt.collection).toBe("Vision/Diffusion");
+      const [created] = posts(seen, "/api/users/0/items");
+      expect(JSON.parse(String(created?.body))[0]?.collections).toEqual(["VD"]);
+      // The setting's collection is neither looked up nor created.
+      expect(posts(seen, "/api/users/0/collections").length).toBe(0);
+    });
+
+    test("a top-level name with a slash in it is one collection", async () => {
+      fakeZotero("S-slash", undefined, shelf);
+      const receipt = await saveCitationToZotero(paper(), {
+        key: "good-key",
+        collection: "",
+        collectionPath: "Read/Later",
+        fetchPdf: async () => PDF,
+      });
+      expect(receipt.collection).toBe("Read/Later");
+    });
+
+    test("a path that names nothing files nothing and creates nothing", async () => {
+      const seen = fakeZotero("S-missing", undefined, shelf);
+      const failure = saveCitationToZotero(paper(), {
+        key: "good-key",
+        collection: "",
+        collectionPath: "Vision/Transformers",
+        fetchPdf: async () => PDF,
+      });
+      expect(await kindOf(failure)).toBe("collection");
+      expect(seen.filter((req) => req.method === "POST").length).toBe(0);
+    });
   });
 
   test("a title Zotero stores normalized still reads back as the one sent", async () => {

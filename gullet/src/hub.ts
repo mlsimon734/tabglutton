@@ -245,12 +245,15 @@ export class Hub {
   }
 
   summaries(): ConnectionSummary[] {
-    return [...this.connections.values()].map(({ connectionId, browser, label, extVersion }) => ({
-      connectionId,
-      browser,
-      label,
-      extVersion,
-    }));
+    return [...this.connections.values()].map(
+      ({ connectionId, browser, label, extVersion, capabilities }) => ({
+        connectionId,
+        browser,
+        label,
+        extVersion,
+        capabilities,
+      }),
+    );
   }
 
   /**
@@ -580,6 +583,11 @@ export class Hub {
       browser: msg.browser === "chrome" ? "chrome" : "firefox",
       label: typeof msg.label === "string" && msg.label ? msg.label : msg.browser,
       extVersion: typeof msg.extVersion === "string" ? msg.extVersion : "unknown",
+      // Read as leniently as the fields above: an older extension sends none,
+      // and a malformed entry is dropped rather than failing the handshake.
+      capabilities: Array.isArray(msg.capabilities)
+        ? msg.capabilities.filter((c): c is string => typeof c === "string")
+        : [],
       socket: ws,
       pending: new Map(),
       awaitingPong: false,

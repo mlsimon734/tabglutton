@@ -501,6 +501,26 @@ describe("parseTabClipParams()", () => {
   test("rejects a non-string vault", () => {
     expect(() => parseTabClipParams({ tabId: 3, vault: 7 })).toThrow(BridgeRequestError);
   });
+
+  test("accepts a collection path and trims it", () => {
+    expect(parseTabClipParams({ tabId: 3, collection: " Vision/Diffusion " })).toEqual({
+      tabId: 3,
+      close: false,
+      collection: "Vision/Diffusion",
+    });
+  });
+
+  test("rejects a blank or non-string collection", () => {
+    expect(() => parseTabClipParams({ tabId: 3, collection: " " })).toThrow(BridgeRequestError);
+    expect(() => parseTabClipParams({ tabId: 3, collection: 7 })).toThrow(BridgeRequestError);
+  });
+
+  // A collection means Zotero and a vault means Obsidian; neither may win quietly.
+  test("rejects a collection together with a vault", () => {
+    expect(() => parseTabClipParams({ tabId: 3, vault: "Notes", collection: "Vision" })).toThrow(
+      BridgeRequestError,
+    );
+  });
 });
 
 describe("parseTabsCloseParams()", () => {
