@@ -226,3 +226,52 @@ describe("sourceResponseFailure", () => {
     }
   });
 });
+
+describe("OpenReview's bot-check address", () => {
+  const paper = {
+    kind: "landing-page",
+    host: "openreview",
+    landingUrl: "https://openreview.net/forum?id=YicbFdNTTy",
+    pdfUrl: "https://openreview.net/pdf?id=YicbFdNTTy",
+  };
+
+  test("resolves to the paper its redirect names, PDF or forum", () => {
+    expect(
+      urlPaperSource("https://openreview.net/challenge?redirect=%2Fpdf%3Fid%3DYicbFdNTTy"),
+    ).toEqual({ ...paper, shape: "pdf" } as ReturnType<typeof urlPaperSource>);
+    expect(
+      urlPaperSource("https://openreview.net/challenge?redirect=%2Fforum%3Fid%3DYicbFdNTTy"),
+    ).toEqual({ ...paper, shape: "landing" } as ReturnType<typeof urlPaperSource>);
+    // Extra parameters on the redirect do not reach the attached PDF.
+    expect(
+      urlPaperSource(
+        "https://openreview.net/challenge?redirect=%2Fpdf%3Fid%3DYicbFdNTTy%26download%3D1",
+      )?.pdfUrl,
+    ).toBe("https://openreview.net/pdf?id=YicbFdNTTy");
+  });
+
+  test("a loaded forum tab is still read from the tab", () => {
+    expect(urlPaperSource("https://openreview.net/forum?id=YicbFdNTTy")).toBeNull();
+  });
+
+  test("a redirect off the site or at a page that is not a paper is not recognised", () => {
+    for (const redirect of [
+      "https://evil.example/pdf?id=YicbFdNTTy",
+      "//evil.example/pdf?id=YicbFdNTTy",
+      "/\\evil.example/pdf?id=YicbFdNTTy",
+      "https://openreview.net/pdf?id=YicbFdNTTy",
+      "pdf?id=YicbFdNTTy",
+      "/group?id=ICLR.cc/2025/Conference",
+      "/pdf",
+      "/pdf?id=../../x",
+      "",
+    ]) {
+      const url = `https://openreview.net/challenge?redirect=${encodeURIComponent(redirect)}`;
+      expect(urlPaperSource(url)).toBeNull();
+    }
+    expect(urlPaperSource("https://openreview.net/challenge")).toBeNull();
+    expect(
+      urlPaperSource("https://evil.example/challenge?redirect=%2Fpdf%3Fid%3DYicbFdNTTy"),
+    ).toBeNull();
+  });
+});

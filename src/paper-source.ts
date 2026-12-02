@@ -57,8 +57,12 @@ export interface CitationExportSource {
   pdfUrl: string;
 }
 
-/** A paper routing files from the tab's URL alone, without reading the tab. */
-export type UrlPaperSource = LandingPageSource & { shape: "pdf"; pdfUrl: string };
+/**
+ * A paper routing files from the tab's URL alone, without reading the tab: a
+ * landing-page host's paper, normally its PDF shape, though OpenReview's
+ * bot-check address can stand for either shape (`openReviewChallengeSource`).
+ */
+export type UrlPaperSource = LandingPageSource & { pdfUrl: string };
 
 interface HostPattern {
   host: LandingPageSource["host"];
@@ -184,14 +188,57 @@ export function paperSource(rawUrl: string | undefined): PaperSource | null {
 
 /**
  * The paper routing files from this tab's URL alone: a PDF on a landing-page
- * host, whose tab cannot be read, so the background fetches its abstract page.
- * `null` for a landing-page host's abstract page, which carries its own tags
- * and is read from the tab, and for ACM (`tabExportSource`).
+ * host, whose tab cannot be read, or an OpenReview paper the tab is parked on a
+ * bot check in front of; the background fetches its abstract page. `null` for
+ * a landing-page host's abstract page, which carries its own tags and is read
+ * from the tab, and for ACM (`tabExportSource`).
  */
 export function urlPaperSource(rawUrl: string | undefined): UrlPaperSource | null {
+  const challenged = openReviewChallengeSource(rawUrl);
+  if (challenged) return challenged;
   const source = paperSource(rawUrl);
   if (source?.kind !== "landing-page" || source.shape !== "pdf" || !source.pdfUrl) return null;
   return { ...source, shape: "pdf", pdfUrl: source.pdfUrl };
+}
+
+/**
+ * The paper behind OpenReview's bot-check address. A challenged tab navigates
+ * to `openreview.net/challenge?redirect=<path>`, so its document is the check
+ * whichever page the user opened, and only the URL says which paper it was
+ * (measured 2026-12-01, both engines). `redirect` is written by the page, so it
+ * is taken only as a same-site relative path that the OpenReview patterns
+ * above match, PDF or forum, and the PDF is rebuilt from the paper's id, never
+ * taken from the page.
+ */
+function openReviewChallengeSource(
+  rawUrl: string | undefined,
+): (LandingPageSource & { pdfUrl: string }) | null {
+  let url: URL;
+  try {
+    url = new URL(rawUrl ?? "");
+  } catch {
+    return null;
+  }
+  const onOpenReview = ["openreview.net", "www.openreview.net"].includes(
+    url.hostname.toLowerCase(),
+  );
+  if (!onOpenReview || url.pathname !== "/challenge" || !/^https?:$/.test(url.protocol)) {
+    return null;
+  }
+  const redirect = url.searchParams.get("redirect") ?? "";
+  // `//host/…` and `/\host/…` are other sites to a browser, not paths.
+  if (!/^\/(?![/\\])/.test(redirect)) return null;
+  let target: URL;
+  try {
+    target = new URL(redirect, "https://openreview.net");
+  } catch {
+    return null;
+  }
+  if (target.origin !== "https://openreview.net") return null;
+  const paper = paperSource(target.href);
+  if (paper?.kind !== "landing-page" || paper.host !== "openreview") return null;
+  const id = new URL(paper.landingUrl).searchParams.get("id") ?? "";
+  return { ...paper, pdfUrl: `https://openreview.net/pdf?id=${id}` };
 }
 
 /**
