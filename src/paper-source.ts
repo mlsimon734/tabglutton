@@ -3,30 +3,36 @@
 // A tab showing a PDF has no `citation_*` tags to read, and Firefox's PDF viewer
 // cannot be injected at all, so routing could not tell the tab was a paper
 // (#120). The hosts below publish every PDF beside an abstract page that does
-// carry the tags, at an address the PDF's own address determines. This module
-// is that mapping, and nothing else: it never fetches, and the landing URL it
-// gives comes only from the URL it was handed, so no caller can aim the
-// background's fetch anywhere the fixed patterns below do not lead.
+// carry the tags, at an address the PDF's own address determines. ACM's Digital
+// Library carries no tags on any page, and answers a citation export for a DOI
+// instead (#134). This module is those mappings, the shared shape of what a
+// fetch of a source brings back, and the sentences for when it fails. It never
+// fetches, and every address it gives comes only from the URL it was handed, so
+// no caller can aim a fetch anywhere the fixed patterns below do not lead.
 //
 // Both shapes of each host are recognised, PDF and landing page, because a
-// library item's landing URL leads back to its PDF the same way. Only the PDF
-// shape changes routing today; a landing-shaped tab carries its own tags and is
-// read through the injection, as before.
+// library item's landing URL leads back to its PDF the same way. For the
+// landing-page hosts only the PDF shape changes routing: the background fetches
+// the abstract page, and a landing-shaped tab carries its own tags and is read
+// through the injection, as before. An ACM tab is read through its own page in
+// every shape, because ACM answers the background with a bot check.
 //
-// Pure, so the URL table is unit-tested.
+// Pure, so the URL table and the sentences are unit-tested.
 
-export type PaperHost = "arxiv" | "openreview" | "acl-anthology" | "pmlr";
+import type { ZoteroCitation } from "./zotero-item.js";
+
+export type PaperHost = "arxiv" | "openreview" | "acl-anthology" | "pmlr" | "acm";
 
 /**
- * One paper on a known host, as both of its addresses.
- *
- * `kind` says how the citation data is read. Every host here serves it as HTML
- * meta tags on the landing page; a host that serves it some other way (a JSON
- * export endpoint, say) is a second kind, not a special case of this one.
+ * One paper on a known host, as both of its addresses. `kind` says how its
+ * citation data is read: HTML meta tags on the landing page, or a citation
+ * export the host answers for the paper's DOI.
  */
-export interface PaperSource {
+export type PaperSource = LandingPageSource | CitationExportSource;
+
+export interface LandingPageSource {
   kind: "landing-page";
-  host: PaperHost;
+  host: Exclude<PaperHost, "acm">;
   /** Which of the paper's two addresses the URL was. */
   shape: "pdf" | "landing";
   /** The abstract page, https, canonical host. */
@@ -39,8 +45,23 @@ export interface PaperSource {
   pdfUrl?: string;
 }
 
+/** A paper whose host exports its citation data as CSL-JSON for a DOI: ACM's Digital Library. */
+export interface CitationExportSource {
+  kind: "citation-export";
+  host: "acm";
+  /** As written in the tab's address, `10.<registrant>/<suffix>`. */
+  doi: string;
+  /** `https://dl.acm.org/doi/<doi>`, the item's URL. */
+  landingUrl: string;
+  /** `https://dl.acm.org/doi/pdf/<doi>`, whichever of the paper's pages the tab showed. */
+  pdfUrl: string;
+}
+
+/** A paper routing files from the tab's URL alone, without reading the tab. */
+export type UrlPaperSource = LandingPageSource & { shape: "pdf"; pdfUrl: string };
+
 interface HostPattern {
-  host: PaperHost;
+  host: LandingPageSource["host"];
   hostnames: readonly string[];
   /** The landing page and PDF for this URL, or `null` when it is neither shape. */
   match: (url: URL) => { shape: "pdf" | "landing"; landing: string; pdf?: string } | null;
@@ -127,6 +148,12 @@ const HOSTS: readonly HostPattern[] = [
   },
 ];
 
+// Every ACM paper page sits under `/doi/`, bare or behind a format segment.
+// The suffix is held to the characters Crossref recommends, so the addresses
+// rebuilt from it need no escaping.
+const ACM_DOI_PATH =
+  /^\/doi\/(?:(?:abs|full|fullHtml|pdf|epdf)\/)?(10\.\d{4,9}\/[A-Za-z0-9._;()/:-]+?)\/?$/i;
+
 /** The paper this URL is one address of, or `null` when it is not on a known host in a known shape. */
 export function paperSource(rawUrl: string | undefined): PaperSource | null {
   if (!rawUrl) return null;
@@ -138,6 +165,7 @@ export function paperSource(rawUrl: string | undefined): PaperSource | null {
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   const hostname = url.hostname.toLowerCase();
+  if (hostname === "dl.acm.org") return acmSource(url);
   const pattern = HOSTS.find((candidate) => candidate.hostnames.includes(hostname));
   const found = pattern?.match(url);
   if (!pattern || !found) return null;
@@ -151,17 +179,118 @@ export function paperSource(rawUrl: string | undefined): PaperSource | null {
   };
 }
 
-export type PdfPaperSource = PaperSource & { shape: "pdf"; pdfUrl: string };
+/**
+ * The paper routing files from this tab's URL alone: a PDF on a landing-page
+ * host, whose tab cannot be read, so the background fetches its abstract page.
+ * `null` for a landing-page host's abstract page, which carries its own tags
+ * and is read from the tab, and for ACM (`tabExportSource`).
+ */
+export function urlPaperSource(rawUrl: string | undefined): UrlPaperSource | null {
+  const source = paperSource(rawUrl);
+  if (source?.kind !== "landing-page" || source.shape !== "pdf" || !source.pdfUrl) return null;
+  return { ...source, shape: "pdf", pdfUrl: source.pdfUrl };
+}
 
 /**
- * The paper behind a PDF tab, which routing reads from the landing page because
- * the tab itself cannot be read. `null` for a landing-shaped URL too: that page
- * carries its own tags.
+ * The ACM paper a tab shows, read through the tab's own page: ACM answered
+ * every request from the extension background with a bot check (measured
+ * 2026-12-02), and the same requests made from the tab's page with a 200. So,
+ * unlike `urlPaperSource`, it needs a live document, and a discarded tab is
+ * woken or refused like any other.
  */
-export function pdfPaperSource(rawUrl: string | undefined): PdfPaperSource | null {
+export function tabExportSource(rawUrl: string | undefined): CitationExportSource | null {
   const source = paperSource(rawUrl);
-  if (source?.shape !== "pdf" || !source.pdfUrl) return null;
-  return { ...source, shape: "pdf", pdfUrl: source.pdfUrl };
+  return source?.kind === "citation-export" ? source : null;
+}
+
+/** ACM's citation export for one DOI: the request its own Export Citation dialog sends. */
+export function acmExportRequest(doi: string): { url: string; body: string } {
+  return {
+    url: "https://dl.acm.org/action/exportCiteProcCitation",
+    body: new URLSearchParams({
+      dois: doi,
+      targetFile: "custom-bibtex",
+      format: "bibTex",
+    }).toString(),
+  };
+}
+
+/**
+ * How much of a source's answer is read. OpenReview's forum page was 187 KB and
+ * arXiv's abstract page 42 KB on 2026-12-01, and the tags sit near the top of
+ * both; an ACM export is a few KB.
+ */
+export const MAX_SOURCE_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+/** What the background's fetch of a source came back with. */
+export interface SourceResponse {
+  status: number;
+  /** `Response.url`: where the redirects ended. */
+  finalUrl: string;
+  /** Cloudflare's `cf-mitigated` header, which says `challenge` on a bot check. */
+  mitigated: string | null;
+  contentType: string | null;
+  /** The body as text, at most `MAX_SOURCE_RESPONSE_BYTES`. */
+  text: string;
+}
+
+export type SourceVerdict =
+  | { kind: "citation"; citation: ZoteroCitation }
+  /** The source was read and says this is not a paper. `detail` is the sentence for a caller with no other route. */
+  | { kind: "not-a-paper"; detail: string }
+  /** The source could not be read: a bot check, an error, a redirect away. */
+  | { kind: "failed"; detail: string };
+
+/** Why a source's answer is not worth reading, for each caller to word. */
+export type SourceFailure = "bot-check" | "redirect" | { status: number };
+
+/**
+ * The failures every source shares, checked before its body is read: a bot
+ * check, a non-OK answer, and a redirect off the paper's host. `null` when the
+ * body is worth reading. The challenge header comes first because Cloudflare
+ * answers it with a 403, which is not the site refusing the paper.
+ */
+export function sourceResponseFailure(
+  source: PaperSource,
+  response: SourceResponse,
+): SourceFailure | null {
+  if (response.mitigated?.toLowerCase() === "challenge") return "bot-check";
+  if (response.status < 200 || response.status > 299) return { status: response.status };
+  let finalUrl: URL;
+  try {
+    finalUrl = new URL(response.finalUrl);
+  } catch {
+    return "redirect";
+  }
+  const sameHost = finalUrl.hostname === new URL(source.landingUrl).hostname;
+  return finalUrl.protocol === "https:" && sameHost ? null : "redirect";
+}
+
+/**
+ * The remedy every routed failure ends with. A landing page is fetched by the
+ * background, and opening it once in a tab clears most bot checks for that
+ * fetch. An ACM paper is read through its own tab, whose clearance can expire while
+ * the page still looks fine, so the tab is reloaded and any check finished.
+ */
+export function sourceRemedy(source: PaperSource): string {
+  return source.kind === "citation-export"
+    ? "Reload the paper's page in this tab, finish any check it shows, then clip the tab again."
+    : `Open ${source.landingUrl} in a tab once, then try again.`;
+}
+
+/** A routed tab's failure, in the user's terms. */
+export function sourceFailedVerdict(source: PaperSource, failure: SourceFailure): SourceVerdict {
+  const site = paperHostName(source.host);
+  const what =
+    failure === "bot-check"
+      ? `${site} answered with a bot check instead of this paper's citation data`
+      : failure === "redirect"
+        ? `${site} sent the request for this paper's citation data off its own site`
+        : `${site} did not serve this paper's citation data (HTTP ${failure.status})`;
+  return {
+    kind: "failed",
+    detail: `${what}, so Tabglutton could not read it and left the tab open. ${sourceRemedy(source)}`,
+  };
 }
 
 /** A user-facing name for the host, for the sentences that report a failure. */
@@ -172,10 +301,34 @@ export function paperHostName(host: PaperHost): string {
     case "openreview":
       return "OpenReview";
     case "acl-anthology":
-      return "the ACL Anthology";
+      return "ACL Anthology";
     case "pmlr":
       return "PMLR";
+    case "acm":
+      return "ACM Digital Library";
   }
+}
+
+function acmSource(url: URL): CitationExportSource | null {
+  let path: string;
+  try {
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    return null;
+  }
+  const doi = ACM_DOI_PATH.exec(path)?.[1];
+  // A `.` or `..` segment survives the pattern and would walk the addresses
+  // rebuilt below out of `/doi/` (`10.1145/../../action/logout`).
+  if (!doi || doi.split("/").some((segment) => segment === "" || /^\.+$/.test(segment))) {
+    return null;
+  }
+  return {
+    kind: "citation-export",
+    host: "acm",
+    doi,
+    landingUrl: `https://dl.acm.org/doi/${doi}`,
+    pdfUrl: `https://dl.acm.org/doi/pdf/${doi}`,
+  };
 }
 
 function arxivAbs(id: string | undefined, version: string | undefined): string {

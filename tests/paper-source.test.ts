@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { paperSource, pdfPaperSource } from "../src/paper-source.js";
+import {
+  acmExportRequest,
+  paperSource,
+  sourceResponseFailure,
+  tabExportSource,
+  urlPaperSource,
+  type SourceResponse,
+} from "../src/paper-source.js";
 
 describe("paperSource", () => {
   const cases: Array<[string, string, "pdf" | "landing", string, string | undefined]> = [
@@ -126,12 +133,96 @@ describe("paperSource", () => {
   });
 });
 
-describe("pdfPaperSource", () => {
-  test("answers only for the PDF shape", () => {
-    expect(pdfPaperSource("https://arxiv.org/pdf/1810.04805")?.landingUrl).toBe(
+describe("ACM", () => {
+  const doi = "10.1145/3544548.3581388";
+  for (const path of [
+    `/doi/${doi}`,
+    `/doi/abs/${doi}`,
+    `/doi/full/${doi}`,
+    `/doi/fullHtml/${doi}`,
+    `/doi/epdf/${doi}`,
+    `/doi/pdf/${doi}`,
+  ]) {
+    test(`dl.acm.org${path} is ACM's, keyed by its DOI`, () => {
+      expect(paperSource(`https://dl.acm.org${path}?download=true#sec-3`)).toEqual({
+        kind: "citation-export",
+        host: "acm",
+        doi,
+        landingUrl: `https://dl.acm.org/doi/${doi}`,
+        pdfUrl: `https://dl.acm.org/doi/pdf/${doi}`,
+      });
+    });
+  }
+
+  test("takes any registrant, and an escaped slash", () => {
+    expect(paperSource("https://dl.acm.org/doi/10.5555/3600270.3602532")).toMatchObject({
+      doi: "10.5555/3600270.3602532",
+    });
+    expect(paperSource("https://dl.acm.org/doi/10.1145%2F3544548.3581388")).toMatchObject({
+      doi: "10.1145/3544548.3581388",
+    });
+  });
+
+  test("anything else on dl.acm.org is not a paper address", () => {
+    for (const url of [
+      "https://dl.acm.org/",
+      "https://dl.acm.org/doi/",
+      "https://dl.acm.org/doi/proceedings/10.1145/3544548",
+      "https://dl.acm.org/doi/10.1145/<script>",
+      // Dot segments the URL parser leaves escaped would leave `/doi/` once decoded.
+      "https://dl.acm.org/doi/10.1145/..%2f..%2faction/logout",
+      "https://dl.acm.org/doi/10.1145/.%2fx",
+      "https://dl.acm.org/doi/10.1145%2f%2fx",
+      "https://dl.acm.org/action/doSearch?AllField=llm",
+      "https://dl.acm.org/profile/81100000000",
+    ]) {
+      expect(paperSource(url)).toBeNull();
+    }
+  });
+
+  test("builds the export request from the DOI alone", () => {
+    expect(acmExportRequest(doi)).toEqual({
+      url: "https://dl.acm.org/action/exportCiteProcCitation",
+      body: "dois=10.1145%2F3544548.3581388&targetFile=custom-bibtex&format=bibTex",
+    });
+  });
+});
+
+describe("urlPaperSource and tabExportSource", () => {
+  test("only a landing-page host's PDF resolves from its URL; ACM is read through its tab", () => {
+    const acm = "https://dl.acm.org/doi/10.1145/3544548.3581388";
+    expect(urlPaperSource("https://arxiv.org/pdf/1810.04805")?.landingUrl).toBe(
       "https://arxiv.org/abs/1810.04805",
     );
-    expect(pdfPaperSource("https://arxiv.org/abs/1810.04805")).toBeNull();
-    expect(pdfPaperSource(undefined)).toBeNull();
+    expect(urlPaperSource("https://arxiv.org/abs/1810.04805")).toBeNull();
+    expect(urlPaperSource(acm)).toBeNull();
+    expect(urlPaperSource(undefined)).toBeNull();
+    expect(tabExportSource(acm)?.doi).toBe("10.1145/3544548.3581388");
+    expect(tabExportSource("https://arxiv.org/pdf/1810.04805")).toBeNull();
+  });
+});
+
+describe("sourceResponseFailure", () => {
+  const openReview = paperSource("https://openreview.net/pdf?id=YicbFdNTTy");
+  if (!openReview) throw new Error("should resolve");
+  const answer = (patch: Partial<SourceResponse>): SourceResponse => ({
+    status: 200,
+    finalUrl: openReview.landingUrl,
+    mitigated: null,
+    contentType: "text/html",
+    text: "",
+    ...patch,
+  });
+
+  test("names the bot check, the status, or the redirect off the host", () => {
+    expect(sourceResponseFailure(openReview, answer({}))).toBeNull();
+    // Cloudflare answers its challenge with a 403, which is not the site refusing.
+    expect(sourceResponseFailure(openReview, answer({ status: 403, mitigated: "challenge" }))).toBe(
+      "bot-check",
+    );
+    expect(sourceResponseFailure(openReview, answer({ status: 404 }))).toEqual({ status: 404 });
+    for (const finalUrl of ["https://login.example/sso", "http://openreview.net/forum", ""]) {
+      expect(sourceResponseFailure(openReview, answer({ finalUrl }))).toBe("redirect");
+    }
   });
 });

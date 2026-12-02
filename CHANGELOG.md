@@ -10,6 +10,13 @@ All notable changes to Tabglutton are documented here.
   check, the tab stays open and the message tells you to open the abstract page once and try
   again. A PDF from any other site still stays open, as before
   ([#120](https://github.com/mlsimon734/tabglutton/issues/120)).
+- **ACM Digital Library papers now file to Zotero.** With Route papers to Zotero on, an ACM
+  paper tab (its abstract or full-text page) is saved as a full item with its PDF, read from
+  ACM's own citation export through the tab itself, because ACM turns away requests that do
+  not come from its own page. Devour loads an unloaded ACM tab first. A PDF that the browser
+  shows in its own viewer cannot be read this way: the tab stays open and the message gives
+  the paper's page to clip instead. If ACM answers with a bot check, reload the paper's page in
+  the tab, finish any check it shows, and clip again ([#134](https://github.com/mlsimon734/tabglutton/issues/134)).
 
 ## [0.5.2](https://github.com/mlsimon734/tabglutton/compare/v0.5.1...v0.5.2) (2026-11-02)
 

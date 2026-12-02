@@ -12,14 +12,17 @@
 // shape-checked after. Pure, so the reader is tested against captured pages.
 
 import { matchesChallengeSignature } from "./clip-guard.js";
-import { paperHostName, type PdfPaperSource } from "./paper-source.js";
-import { citationFromSnapshot, parseCitationSnapshot, type ZoteroCitation } from "./zotero-item.js";
-
-/**
- * How much of a page is read. OpenReview's forum page was 187 KB and arXiv's
- * abstract page 42 KB on 2026-12-01; the tags sit near the top of both.
- */
-export const MAX_LANDING_PAGE_BYTES = 2 * 1024 * 1024;
+import {
+  MAX_SOURCE_RESPONSE_BYTES,
+  paperHostName,
+  sourceRemedy,
+  sourceFailedVerdict,
+  sourceResponseFailure,
+  type LandingPageSource,
+  type SourceResponse,
+  type SourceVerdict,
+} from "./paper-source.js";
+import { citationFromSnapshot, parseCitationSnapshot } from "./zotero-item.js";
 const MAX_META_ENTRIES = 400;
 
 /** What the reader hands back: the raw shape `readCitationSnapshot` returns in the tab. */
@@ -40,7 +43,7 @@ export function citationSnapshotFromHtml(html: string, url: string): RawCitation
   // Script bodies and comments can hold strings that look like tags; neither
   // is markup the browser would have read as one.
   const text = html
-    .slice(0, MAX_LANDING_PAGE_BYTES)
+    .slice(0, MAX_SOURCE_RESPONSE_BYTES)
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<script\b[\s\S]*?<\/script\s*>/gi, " ");
   const meta: Array<[string, string]> = [];
@@ -60,23 +63,6 @@ export function citationSnapshotFromHtml(html: string, url: string): RawCitation
   return abstract ? { url, meta, abstract } : { url, meta };
 }
 
-/** What the background's fetch of a landing page came back with. */
-export interface LandingPageResponse {
-  status: number;
-  /** `Response.url`: where the redirects ended. */
-  finalUrl: string;
-  /** Cloudflare's `cf-mitigated` header, which says `challenge` on a bot check. */
-  mitigated: string | null;
-  html: string;
-}
-
-export type LandingPageVerdict =
-  | { kind: "citation"; citation: ZoteroCitation }
-  /** The page was read and is not a paper. `detail` is the sentence for a caller with no other route. */
-  | { kind: "not-a-paper"; detail: string }
-  /** The page could not be read: a bot check, an error, a redirect away. */
-  | { kind: "failed"; detail: string };
-
 /**
  * The item a PDF tab files as, read from its landing page, or the sentence that
  * says why not. The PDF attached is the one the tab shows, not the page's
@@ -90,56 +76,28 @@ export type LandingPageVerdict =
  * that page.
  */
 export function landingPageVerdict(
-  source: PdfPaperSource,
-  response: LandingPageResponse,
+  source: LandingPageSource & { pdfUrl: string },
+  response: SourceResponse,
   accessDate: string,
-): LandingPageVerdict {
-  const site = paperHostName(source.host);
-  const retry = `Open ${source.landingUrl} in a tab once, then try again.`;
-  const challenged = (): LandingPageVerdict =>
-    failed(
-      `${site} answered with a bot check instead of this paper's abstract page, so Tabglutton could not read its citation data and left the tab open. ${retry}`,
-    );
-
-  if (response.mitigated?.toLowerCase() === "challenge") return challenged();
-  if (response.status < 200 || response.status > 299) {
-    return failed(
-      `${site} did not serve this paper's abstract page (HTTP ${response.status}), so Tabglutton could not read its citation data and left the tab open. ${retry}`,
-    );
-  }
-  let finalUrl: URL;
-  try {
-    finalUrl = new URL(response.finalUrl);
-  } catch {
-    return failed(
-      `${site}'s abstract page came back without an address, so Tabglutton left the tab open.`,
-    );
-  }
-  if (finalUrl.protocol !== "https:" || finalUrl.hostname !== new URL(source.landingUrl).hostname) {
-    return failed(
-      `${site} redirected this paper's abstract page to ${finalUrl.hostname}, so Tabglutton did not read it and left the tab open. ${retry}`,
-    );
-  }
-
-  const snapshot = parseCitationSnapshot(citationSnapshotFromHtml(response.html, finalUrl.href));
+): SourceVerdict {
+  const failure = sourceResponseFailure(source, response);
+  if (failure) return sourceFailedVerdict(source, failure);
+  const finalUrl = new URL(response.finalUrl);
+  const snapshot = parseCitationSnapshot(citationSnapshotFromHtml(response.text, finalUrl.href));
   const citation = snapshot ? citationFromSnapshot(snapshot, accessDate) : null;
   if (!citation) {
     if (
       /challenge/i.test(finalUrl.pathname) ||
-      matchesChallengeSignature(pageTitle(response.html))
+      matchesChallengeSignature(pageTitle(response.text))
     ) {
-      return challenged();
+      return sourceFailedVerdict(source, "bot-check");
     }
     return {
       kind: "not-a-paper",
-      detail: `${site}'s abstract page for this PDF carries no citation data, so Tabglutton left the tab open. ${retry}`,
+      detail: `${paperHostName(source.host)}'s abstract page for this PDF carries no citation data, so Tabglutton left the tab open. ${sourceRemedy(source)}`,
     };
   }
   return { kind: "citation", citation: { item: citation.item, pdfUrl: source.pdfUrl } };
-}
-
-function failed(detail: string): LandingPageVerdict {
-  return { kind: "failed", detail };
 }
 
 /**
@@ -184,7 +142,9 @@ function bodyAbstract(html: string): string | undefined {
 }
 
 function pageTitle(html: string): string {
-  const title = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html.slice(0, MAX_LANDING_PAGE_BYTES));
+  const title = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(
+    html.slice(0, MAX_SOURCE_RESPONSE_BYTES),
+  );
   return decodeEntities(title?.[1] ?? "");
 }
 
