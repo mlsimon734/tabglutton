@@ -172,15 +172,16 @@ hub's diagnostics then come out on that process's stderr with everything else.
 
 ## Tools
 
-| Tool            | What it does                                                                                                                                                                                                                           |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tabs_list`     | Metadata for every open tab — id, title, url, `lastAccessed`, `discarded`, `pinned`, `active`, window, and `hidden` on Firefox/Zen. No page content, so it stays cheap across hundreds of tabs.                                        |
-| `tabs_load`     | Reloads discarded tabs so they can be read, ≤20 per call, a few at a time. Off by default — see below.                                                                                                                                 |
-| `tab_read`      | Extracts one loaded tab as clean markdown via Defuddle.                                                                                                                                                                                |
-| `tab_clip`      | Files a tab exactly as the popup's Devour does — into Obsidian or as a markdown file, per your setting. Reports which, and who confirmed it. Optionally closes it after.                                                               |
-| `tabs_close`    | Closes tabs. Records the batch first and returns a `batchId`.                                                                                                                                                                          |
-| `undo_close`    | Reopens a recorded batch.                                                                                                                                                                                                              |
-| `digest_report` | Hands Tabglutton an agent's verdict on a sitting's tabs (worth your time / file / close / could not read). Stored and shown in the full view's Digest panel; nothing is closed on receipt. Gullet writes the digest as a note (below). |
+| Tool                | What it does                                                                                                                                                                                                                           |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tabs_list`         | Metadata for every open tab — id, title, url, `lastAccessed`, `discarded`, `pinned`, `active`, window, and `hidden` on Firefox/Zen. No page content, so it stays cheap across hundreds of tabs.                                        |
+| `tabs_load`         | Reloads discarded tabs so they can be read, ≤20 per call, a few at a time. Off by default — see below.                                                                                                                                 |
+| `tab_read`          | Extracts one loaded tab as clean markdown via Defuddle.                                                                                                                                                                                |
+| `tab_clip`          | Files a tab exactly as the popup's Devour does — into Obsidian or as a markdown file, per your setting. Reports which, and who confirmed it. Optionally closes it after.                                                               |
+| `tabs_close`        | Closes tabs. Records the batch first and returns a `batchId`.                                                                                                                                                                          |
+| `undo_close`        | Reopens a recorded batch.                                                                                                                                                                                                              |
+| `digest_report`     | Hands Tabglutton an agent's verdict on a sitting's tabs (worth your time / file / close / could not read). Stored and shown in the full view's Digest panel; nothing is closed on receipt. Gullet writes the digest as a note (below). |
+| `zotero_attach_pdf` | Attaches the PDF a paper in your Zotero library lacks, from its address or DOI on arXiv, OpenReview, ACL Anthology or PMLR (never from the agent; not ACM). Never adds a second PDF; touches no tab. Needs Route papers to Zotero on.  |
 
 Deliberately absent: navigate, click, type, evaluate. The agent can read what you already
 chose to open, file it, and clean up — it cannot act as you. Adding anything richer means

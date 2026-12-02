@@ -127,3 +127,49 @@ export function samePaper(item: ZoteroItemData, candidate: LibraryItemData): Pap
   }
   return null;
 }
+
+/**
+ * An item an identifier alone describes, for matching with `samePaper`: with no
+ * title, only the identifier rules can fire, since a caller naming an item by
+ * DOI or URL has given no title to compare.
+ */
+export function identifierProbe(named: { doi: string } | { url: string }): ZoteroItemData {
+  return {
+    itemType: "document",
+    title: "",
+    creators: [],
+    ...("doi" in named ? { DOI: named.doi } : { url: named.url }),
+  };
+}
+
+/**
+ * What PDF an item holds, from its children as `/items/<key>/children` lists
+ * them. The local API computes a stored attachment's `md5` from the file on
+ * disk (`toResponseJSONAsync` in Zotero 10.0.9's item.js), so a stored PDF
+ * attachment with no `md5` has no file on this machine, which does not say
+ * why: an upload that never arrived, or a file synced from another computer
+ * and not downloaded here. A linked file counts as a PDF without one; the
+ * user's library keeps its PDFs that way. Trashed children are not the item's.
+ */
+export type PdfAttachmentState =
+  | { kind: "file" }
+  | { kind: "no-local-file"; attachmentKey: string }
+  | { kind: "none" };
+
+export function pdfAttachmentState(
+  children: ReadonlyArray<{ key?: unknown; data?: LibraryItemData }>,
+): PdfAttachmentState {
+  let noLocalFile: string | undefined;
+  for (const child of children) {
+    const data = child.data;
+    if (!data || data.itemType !== "attachment" || data.deleted) continue;
+    if (data.contentType !== "application/pdf") continue;
+    if (data.linkMode === "linked_file") return { kind: "file" };
+    if (data.linkMode !== "imported_url" && data.linkMode !== "imported_file") continue;
+    if (typeof data.md5 === "string" && data.md5) return { kind: "file" };
+    if (noLocalFile === undefined && typeof child.key === "string") noLocalFile = child.key;
+  }
+  return noLocalFile === undefined
+    ? { kind: "none" }
+    : { kind: "no-local-file", attachmentKey: noLocalFile };
+}

@@ -48,6 +48,7 @@ describe("tool definitions", () => {
       "tabs_close",
       "undo_close",
       "digest_report",
+      "zotero_attach_pdf",
     ]);
   });
 
@@ -327,6 +328,17 @@ describe("tab-scoped tools", () => {
     const result = await call("tab_clip", { tabId: 7, vault: "Guessed", collection: "Vision" });
     expect(payload(result)).toMatchObject({ error: "bad-request" });
     expect(JSON.stringify(payload(result))).toContain("pass one or the other");
+  });
+
+  // An extension that predates the method refuses it as unknown; the agent is
+  // told to update the extension, not that its call was malformed.
+  test("zotero_attach_pdf to an extension that predates it says to update it", async () => {
+    const { call } = caller([zen], () => {
+      throw new BridgeRequestError("bad-request", "Unknown method zotero_attach_pdf.");
+    });
+    const result = await call("zotero_attach_pdf", { itemKey: "ABCD2345" });
+    expect(payload(result)).toMatchObject({ error: "unsupported" });
+    expect(JSON.stringify(payload(result))).toContain("update the extension");
   });
 
   // An older extension ignores `collection` and would file into the default

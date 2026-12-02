@@ -27,6 +27,13 @@ All notable changes to Tabglutton are documented here.
   and agent clips look for the paper by DOI, arXiv id, address, or title and first author. A
   match writes nothing, the tab closes as for a new save, and Devour's summary says how many
   were already there ([#136](https://github.com/mlsimon734/tabglutton/issues/136)).
+- **Agents can attach a missing PDF to a paper already in Zotero.** The new `zotero_attach_pdf`
+  bridge tool finds the PDF from the item's address or DOI on arXiv, OpenReview, ACL Anthology
+  or PMLR, downloads it with your browser session, and attaches it, filling an attachment
+  whose upload never arrived. It never adds a second PDF, never takes a PDF address from the
+  agent, and fetches from no other site. ACM papers are not covered, because ACM serves its
+  PDFs only inside its own tabs; Zotero's Find Available PDF, or dragging the file onto the
+  item, adds those ([#137](https://github.com/mlsimon734/tabglutton/issues/137)).
 
 ## [0.5.2](https://github.com/mlsimon734/tabglutton/compare/v0.5.1...v0.5.2) (2026-11-02)
 

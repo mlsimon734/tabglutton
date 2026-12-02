@@ -548,6 +548,7 @@ export const BRIDGE_METHODS = [
   "tabs_close",
   "undo_close",
   "digest_report",
+  "zotero_attach_pdf",
 ] as const;
 
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
@@ -1118,6 +1119,43 @@ export interface ZoteroClipResult extends TabClipFiling {
 
 export type TabClipResult = ObsidianClipResult | FileClipResult | ZoteroClipResult;
 
+/**
+ * `zotero_attach_pdf`: exactly one way of naming an item already in the
+ * library. There is deliberately no PDF address: the browser fetches the PDF
+ * with the user's cookies, so the address comes from the item's own data, never
+ * from the caller (§Trust boundary).
+ */
+export type ZoteroAttachPdfParams = { itemKey: string } | { doi: string } | { url: string };
+
+export interface ZoteroAttachPdfResult {
+  itemKey: string;
+  /** The item's title, read from the library. */
+  title: string;
+  /** `already-attached`: the item holds a PDF file, and nothing was written. */
+  pdf: "attached" | "already-attached";
+  /** Where the attached PDF came from. */
+  pdfUrl?: string;
+  /**
+   * Said with `already-attached` when Zotero holds the file but this machine
+   * does not have it yet: a file synced from another computer and not
+   * downloaded here.
+   */
+  pdfNote?: string;
+}
+
+/**
+ * How long Gullet waits for one request. Every method gets
+ * BRIDGE_REQUEST_TIMEOUT_MS except `zotero_attach_pdf`, which can wait for the
+ * item's own save to finish its PDF, read a landing page (20 s ceiling), and
+ * download a PDF (60 s ceiling): a 45 s deadline would tell the agent it timed
+ * out while the PDF was still being attached.
+ */
+export const ZOTERO_ATTACH_PDF_TIMEOUT_MS = 180_000;
+
+export function bridgeRequestTimeoutMs(method: BridgeWireMethod): number {
+  return method === "zotero_attach_pdf" ? ZOTERO_ATTACH_PDF_TIMEOUT_MS : BRIDGE_REQUEST_TIMEOUT_MS;
+}
+
 export interface TabsCloseParams {
   tabIds: number[];
 }
@@ -1452,6 +1490,24 @@ export function parseTabClipParams(raw: unknown): TabClipParams {
     );
   }
   return { tabId, close: obj.close ?? false, ...vault, ...collection };
+}
+
+export function parseZoteroAttachPdfParams(raw: unknown): ZoteroAttachPdfParams {
+  const obj = asRecord(raw) ?? {};
+  // `null` is absent: some clients serialize an omitted optional that way.
+  const named = (["itemKey", "doi", "url"] as const).filter(
+    (field) => obj[field] !== undefined && obj[field] !== null,
+  );
+  if (named.length !== 1) badRequest("name the item with exactly one of itemKey, doi, or url");
+  const field = named[0] ?? "itemKey";
+  const value = obj[field];
+  if (typeof value !== "string" || !value.trim()) badRequest(`${field} must be a non-empty string`);
+  const trimmed = value.trim();
+  if (field === "url" && !/^https?:\/\//i.test(trimmed))
+    badRequest("url must be an http(s) address");
+  if (field === "itemKey") return { itemKey: trimmed };
+  if (field === "url") return { url: trimmed };
+  return { doi: trimmed };
 }
 
 /**

@@ -38,14 +38,22 @@ the extension proposes and applies.
 
 ## Trust boundary (non-goals)
 
-The bridge deliberately exposes **read + file + close**, plus a separately-gated **load**,
-and nothing else:
+The bridge deliberately exposes **read + file + close**, plus a separately-gated **load**
+and one Zotero repair, `zotero_attach_pdf`, and nothing else:
 
 - No clicking, no form input, no arbitrary script execution in pages, and no navigation to
   any address the agent chooses. `tabs_load` reloads a tab the _user_ opened, at its own
   URL, and is the only tool that touches a page rather than reading one; it ships off and
   has its own settings switch, so enabling the bridge does not enable it.
 - No access to page state beyond what the existing Defuddle clipper extracts.
+- No fetch at an address the agent chooses. The one tool that fetches outside a tab,
+  `zotero_attach_pdf`, downloads a PDF with the user's cookies, so its address is derived,
+  never supplied, and derived only on four paper hosts in `src/paper-source.ts` (arXiv,
+  OpenReview, ACL Anthology, PMLR). ACM serves its PDFs only inside its own tabs, so an ACM
+  item is refused with Zotero's own remedies instead. The item's own data is not
+  trusted further than the agent: an item's `url` is **page-controlled**, written by the page
+  it was saved from (`citation_abstract_html_url` becomes it in `zotero-item.ts`), so a
+  poisoned page could plant any address there. An item on any other host is refused.
 - Closing tabs is the only destructive action, and it leaves an undo trail. It reaches the
   agent through two tools — `tabs_close` and `tab_clip { close: true }` — and both are
   annotated `destructiveHint: true`, since MCP annotations are per tool, not per call.
@@ -372,7 +380,7 @@ One JSON object per WebSocket frame (the frame is the delimiter), versioned:
   `{ type: "hello-error", error }`.
 - Sidecar → extension requests: `{ type: "request", id, method, params }`; responses
   `{ type: "response", id, result }` or `{ type: "response", id, error: { code, message } }`.
-  `method` is a **wire** method, which is the six agent tools plus `BRIDGE_SIDECAR_METHODS`
+  `method` is a **wire** method, which is the agent tools (`BRIDGE_METHODS`) plus `BRIDGE_SIDECAR_METHODS`
   — today just `clip_confirm`, which tells the extension a clip it could only record as
   launched was found on disk. That list is separate from `BRIDGE_METHODS` because
   `BRIDGE_METHODS` doubles as Gullet's MCP routing table, and an agent able to call
@@ -492,15 +500,16 @@ extension and Gullet so the contract is typechecked from one definition.
 
 ## Tool surface (v2)
 
-| MCP tool        | Backing APIs                                                                          | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| --------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tabs_list`     | `tabs.query`                                                                          | id, title, url, `windowId` (hoisted when shared), and — only when true — `lastAccessed`, `discarded`, `pinned`, `active`, `hidden`. Also `clipped` (`launched` / `verified`) on a page Tabglutton remembers filing. Filtered with `query`, ordered with `sort`, capped by `limit`, or collapsed to counts with `groupBy: "domain"`. **On Zen, covers the active workspace only.** See below.                                                                             |
-| `tabs_load`     | `tabs.reload` + `tabs.onUpdated`                                                      | Wakes discarded tabs so they can be read. Batched (≤20), three at a time, under a 30s deadline; per-tab `ready`/`pending`/`failed`. Gated on a settings toggle, default off — answers `not-enabled` until then.                                                                                                                                                                                                                                                          |
-| `tab_read`      | `scripting.executeScript` + existing `clip-current.ts`                                | Returns Defuddle markdown + metadata. Fails cleanly on discarded tabs (see below). An extraction under `MIN_CLIP_CONTENT_CHARS` of visible text — usually a bot check served at the parked URL — still returns, with a `thin` note saying how little there was and whether a challenge signature matched; a read files and closes nothing, so it labels rather than refuses. `tab_clip` refuses the same page with `thin-content`, before it can file or close anything. |
-| `tab_clip`      | existing `clip-format.ts` + `obsidian://new` handoff, or `clip-file.ts` + `downloads` | Files exactly as manual Devour does, into whichever destination `clipDestination` names — the vault (including the extension-origin redirect-page dance on both engines) or a markdown file — unless **Route papers to Zotero** is on and the tab carries citation data, which takes it instead. An optional `vault` overrides all of that for one call. See below.                                                                                                      |
-| `tabs_close`    | `tabs.remove`                                                                         | Batched, ids deduplicated. Entries (title, url, pinned, window, index, private) are recorded in an undo log in `storage.local` _before_ the removal, and the batch id comes back with the result.                                                                                                                                                                                                                                                                        |
-| `undo_close`    | reopen from the log                                                                   | Safety valve for the one destructive act. Omit the batch id to undo the most recent.                                                                                                                                                                                                                                                                                                                                                                                     |
-| `digest_report` | `storage.local` (`digests`), then a note written by Gullet                            | An agent's verdict on a sitting's tabs, one fate per item (`worth-it` / `file` / `close` / `could-not-read`). Stored and shown in the full view's Digest panel; **nothing is grouped or closed on receipt** — the user acts from the panel. Idempotent by content hash. Gullet overwrites `reporter` from MCP `clientInfo`, then writes the note to disk and reports it back through the sidecar-only `digest_mirror`.                                                   |
+| MCP tool            | Backing APIs                                                                          | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tabs_list`         | `tabs.query`                                                                          | id, title, url, `windowId` (hoisted when shared), and — only when true — `lastAccessed`, `discarded`, `pinned`, `active`, `hidden`. Also `clipped` (`launched` / `verified`) on a page Tabglutton remembers filing. Filtered with `query`, ordered with `sort`, capped by `limit`, or collapsed to counts with `groupBy: "domain"`. **On Zen, covers the active workspace only.** See below.                                                                             |
+| `tabs_load`         | `tabs.reload` + `tabs.onUpdated`                                                      | Wakes discarded tabs so they can be read. Batched (≤20), three at a time, under a 30s deadline; per-tab `ready`/`pending`/`failed`. Gated on a settings toggle, default off — answers `not-enabled` until then.                                                                                                                                                                                                                                                          |
+| `tab_read`          | `scripting.executeScript` + existing `clip-current.ts`                                | Returns Defuddle markdown + metadata. Fails cleanly on discarded tabs (see below). An extraction under `MIN_CLIP_CONTENT_CHARS` of visible text — usually a bot check served at the parked URL — still returns, with a `thin` note saying how little there was and whether a challenge signature matched; a read files and closes nothing, so it labels rather than refuses. `tab_clip` refuses the same page with `thin-content`, before it can file or close anything. |
+| `tab_clip`          | existing `clip-format.ts` + `obsidian://new` handoff, or `clip-file.ts` + `downloads` | Files exactly as manual Devour does, into whichever destination `clipDestination` names — the vault (including the extension-origin redirect-page dance on both engines) or a markdown file — unless **Route papers to Zotero** is on and the tab carries citation data, which takes it instead. An optional `vault` overrides all of that for one call. See below.                                                                                                      |
+| `tabs_close`        | `tabs.remove`                                                                         | Batched, ids deduplicated. Entries (title, url, pinned, window, index, private) are recorded in an undo log in `storage.local` _before_ the removal, and the batch id comes back with the result.                                                                                                                                                                                                                                                                        |
+| `undo_close`        | reopen from the log                                                                   | Safety valve for the one destructive act. Omit the batch id to undo the most recent.                                                                                                                                                                                                                                                                                                                                                                                     |
+| `digest_report`     | `storage.local` (`digests`), then a note written by Gullet                            | An agent's verdict on a sitting's tabs, one fate per item (`worth-it` / `file` / `close` / `could-not-read`). Stored and shown in the full view's Digest panel; **nothing is grouped or closed on receipt** — the user acts from the panel. Idempotent by content hash. Gullet overwrites `reporter` from MCP `clientInfo`, then writes the note to disk and reports it back through the sidecar-only `digest_mirror`.                                                   |
+| `zotero_attach_pdf` | Zotero local API + the background's PDF fetch                                         | Attaches the PDF an item already in the library lacks, named by `itemKey`, `doi` or `url`. The address is derived on the known paper hosts only, never taken from the caller. Touches no tab. See below.                                                                                                                                                                                                                                                                 |
 
 Deliberately absent: navigate, click, type, evaluate.
 
@@ -619,6 +628,20 @@ read from the library, which licenses the close exactly as a new save's read-bac
 fields are additive and need no capability: an older extension files a duplicate, which is
 less precise but not a wrong answer about what was asked. The result fields are the tool
 description in `gullet/src/tools.ts`; the identity rules are `docs/ENGINEERING.md` §Zotero.
+
+▸ **`zotero_attach_pdf` repairs an item without its PDF**
+([#137](https://github.com/mlsimon734/tabglutton/issues/137)): a save whose PDF failed after
+the item was written, or a paper `tab_clip` found already there with `pdf: "none"`. **The
+caller never supplies the PDF address**, because the browser fetches it with the user's
+cookies (§Trust boundary), and the item's own URL is page-controlled, so the address comes
+only through `paperSource`'s fixed host table (`src/zotero-pdf-address.ts`); an item on any
+other host is refused, with no generic "read the item's page" fallback. It never adds a second
+PDF. Gullet gives the method `ZOTERO_ATTACH_PDF_TIMEOUT_MS` (180 s), since a wait for the
+item's own save, a landing-page read and a PDF download can outlast 45 s. It is gated by
+**Route papers to Zotero**. No `BRIDGE_PROTO` change: an extension that predates the method
+refuses it as unknown and does nothing, and Gullet turns that `bad-request` into
+`unsupported`, telling the agent to have the extension updated. The contract is the tool
+description in `gullet/src/tools.ts`; the mechanics are `docs/ENGINEERING.md` §Zotero.
 
 This did **not** move `BRIDGE_PROTO`. Nothing became mandatory on either end — an older
 extension never sends `"zotero"`, and a newer one meeting an older Gullet degrades in the
@@ -906,12 +929,16 @@ Strategy, in order:
   the earlier wording here — "the worst a poisoned page can trick the agent into is closing
   tabs (undoable), clipping junk into the Obsidian inbox (deletable), or loading a tab the
   user already had open" — was a guarantee stated above its strength, in the same way
-  §Clip verification exists to prevent. It enumerated the direct effects of _these six
-  tools_ and stopped there, as though the bridge were the whole composition. It is not.
-  What holds, and what does not:
+  §Clip verification exists to prevent. It enumerated the direct effects of the tools then
+  shipped and stopped there, as though the bridge were the whole composition. It is not.
+  `zotero_attach_pdf`, added later, adds a cookie-carrying fetch outside any tab, held
+  to the known paper hosts because the item data that leads to it is page-controlled
+  (§Trust boundary); a poisoned page can at most make it fetch a PDF from arXiv, OpenReview,
+  ACL Anthology or PMLR into the user's library. What holds, and what does not:
   - **What holds: the agent cannot act as the user.** No navigation to an address the agent
     chooses, no clicking, no typing, no script execution, no access to page state beyond
-    what the Defuddle clipper already extracts. That is a real boundary and it is the
+    what the Defuddle clipper already extracts, and no fetch at an address the agent or a
+    page chooses. That is a real boundary and it is the
     reason to keep the surface where it is. `tabs_load` was weighed against it before it
     shipped: the agent chooses _which_ tab to wake but never its URL, so the reachable set
     is exactly the user's own open tabs, and the delta is that a page the user opened once

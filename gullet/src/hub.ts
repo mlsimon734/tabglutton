@@ -13,7 +13,7 @@ import {
   BRIDGE_PROBE_HEADER,
   BRIDGE_PROBE_BODY_PREFIX,
   BRIDGE_PROTO,
-  BRIDGE_REQUEST_TIMEOUT_MS,
+  bridgeRequestTimeoutMs,
   BridgeRequestError,
   compareGulletVersions,
   deriveProof,
@@ -376,16 +376,12 @@ export class Hub {
       );
     }
     const id = crypto.randomUUID();
+    const timeoutMs = bridgeRequestTimeoutMs(method);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         conn.pending.delete(id);
-        reject(
-          new BridgeRequestError(
-            "timeout",
-            `${method} timed out after ${BRIDGE_REQUEST_TIMEOUT_MS}ms.`,
-          ),
-        );
-      }, BRIDGE_REQUEST_TIMEOUT_MS);
+        reject(new BridgeRequestError("timeout", `${method} timed out after ${timeoutMs}ms.`));
+      }, timeoutMs);
       conn.pending.set(id, { resolve, reject, timer });
       this.send(conn.socket, { type: "request", id, method, params });
     });

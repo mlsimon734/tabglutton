@@ -17,6 +17,8 @@ import {
   type ClipMark,
   type TabsCloseResult,
   type UndoCloseResult,
+  type ZoteroAttachPdfParams,
+  type ZoteroAttachPdfResult,
 } from "./bridge-protocol.js";
 import { getBrowserInfoOnce } from "./browser-info.js";
 import { clipDownloadPath, saveClipFile, type SavedClipFile } from "./clip-file.js";
@@ -101,11 +103,19 @@ import {
 } from "./storage.js";
 import { IS_CHROME } from "./target.js";
 import {
+  attachPdfToLibraryItem,
   saveCitationToZotero,
   ZOTERO_MAX_PDF_BYTES,
   ZoteroError,
   type ZoteroSaveReceipt,
 } from "./zotero.js";
+import {
+  pdfAddressFromLanding,
+  ACM_PDF_TAB_ONLY,
+  pdfAddressPlan,
+  unsupportedHostMessage,
+} from "./zotero-pdf-address.js";
+import type { LibraryItemData } from "./zotero-match.js";
 import {
   citationFromSnapshot,
   parseCitationSnapshot,
@@ -405,6 +415,7 @@ const bridgeRunner = new BridgeMethodRunner({
     return destination.kind === "zotero" ? destination.citation : null;
   },
   saveToZotero: saveRoutedPaper,
+  attachZoteroPdf: attachLibraryPdf,
 });
 
 const bridge = new BridgeClient({
@@ -1263,24 +1274,70 @@ async function zoteroDestination(
   return null;
 }
 
-/**
- * Save one routed paper, with the failure said in the user's terms. A request
- * that got no answer is checked against the loopback grant before it is
- * reported as Zotero not running: Chrome's grant is revocable, and without it
- * the request fails exactly the way an absent Zotero does. Asked only once a
- * save has failed, so a working run pays nothing for it.
- */
-async function saveRoutedPaper(
+/** Save one routed paper, with the failure said in the user's terms (`withZoteroGrant`). */
+function saveRoutedPaper(
   citation: ZoteroCitation,
   collectionPath?: string,
 ): Promise<ZoteroSaveReceipt> {
-  try {
-    return await saveCitationToZotero(citation, {
+  return withZoteroGrant(() =>
+    saveCitationToZotero(citation, {
       key: settings.zoteroApiKey,
       collection: settings.zoteroCollection,
       collectionPath,
       fetchPdf: fetchPdfBytes,
-    });
+    }),
+  );
+}
+
+/**
+ * Attach the PDF an item already in the library lacks, for the bridge's
+ * `zotero_attach_pdf` (#137). The address comes from the item's own data
+ * (`itemPdfAddress`), never from the agent.
+ */
+function attachLibraryPdf(ref: ZoteroAttachPdfParams): Promise<ZoteroAttachPdfResult> {
+  return withZoteroGrant(() =>
+    attachPdfToLibraryItem(ref, {
+      key: settings.zoteroApiKey,
+      fetchPdf: fetchPdfBytes,
+      pdfAddress: itemPdfAddress,
+    }),
+  );
+}
+
+/**
+ * Where an item's PDF is, on the known paper hosts only (ACM's PDFs are fetched
+ * only inside its tabs, so an ACM item is refused): an address its URL or DOI
+ * determines, or the one its host's landing page names (PMLR), fetched with
+ * the browser's view of the site and the same checks a routed paper's abstract
+ * page gets. An item's URL was written by the page it was saved from, so an
+ * item on any other host is refused rather than fetched (`zotero-pdf-address.ts`).
+ */
+async function itemPdfAddress(item: LibraryItemData): Promise<string> {
+  const plan = pdfAddressPlan(item);
+  if (!plan) throw new Error(unsupportedHostMessage());
+  if (plan.kind === "acm") throw new Error(ACM_PDF_TAB_ONLY);
+  if (plan.kind === "address") return plan.url;
+  let response: SourceResponse;
+  try {
+    response = await fetchSourceText(plan.source.landingUrl);
+  } catch (err) {
+    throw new Error(await sourceFetchFailure(plan.source.host, err));
+  }
+  const found = pdfAddressFromLanding(plan.source, response);
+  if (found.kind === "failed") throw new Error(found.detail);
+  return found.url;
+}
+
+/**
+ * Run a Zotero call with the failure said in the user's terms. A request that
+ * got no answer is checked against the loopback grant before it is reported
+ * as Zotero not running: Chrome's grant is revocable, and without it the
+ * request fails exactly the way an absent Zotero does. Asked only once a call
+ * has failed, so a working one pays nothing for it.
+ */
+async function withZoteroGrant<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
   } catch (err) {
     if (
       err instanceof ZoteroError &&
@@ -1297,10 +1354,13 @@ async function saveRoutedPaper(
 const PDF_FETCH_TIMEOUT_MS = 60_000;
 
 /**
- * The PDF a paper page names, fetched with the browser's own view of the site —
- * cookies included, so a PDF the user can open through an institutional login
- * comes down the same way. Only the paper's own `citation_pdf_url` ever
- * reaches here.
+ * A paper's PDF, fetched with the browser's own view of the site — cookies
+ * included, so a PDF the user can open through an institutional login comes
+ * down the same way. Two addresses reach here, never one an agent wrote: the
+ * `citation_pdf_url` of the page the user has open in the tab being filed, and,
+ * for `zotero_attach_pdf`, an address on a known paper host derived by
+ * `zotero-pdf-address.ts` (an item's own URL is page-written, so no other host
+ * is served).
  */
 async function fetchPdfBytes(url: string): Promise<Uint8Array<ArrayBuffer>> {
   // Bounds the body as well as the headers: a stalled server would otherwise
@@ -1334,9 +1394,10 @@ const SOURCE_FETCH_TIMEOUT_MS = 20_000;
 /**
  * A PDF tab's abstract page, fetched with the browser's own view of the site,
  * cookies included, so a host that has already let the user through its bot
- * check lets this through too. Only an address `urlPaperSource` derived from
- * the tab's own URL ever reaches here. Reads at most `MAX_SOURCE_RESPONSE_BYTES`
- * and stops.
+ * check lets this through too. Only an address from `paperSource`'s fixed host
+ * table reaches here: derived from the tab's own URL for a routed save, or from
+ * a library item's URL for `zotero_attach_pdf` (a PMLR landing page). Reads at
+ * most `MAX_SOURCE_RESPONSE_BYTES` and stops.
  */
 async function fetchSourceText(url: string): Promise<SourceResponse> {
   const signal = AbortSignal.timeout(SOURCE_FETCH_TIMEOUT_MS);
@@ -1600,10 +1661,10 @@ function acmPageProblem(source: CitationExportSource, answer: PageAnswer | null)
 async function sourceFetchFailure(host: PaperHost, err: unknown): Promise<string> {
   const site = paperHostName(host);
   if (err instanceof DOMException && (err.name === "TimeoutError" || err.name === "AbortError")) {
-    return `${site} took longer than ${SOURCE_FETCH_TIMEOUT_MS / 1000} seconds to serve this paper's citation data, so Tabglutton could not read it and left the tab open. Try again later.`;
+    return `${site} took longer than ${SOURCE_FETCH_TIMEOUT_MS / 1000} seconds to answer, so Tabglutton could not read this paper's citation data. Try again later.`;
   }
   if ((await originsGrant(CLIP_ORIGINS)) === "missing") return SITE_ACCESS_GONE_FOR_PAPER;
-  return `Tabglutton could not reach ${site} to read this paper's citation data (${errorMessage(err)}), so it left the tab open. Try again once the site answers.`;
+  return `Tabglutton could not reach ${site} to read this paper's citation data (${errorMessage(err)}). Try again once the site answers.`;
 }
 
 type ExtractOutcome = { kind: "ok"; res: ClipCurrentResponse } | { kind: "threw"; err: unknown };
