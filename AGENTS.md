@@ -4,7 +4,7 @@ The rules in this file are load-bearing; the measured histories behind them live
 
 ## Project structure
 
-Bun-powered TypeScript WebExtension ("Tabglutton") for Zen Browser, Firefox, and Chrome, plus `gullet/`, the agent-bridge sidecar (its own section below).
+Bun-powered TypeScript WebExtension ("Tabglutton") for Zen Browser, Firefox, and Chrome, plus `gullet/`, the agent-bridge sidecar (its own section below). `x-bookmarks/` is a standalone CLI that bookmarks X posts through the X API with a bookmark-only OAuth token; it sits outside the bridge's trust boundary, so neither the extension nor Gullet may import it or read its token (`x-bookmarks/README.md`).
 
 - `src/` — `background.ts` wires browser events and owns `clipTab`/`ensureTabReady`; `dedup.ts` plans duplicate closures (`pickKeeper` lives here); `normalize.ts` canonicalizes URLs; `storage.ts` settings; `grouping.ts` and `site-rules.ts` rule-based grouping and user-editable site rules; `clip-current.ts` the Defuddle extractor injected by Devour; `clip-format.ts` Obsidian markdown + the `obsidian://new` URL; `clip-file.ts` the file destination; `clip-guard.ts` the thin-extraction floor; `clip-memory.ts` what has been clipped; `zotero.ts` the Zotero local API route, `zotero-item.ts` a page's citation tags mapped to an item; `permissions.ts` grant prompts and their user-facing sentences; `serialize.ts` the queues; `diagnostics.ts` the "Copy diagnostics" vocabulary; `target.ts` exposes `IS_CHROME`/`IS_FIREFOX`. Bridge: `bridge-protocol.ts` (wire contract, shared with the sidecar), `bridge-client.ts` (loopback WebSocket client + alarm-driven reconnect), `bridge-methods.ts` (tool implementations), `undo-log.ts` (close/undo trail).
 - `popup/` (`lib.ts` builds the list model both the popup and the Devour cockpit render — duplicate sets lead it instead of appearing in their host groups, so every tab renders once; §Popup list model; async list rebuilds go through a press gate (`createPressGate`) and a closed tab's row drops in place before the rebuild, because a rebuild between mousedown and mouseup loses the × click on Gecko; §Row close), `options/`, `onboarding/`, `redirect/` (the cross-browser `obsidian://` launch shim), `icons/`.
@@ -74,7 +74,7 @@ Bun-powered TypeScript WebExtension ("Tabglutton") for Zen Browser, Firefox, and
 
 ## Build, test, and development commands
 
-`package.json` is the reference. The ones that matter: `bun run check` (typecheck + format:check + lint + test — run before committing), `bun run typecheck` (extension via `tsconfig.test.json`, then gullet), `bun test` (`tests/` and `gullet/tests/`), `bun run build` / `build:gullet`, `bun run start` (build Firefox + launch Zen), `start:firefox`, `start:chrome`, `bun run package` / `package:gullet`. CI (`.github/workflows/ci.yml`) runs the same on every push and PR; `prek install` wires the fast format/lint hooks from `.pre-commit-config.yaml`.
+`package.json` is the reference. The ones that matter: `bun run check` (typecheck + format:check + lint + test — run before committing), `bun run typecheck` (extension via `tsconfig.test.json`, then gullet, then x-bookmarks), `bun test` (`tests/`, `gullet/tests/`, `x-bookmarks/tests/`), `bun run build` / `build:gullet`, `bun run start` (build Firefox + launch Zen), `start:firefox`, `start:chrome`, `bun run package` / `package:gullet`. CI (`.github/workflows/ci.yml`) runs the same on every push and PR; `prek install` wires the fast format/lint hooks from `.pre-commit-config.yaml`.
 
 ## Coding style
 
