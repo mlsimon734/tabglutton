@@ -2,7 +2,12 @@
 
 All notable changes to Tabglutton are documented here.
 
-## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (unreleased)
+## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
+
+One feature: bookmarking X posts from the full view, so a sweep through a pile of x.com tabs no
+longer means finding and bookmarking each one by hand. The bridge protocol and the manifest's
+permissions are unchanged, so no running hub has to be stopped. Gullet moves to 0.5.4 only to
+keep its version equal to the extension's.
 
 ### Features
 
