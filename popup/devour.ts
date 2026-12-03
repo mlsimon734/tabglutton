@@ -519,7 +519,7 @@ function renderBookmarkButton(tabId: number): HTMLButtonElement {
       ? "Bookmarked on X"
       : status === "pending"
         ? "Bookmarking on X…"
-        : "Bookmark this post on X (b)";
+        : "Bookmark this post on X and close the tab (b)";
   btn.setAttribute("aria-label", btn.title);
   btn.append(makeBookmarkIcon(status === "done"));
   btn.addEventListener("click", (e) => {
@@ -530,9 +530,10 @@ function renderBookmarkButton(tabId: number): HTMLButtonElement {
 }
 
 /**
- * Bookmarks the row's post by clicking in its tab (src/x-bookmark.ts). Presses
- * queue in the background, a few tabs waking at a time, so the user can click
- * down the list without waiting for each one.
+ * Bookmarks the row's post by clicking in its tab (src/x-bookmark.ts), then
+ * closes the tab: the post is kept on X, which is the point of the press. A
+ * failure leaves the tab open. Presses queue in the background, a few tabs
+ * waking at a time, so the user can click down the list without waiting.
  */
 async function bookmarkRow(tabId: number): Promise<void> {
   if (state.xBookmarks.has(tabId)) return;
@@ -550,7 +551,10 @@ async function bookmarkRow(tabId: number): Promise<void> {
   listGate.run(render);
   const outcome = await sendMessage<XBookmarkOutcome>({ type: "bookmark-x-post", tabId });
   if (outcome?.ok) {
+    // "done" outlives the row only if the close fails, and then says why it is still open.
     state.xBookmarks.set(tabId, "done");
+    await closeTabs([tabId]);
+    if (!state.scopedTabs.some((t) => t.id === tabId)) state.xBookmarks.delete(tabId);
   } else {
     state.xBookmarks.delete(tabId);
     showMessageToast(
@@ -1447,6 +1451,10 @@ document.addEventListener("keydown", (e) => {
       if (!tab || !xPostId(tab.url)) break;
       e.preventDefault();
       void bookmarkRow(tab.id);
+      // On to the next row at once, so `b` can be pressed down a list while
+      // the tabs above wake and close; the last row stays put rather than wrap.
+      const ids = focusableTabIds();
+      if (ids.indexOf(tab.id) < ids.length - 1) moveFocus(1);
       break;
     }
   }
