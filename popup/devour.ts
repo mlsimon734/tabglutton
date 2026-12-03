@@ -536,14 +536,17 @@ function renderBookmarkButton(tabId: number): HTMLButtonElement {
  */
 async function bookmarkRow(tabId: number): Promise<void> {
   if (state.xBookmarks.has(tabId)) return;
+  // Marked before the await, so a double press cannot send two clicks into the
+  // tab, which on X could toggle the bookmark back off.
+  state.xBookmarks.set(tabId, "pending");
   // The first await, deliberately: Chrome asks for x.com access only on the
   // click's own activation (src/permissions.ts `requestOrigins`). Held already,
   // and always on Firefox, it resolves without showing anything.
   if (!(await requestOrigins(X_ORIGINS))) {
+    state.xBookmarks.delete(tabId);
     showMessageToast("Bookmarking needs access to x.com.");
     return;
   }
-  state.xBookmarks.set(tabId, "pending");
   listGate.run(render);
   const outcome = await sendMessage<XBookmarkOutcome>({ type: "bookmark-x-post", tabId });
   if (outcome?.ok) {
