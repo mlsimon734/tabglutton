@@ -2,6 +2,17 @@
 
 All notable changes to Tabglutton are documented here.
 
+## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (unreleased)
+
+### Features
+
+- **Bookmark X posts from the full view.** Each x.com post row has a bookmark button (or press
+  `b` on the focused row). Tabglutton wakes the tab if needed, clicks the post's own bookmark
+  button in your signed-in session, and closes the tab once X shows the bookmark as on. A post
+  that could not be bookmarked stays open, with the reason. `b` moves on to the next row, and
+  presses queue, so you can work down the list without waiting. No X API or account setup
+  is involved, and agents cannot do this through the bridge.
+
 ## [0.5.3](https://github.com/mlsimon734/tabglutton/compare/v0.5.2...v0.5.3) (2026-12-02)
 
 One thread: clearing a backlog of paper tabs into Zotero. PDF tabs on arXiv, OpenReview, ACL

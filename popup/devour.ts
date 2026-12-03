@@ -15,6 +15,12 @@ import { openOptionsUi } from "../src/open-options.js";
 import { CLIP_ORIGINS, DOWNLOADS_GONE, requestOrigins } from "../src/permissions.js";
 import { pickRule, ruleLabel, type SiteRule } from "../src/site-rules.js";
 import {
+  X_ORIGINS,
+  xBookmarkFailureText,
+  xPostId,
+  type XBookmarkOutcome,
+} from "../src/x-bookmark.js";
+import {
   clipNeedsPageAccess,
   clipsToFile,
   hasClipDestination,
@@ -67,6 +73,11 @@ interface CockpitState {
   groupPlan: GroupingPlan | null;
   /** The queue of tabs, or an agent's digest (`#digest`). */
   view: "tabs" | "digest";
+  /**
+   * X posts bookmarked (or being bookmarked) from their rows, this visit only:
+   * what the page said when Tabglutton clicked, not a claim about X now.
+   */
+  xBookmarks: Map<number, "pending" | "done">;
 }
 
 interface ToastState {
@@ -137,6 +148,7 @@ const state: CockpitState = {
   stickyOrder: null,
   groupPlan: null,
   view: location.hash === "#digest" ? "digest" : "tabs",
+  xBookmarks: new Map(),
 };
 
 const digestPanel = new DigestPanel(digestEl, {
@@ -393,6 +405,19 @@ function renderMarks(tab: PopupTab, group: TabGroup): HTMLSpanElement | null {
     marks.push(clipped);
   }
 
+  const bookmark = state.xBookmarks.get(tab.id);
+  if (bookmark) {
+    // A pill, not just the row button, because row actions show only on hover.
+    const pill = document.createElement("span");
+    pill.className = `x-bookmark-pill ${bookmark}`;
+    pill.textContent = bookmark === "done" ? "bookmarked" : "bookmarking…";
+    pill.title =
+      bookmark === "done"
+        ? "Bookmarked on X from here: the post showed its bookmark as on"
+        : "Waking the tab and clicking bookmark on X";
+    marks.push(pill);
+  }
+
   if (tab.pinned) {
     const pin = document.createElement("span");
     pin.className = "pin-icon";
@@ -476,10 +501,67 @@ function renderTab(tab: PopupTab, group: TabGroup): HTMLDivElement {
     e.stopPropagation();
     void closeTabs([tab.id]);
   });
+  if (xPostId(tab.url)) actions.append(renderBookmarkButton(tab.id));
   actions.append(openBtn, closeBtn);
   row.append(actions);
 
   return row;
+}
+
+function renderBookmarkButton(tabId: number): HTMLButtonElement {
+  const status = state.xBookmarks.get(tabId);
+  const btn = document.createElement("button");
+  btn.className = "icon x-bookmark";
+  if (status) btn.classList.add(status);
+  btn.disabled = status !== undefined;
+  btn.title =
+    status === "done"
+      ? "Bookmarked on X"
+      : status === "pending"
+        ? "Bookmarking on X…"
+        : "Bookmark this post on X and close the tab (b)";
+  btn.setAttribute("aria-label", btn.title);
+  btn.append(makeBookmarkIcon(status === "done"));
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    void bookmarkRow(tabId);
+  });
+  return btn;
+}
+
+/**
+ * Bookmarks the row's post by clicking in its tab (src/x-bookmark.ts), then
+ * closes the tab: the post is kept on X, which is the point of the press. A
+ * failure leaves the tab open. Presses queue in the background, a few tabs
+ * waking at a time, so the user can click down the list without waiting.
+ */
+async function bookmarkRow(tabId: number): Promise<void> {
+  if (state.xBookmarks.has(tabId)) return;
+  // Marked before the await, so a double press cannot send two clicks into the
+  // tab, which on X could toggle the bookmark back off.
+  state.xBookmarks.set(tabId, "pending");
+  // The first await, deliberately: Chrome asks for x.com access only on the
+  // click's own activation (src/permissions.ts `requestOrigins`). Held already,
+  // and always on Firefox, it resolves without showing anything.
+  if (!(await requestOrigins(X_ORIGINS))) {
+    state.xBookmarks.delete(tabId);
+    showMessageToast("Bookmarking needs access to x.com.");
+    return;
+  }
+  listGate.run(render);
+  const outcome = await sendMessage<XBookmarkOutcome>({ type: "bookmark-x-post", tabId });
+  if (outcome?.ok) {
+    // "done" outlives the row only if the close fails, and then says why it is still open.
+    state.xBookmarks.set(tabId, "done");
+    await closeTabs([tabId]);
+    if (!state.scopedTabs.some((t) => t.id === tabId)) state.xBookmarks.delete(tabId);
+  } else {
+    state.xBookmarks.delete(tabId);
+    showMessageToast(
+      outcome ? xBookmarkFailureText(outcome) : "Tabglutton did not answer. Try again.",
+    );
+  }
+  listGate.run(render);
 }
 
 function renderSelectionSummary(visibleIds: number[]): void {
@@ -743,6 +825,22 @@ function makeOpenIcon(): SVGSVGElement {
   path.setAttribute("stroke-linecap", "round");
   path.setAttribute("stroke-linejoin", "round");
   path.setAttribute("d", "M6 3H3v3M3 13l10-10M10 3h3v3");
+  svg.append(path);
+  return svg;
+}
+
+function makeBookmarkIcon(filled: boolean): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "13");
+  svg.setAttribute("height", "13");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("fill", filled ? "currentColor" : "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.4");
+  path.setAttribute("stroke-linejoin", "round");
+  path.setAttribute("d", "M4 2.5h8v11l-4-3-4 3z");
   svg.append(path);
   return svg;
 }
@@ -1347,6 +1445,18 @@ document.addEventListener("keydown", (e) => {
       e.preventDefault();
       if (!closeSelectedBtn.disabled) void closeSelected();
       break;
+    case "b":
+    case "B": {
+      const tab = focusedTab();
+      if (!tab || !xPostId(tab.url)) break;
+      e.preventDefault();
+      void bookmarkRow(tab.id);
+      // On to the next row at once, so `b` can be pressed down a list while
+      // the tabs above wake and close; the last row stays put rather than wrap.
+      const ids = focusableTabIds();
+      if (ids.indexOf(tab.id) < ids.length - 1) moveFocus(1);
+      break;
+    }
   }
 });
 
