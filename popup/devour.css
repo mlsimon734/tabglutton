@@ -2283,3 +2283,50 @@ body.digest-mode .kbd-legend {
     display: none;
   }
 }
+
+/* ---------- X bookmarks ---------- */
+
+/* Success colour, like a verified clip: X itself showed the bookmark as on. */
+.x-bookmark-pill {
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--success);
+  background: var(--success-soft);
+  border-radius: var(--radius-pill);
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+
+.x-bookmark-pill.pending {
+  color: var(--muted);
+  background: var(--hover-strong);
+}
+
+.tab-actions button.x-bookmark.done {
+  color: var(--success);
+}
+
+.x-bookmark-pill.pending,
+.tab-actions button.x-bookmark.pending svg {
+  animation: x-bookmark-pulse 900ms var(--easing-soft) infinite alternate;
+}
+
+@keyframes x-bookmark-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .x-bookmark-pill.pending,
+  .tab-actions button.x-bookmark.pending svg {
+    animation: none;
+    opacity: 0.5;
+  }
+}

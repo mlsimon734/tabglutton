@@ -88,7 +88,7 @@ import {
   ZOTERO_ORIGINS,
 } from "./permissions.js";
 import { getFilePlatformOnce } from "./platform.js";
-import { createTaskQueue, delay } from "./serialize.js";
+import { createTaskPool, createTaskQueue, delay } from "./serialize.js";
 import type { PlannedGroup } from "./grouping.js";
 import { pickRule, ruleLabel, type SiteRule } from "./site-rules.js";
 import { groupDuplicates, pickKeeper, type SyncedTab, type Tab } from "./dedup.js";
@@ -122,6 +122,14 @@ import {
   webpageCitation,
   type ZoteroCitation,
 } from "./zotero-item.js";
+import {
+  bookmarkPostInPage,
+  outcomeFromPage,
+  readPageState,
+  xPostId,
+  type BookmarkXPostMessage,
+  type XBookmarkOutcome,
+} from "./x-bookmark.js";
 
 export type GetScopedTabsMessage = { type: "get-scoped-tabs" };
 export type ClipSelectedTabsMessage = {
@@ -165,6 +173,7 @@ export type IncomingMessage =
   | GetBridgeStatusMessage
   | GetDiagnosticsMessage
   | ApplyGroupingMessage
+  | BookmarkXPostMessage
   | DigestMessage;
 
 /**
@@ -2344,6 +2353,40 @@ function digestMessageAllowed(type: string, sender: browser.runtime.MessageSende
   return !isDigestMutation(type) && isSenderPage(sender.url, POPUP_URL);
 }
 
+/**
+ * Each press wakes its tab if it is discarded, so a run of presses is held to a
+ * few tabs loading at once rather than every tab the user clicked down the list.
+ */
+const X_BOOKMARK_CONCURRENCY = 3;
+const xBookmarkPool = createTaskPool(X_BOOKMARK_CONCURRENCY);
+
+/** Bookmarks the X post a tab shows, clicking in the tab itself. src/x-bookmark.ts. */
+async function bookmarkXPost(tabId: number): Promise<XBookmarkOutcome> {
+  let url: string | undefined;
+  try {
+    url = tabUrl(await browser.tabs.get(tabId));
+  } catch {
+    return { ok: false, reason: "tab-gone" };
+  }
+  const postId = xPostId(url);
+  if (!postId) return { ok: false, reason: "not-a-post" };
+  try {
+    await ensureTabReady(tabId, TAB_READY_TIMEOUT_MS);
+  } catch (err) {
+    return { ok: false, reason: "not-loaded", detail: errorMessage(err) };
+  }
+  try {
+    const [injection] = await browser.scripting.executeScript({
+      target: { tabId },
+      func: bookmarkPostInPage,
+      args: [postId],
+    });
+    return outcomeFromPage(readPageState(injection?.result));
+  } catch (err) {
+    return { ok: false, reason: "no-access", detail: errorMessage(err) };
+  }
+}
+
 async function focusTab(tabId: number): Promise<void> {
   const tab = await browser.tabs.get(tabId);
   if (tab.id !== undefined) {
@@ -2394,6 +2437,16 @@ browser.runtime.onMessage.addListener(
       }
       case "apply-grouping":
         return applyGrouping(Array.isArray(msg.groups) ? msg.groups : []);
+      case "bookmark-x-post": {
+        // Only the full view has the button; the duplicate notice is an
+        // extension page framed into a web page, so the sender is checked.
+        if (sender.id !== browser.runtime.id || !isSenderPage(sender.url, COCKPIT_URL)) {
+          return undefined;
+        }
+        const tabId = msg.tabId;
+        if (!Number.isInteger(tabId)) return undefined;
+        return xBookmarkPool(() => bookmarkXPost(tabId));
+      }
       case "focus-tab":
         await focusTab(msg.tabId);
         return { ok: true };
