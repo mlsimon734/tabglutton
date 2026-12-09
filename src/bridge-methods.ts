@@ -590,8 +590,9 @@ export class BridgeMethodRunner {
   /**
    * Attach a PDF to an item already in the library (#137): the repair for a
    * save whose PDF failed, or a paper `tab_clip` found already there without
-   * one. Touches no tab. Gated by the user's own routing switch, like every
-   * other Zotero write the bridge can cause.
+   * one. Opens, wakes and closes no tab; an ACM paper's PDF is fetched from
+   * inside a loaded tab already showing it. Gated by the user's own routing
+   * switch, like every other Zotero write the bridge can cause.
    */
   private async zoteroAttachPdf(raw: unknown): Promise<ZoteroAttachPdfResult> {
     const ref = parseZoteroAttachPdfParams(raw);

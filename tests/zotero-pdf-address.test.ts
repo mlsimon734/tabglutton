@@ -1,6 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import type { LandingPageSource, SourceResponse } from "../src/paper-source.js";
-import { pdfAddressFromLanding, pdfAddressPlan } from "../src/zotero-pdf-address.js";
+import {
+  tabExportSource,
+  type CitationExportSource,
+  type LandingPageSource,
+  type SourceResponse,
+} from "../src/paper-source.js";
+import {
+  ACM_PDF_BOT_CHECK,
+  acmNoTabMessage,
+  acmPaperTab,
+  pdfAddressFromLanding,
+  pdfAddressPlan,
+} from "../src/zotero-pdf-address.js";
 
 describe("pdfAddressPlan()", () => {
   test("the item's URL on a known paper host gives its PDF", () => {
@@ -10,7 +21,7 @@ describe("pdfAddressPlan()", () => {
     });
   });
 
-  test("an arXiv DOI gives its PDF when the URL does not; an ACM URL or DOI is refused", () => {
+  test("an arXiv DOI gives its PDF when the URL does not; an ACM URL or DOI is planned from its DOI", () => {
     expect(
       pdfAddressPlan({ url: "https://example.org/x", DOI: "10.48550/arXiv.1706.03762" }),
     ).toEqual({
@@ -18,7 +29,12 @@ describe("pdfAddressPlan()", () => {
       url: "https://arxiv.org/pdf/1706.03762",
     });
     const acm = [{ DOI: "10.1145/1.2" }, { url: "https://dl.acm.org/doi/10.1145/1.2" }];
-    expect(acm.map((item) => pdfAddressPlan(item)?.kind)).toEqual(["acm", "acm"]);
+    for (const item of acm) {
+      expect(pdfAddressPlan(item)).toMatchObject({
+        kind: "acm",
+        source: { doi: "10.1145/1.2", pdfUrl: "https://dl.acm.org/doi/pdf/10.1145/1.2" },
+      });
+    }
   });
 
   test("a PMLR landing page is read for its PDF", () => {
@@ -66,5 +82,40 @@ describe("pdfAddressFromLanding()", () => {
     expect(pdfAddressFromLanding(source, page("https://evil.example/x.pdf")).kind).toBe("failed");
     const challenged = page("ioffe15.pdf", { mitigated: "challenge" });
     expect(pdfAddressFromLanding(source, challenged).kind).toBe("failed");
+  });
+});
+
+describe("acmPaperTab()", () => {
+  const source = tabExportSource("https://dl.acm.org/doi/10.1145/1.2") as CitationExportSource;
+  const tab = (id: number, url: string, discarded = false) => ({ id, url, discarded });
+
+  test("only a loaded tab showing the same DOI is used, and a page beats the PDF viewer", () => {
+    expect(
+      acmPaperTab(
+        [
+          tab(1, "https://dl.acm.org/doi/10.1145/1.2", true),
+          tab(2, "https://dl.acm.org/doi/10.1145/1.3"),
+          tab(3, "https://evil.example/doi/10.1145/1.2"),
+        ],
+        source,
+      ),
+    ).toBeNull();
+    expect(
+      acmPaperTab(
+        [
+          tab(4, "https://dl.acm.org/doi/pdf/10.1145/1.2"),
+          tab(5, "https://dl.acm.org/doi/full/10.1145/1.2"),
+        ],
+        source,
+      ),
+    ).toBe(5);
+    expect(acmPaperTab([tab(4, "https://dl.acm.org/doi/pdf/10.1145/1.2")], source)).toBe(4);
+  });
+
+  test("the refusals say what to do", () => {
+    expect(acmNoTabMessage(source)).toContain(
+      "Open the paper's page https://dl.acm.org/doi/10.1145/1.2",
+    );
+    expect(ACM_PDF_BOT_CHECK).toContain("Reload the paper's page in that tab");
   });
 });

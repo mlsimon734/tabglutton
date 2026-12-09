@@ -2,6 +2,15 @@
 
 All notable changes to Tabglutton are documented here.
 
+## [0.5.5](https://github.com/mlsimon734/tabglutton/compare/v0.5.4...v0.5.5) (unreleased)
+
+### Features
+
+- **An agent can attach the PDF of an ACM Digital Library paper.** When the paper's page is
+  open and loaded in a tab, Tabglutton fetches the PDF from inside that tab and attaches it to
+  the item in Zotero. With no such tab, the agent is told to open the paper's page and try
+  again. Tabglutton never opens, wakes or reloads a tab for this.
+
 ## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
 
 One feature: bookmarking X posts from the full view, so a sweep through a pile of x.com tabs no

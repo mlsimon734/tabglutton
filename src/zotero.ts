@@ -545,11 +545,16 @@ export interface ZoteroAttachOptions {
   key: string;
   fetchPdf: (url: string) => Promise<Uint8Array<ArrayBuffer>>;
   /**
-   * Where the item's own data says its PDF is (`src/zotero-pdf-address.ts`).
-   * Injected because reading the item's page is the background's fetch; rejects
-   * with a sentence naming what was tried. Never an address from the caller.
+   * Where the item's own data says its PDF is (`src/zotero-pdf-address.ts`),
+   * and for an ACM paper the fetch from inside its tab, which replaces
+   * `fetchPdf` as a citation's own does. Injected because reading the item's
+   * page is the background's fetch; rejects with a sentence naming what was
+   * tried. Never an address from the caller.
    */
-  pdfAddress: (item: LibraryItemData) => Promise<string>;
+  pdfAddress: (item: LibraryItemData) => Promise<{
+    url: string;
+    fetchPdf?: (url: string) => Promise<Uint8Array<ArrayBuffer>>;
+  }>;
 }
 
 /**
@@ -583,12 +588,12 @@ export async function attachPdfToLibraryItem(
     return await savePool(async (): Promise<ZoteroAttachPdfResult> => {
       const state = await pdfState(item.key);
       if (state.kind === "file") return { itemKey: item.key, title, pdf: "already-attached" };
-      const pdfUrl = await options.pdfAddress(item.data);
+      const pdf = await options.pdfAddress(item.data);
       const outcome = await attachPdf(
         item.key,
-        pdfUrl,
+        pdf.url,
         asItemData(item.data),
-        options.fetchPdf,
+        pdf.fetchPdf ?? options.fetchPdf,
         writeHeaders,
         state.kind === "no-local-file" ? state.attachmentKey : undefined,
       );
@@ -601,7 +606,7 @@ export async function attachPdfToLibraryItem(
             "Zotero already holds this item's PDF, synced from another computer and not downloaded on this machine, so nothing was attached. Opening it in Zotero downloads it.",
         };
       }
-      return { itemKey: item.key, title, pdf: "attached", pdfUrl };
+      return { itemKey: item.key, title, pdf: "attached", pdfUrl: pdf.url };
     });
   } finally {
     release();
