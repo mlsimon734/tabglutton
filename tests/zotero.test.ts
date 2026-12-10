@@ -650,7 +650,7 @@ describe("attachPdfToLibraryItem()", () => {
   const options: ZoteroAttachOptions = {
     key: "good-key",
     fetchPdf: async () => PDF,
-    pdfAddress: async () => "https://arxiv.org/pdf/1706.03762",
+    pdfAddress: async () => ({ url: "https://arxiv.org/pdf/1706.03762" }),
   };
   const attachmentPosts = (seen: Seen[]): Seen[] =>
     seen.filter(

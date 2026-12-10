@@ -181,7 +181,7 @@ hub's diagnostics then come out on that process's stderr with everything else.
 | `tabs_close`        | Closes tabs. Records the batch first and returns a `batchId`.                                                                                                                                                                          |
 | `undo_close`        | Reopens a recorded batch.                                                                                                                                                                                                              |
 | `digest_report`     | Hands Tabglutton an agent's verdict on a sitting's tabs (worth your time / file / close / could not read). Stored and shown in the full view's Digest panel; nothing is closed on receipt. Gullet writes the digest as a note (below). |
-| `zotero_attach_pdf` | Attaches the PDF a paper in your Zotero library lacks, from its address or DOI on arXiv, OpenReview, ACL Anthology or PMLR (never from the agent; not ACM). Never adds a second PDF; touches no tab. Needs Route papers to Zotero on.  |
+| `zotero_attach_pdf` | Attaches the PDF a Zotero item lacks, from its address or DOI on arXiv, OpenReview, ACL Anthology, PMLR or ACM (ACM needs the paper loaded in a tab). Never adds a second PDF or opens a tab. Needs Route papers to Zotero on.         |
 
 Deliberately absent: navigate, click, type, evaluate. The agent can read what you already
 chose to open, file it, and clean up — it cannot act as you. Adding anything richer means

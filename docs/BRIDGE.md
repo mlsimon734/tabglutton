@@ -48,9 +48,10 @@ and one Zotero repair, `zotero_attach_pdf`, and nothing else:
 - No access to page state beyond what the existing Defuddle clipper extracts.
 - No fetch at an address the agent chooses. The one tool that fetches outside a tab,
   `zotero_attach_pdf`, downloads a PDF with the user's cookies, so its address is derived,
-  never supplied, and derived only on four paper hosts in `src/paper-source.ts` (arXiv,
-  OpenReview, ACL Anthology, PMLR). ACM serves its PDFs only inside its own tabs, so an ACM
-  item is refused with Zotero's own remedies instead. The item's own data is not
+  never supplied, and derived only on the paper hosts in `src/paper-source.ts` (arXiv,
+  OpenReview, ACL Anthology, PMLR, ACM). ACM serves its PDFs only inside its own tabs, so an
+  ACM item's PDF is fetched from inside a loaded tab the user already has open on that DOI,
+  and refused when there is none; the tool never opens or wakes one. The item's own data is not
   trusted further than the agent: an item's `url` is **page-controlled**, written by the page
   it was saved from (`citation_abstract_html_url` becomes it in `zotero-item.ts`), so a
   poisoned page could plant any address there. An item on any other host is refused.
@@ -509,7 +510,7 @@ extension and Gullet so the contract is typechecked from one definition.
 | `tabs_close`        | `tabs.remove`                                                                         | Batched, ids deduplicated. Entries (title, url, pinned, window, index, private) are recorded in an undo log in `storage.local` _before_ the removal, and the batch id comes back with the result.                                                                                                                                                                                                                                                                        |
 | `undo_close`        | reopen from the log                                                                   | Safety valve for the one destructive act. Omit the batch id to undo the most recent.                                                                                                                                                                                                                                                                                                                                                                                     |
 | `digest_report`     | `storage.local` (`digests`), then a note written by Gullet                            | An agent's verdict on a sitting's tabs, one fate per item (`worth-it` / `file` / `close` / `could-not-read`). Stored and shown in the full view's Digest panel; **nothing is grouped or closed on receipt** — the user acts from the panel. Idempotent by content hash. Gullet overwrites `reporter` from MCP `clientInfo`, then writes the note to disk and reports it back through the sidecar-only `digest_mirror`.                                                   |
-| `zotero_attach_pdf` | Zotero local API + the background's PDF fetch                                         | Attaches the PDF an item already in the library lacks, named by `itemKey`, `doi` or `url`. The address is derived on the known paper hosts only, never taken from the caller. Touches no tab. See below.                                                                                                                                                                                                                                                                 |
+| `zotero_attach_pdf` | Zotero local API + the background's PDF fetch                                         | Attaches the PDF an item already in the library lacks, named by `itemKey`, `doi` or `url`. The address is derived on the known paper hosts only, never taken from the caller. Opens no tab. See below.                                                                                                                                                                                                                                                                   |
 
 Deliberately absent: navigate, click, type, evaluate.
 
@@ -635,7 +636,10 @@ the item was written, or a paper `tab_clip` found already there with `pdf: "none
 caller never supplies the PDF address**, because the browser fetches it with the user's
 cookies (§Trust boundary), and the item's own URL is page-controlled, so the address comes
 only through `paperSource`'s fixed host table (`src/zotero-pdf-address.ts`); an item on any
-other host is refused, with no generic "read the item's page" fallback. It never adds a second
+other host is refused, with no generic "read the item's page" fallback. An ACM item's PDF is
+fetched from inside a loaded `dl.acm.org` tab whose URL shows the item's DOI, through the same
+in-page fetch a clip uses ([#146](https://github.com/mlsimon734/tabglutton/issues/146)); with
+no such tab the call is refused with what to open. It never adds a second
 PDF. Gullet gives the method `ZOTERO_ATTACH_PDF_TIMEOUT_MS` (180 s), since a wait for the
 item's own save, a landing-page read and a PDF download can outlast 45 s. It is gated by
 **Route papers to Zotero**. No `BRIDGE_PROTO` change: an extension that predates the method
@@ -934,7 +938,8 @@ Strategy, in order:
   `zotero_attach_pdf`, added later, adds a cookie-carrying fetch outside any tab, held
   to the known paper hosts because the item data that leads to it is page-controlled
   (§Trust boundary); a poisoned page can at most make it fetch a PDF from arXiv, OpenReview,
-  ACL Anthology or PMLR into the user's library. What holds, and what does not:
+  ACL Anthology or PMLR, or from ACM through a tab the user already has open on that paper,
+  into the user's library. What holds, and what does not:
   - **What holds: the agent cannot act as the user.** No navigation to an address the agent
     chooses, no clicking, no typing, no script execution, no access to page state beyond
     what the Defuddle clipper already extracts, and no fetch at an address the agent or a

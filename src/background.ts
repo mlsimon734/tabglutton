@@ -110,8 +110,10 @@ import {
   type ZoteroSaveReceipt,
 } from "./zotero.js";
 import {
+  ACM_PDF_BOT_CHECK,
+  acmNoTabMessage,
+  acmPaperTab,
   pdfAddressFromLanding,
-  ACM_PDF_TAB_ONLY,
   pdfAddressPlan,
   unsupportedHostMessage,
 } from "./zotero-pdf-address.js";
@@ -1323,18 +1325,32 @@ function attachLibraryPdf(ref: ZoteroAttachPdfParams): Promise<ZoteroAttachPdfRe
 }
 
 /**
- * Where an item's PDF is, on the known paper hosts only (ACM's PDFs are fetched
- * only inside its tabs, so an ACM item is refused): an address its URL or DOI
- * determines, or the one its host's landing page names (PMLR), fetched with
+ * Where an item's PDF is, on the known paper hosts only: an address its URL or
+ * DOI determines, or the one its host's landing page names (PMLR), fetched with
  * the browser's view of the site and the same checks a routed paper's abstract
- * page gets. An item's URL was written by the page it was saved from, so an
- * item on any other host is refused rather than fetched (`zotero-pdf-address.ts`).
+ * page gets. An ACM paper's PDF is fetched from inside a loaded tab already
+ * showing that DOI, as a clip's is, and refused when there is none: no tab is
+ * opened or woken for it. An item's URL was written by the page it was saved
+ * from, so an item on any other host is refused rather than fetched
+ * (`zotero-pdf-address.ts`).
  */
-async function itemPdfAddress(item: LibraryItemData): Promise<string> {
+async function itemPdfAddress(
+  item: LibraryItemData,
+): Promise<{ url: string; fetchPdf?: (url: string) => Promise<Uint8Array<ArrayBuffer>> }> {
   const plan = pdfAddressPlan(item);
   if (!plan) throw new Error(unsupportedHostMessage());
-  if (plan.kind === "acm") throw new Error(ACM_PDF_TAB_ONLY);
-  if (plan.kind === "address") return plan.url;
+  if (plan.kind === "address") return { url: plan.url };
+  if (plan.kind === "acm") {
+    const tabs = (await queryAllTabs()).flatMap((tab) =>
+      tab.id === undefined ? [] : [{ id: tab.id, url: tabUrl(tab), discarded: !!tab.discarded }],
+    );
+    const tabId = acmPaperTab(tabs, plan.source);
+    if (tabId === null) throw new Error(acmNoTabMessage(plan.source));
+    return {
+      url: plan.source.pdfUrl,
+      fetchPdf: (url) => fetchAcmPdfInTab(tabId, plan.source, url),
+    };
+  }
   let response: SourceResponse;
   try {
     response = await fetchSourceText(plan.source.landingUrl);
@@ -1343,7 +1359,7 @@ async function itemPdfAddress(item: LibraryItemData): Promise<string> {
   }
   const found = pdfAddressFromLanding(plan.source, response);
   if (found.kind === "failed") throw new Error(found.detail);
-  return found.url;
+  return { url: found.url };
 }
 
 /**
@@ -1583,13 +1599,12 @@ async function acmTabVerdict(
 }
 
 /**
- * A failed ACM PDF, said with what is true: the item is filed already, a
- * re-clip attaches nothing, and `zotero_attach_pdf` refuses ACM, so only
- * Zotero itself can add the PDF.
+ * A failed ACM PDF, said with what is true: the item is filed already, and
+ * Zotero itself can add the PDF whatever the tab does.
  */
 function acmPdfFailure(why: string): Error {
   return new Error(
-    `${why} The paper is filed without it; Zotero's Find Available PDF, or dragging the PDF onto the item in Zotero, adds it.`,
+    `${why} The paper is filed without its PDF; Zotero's Find Available PDF, or dragging the PDF onto the item in Zotero, adds it.`,
   );
 }
 
@@ -1637,7 +1652,7 @@ async function fetchAcmPdfInTab(
   }
   const failure = sourceResponseFailure(source, answer.response);
   if (failure === "bot-check") {
-    throw acmPdfFailure("ACM answered the PDF request with a bot check, so no PDF was attached.");
+    throw acmPdfFailure(ACM_PDF_BOT_CHECK);
   }
   if (failure) {
     throw acmPdfFailure(
