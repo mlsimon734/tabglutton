@@ -186,10 +186,10 @@ most 60 characters) is optional on every fate, and the panel's topic lens groups
   say which workspace you looked at, and never call its count "your tabs".
 - **Pin the browser.** If `tabs_list` reports more than one connected browser, pass `browser`
   on every call from then on.
-- **Report.** Send one `digest_report` per sitting, or per honest group of one, with at most
-  150 items: tabs that share a topic, an action and a destination. Account for every tab in the
-  scope exactly once, and pass the feed hostnames as `sitting.sources` and a short
-  `sitting.label`. On `bad-request`, fix the field it names and send the whole report again. A
+- **Report.** Send one `digest_report` per sitting. A report takes at most 150 items, so split
+  a larger scope by site or by topic, never arbitrarily, and tell the user it came as several
+  digests. Account for every tab in the scope exactly once, and pass the feed hostnames as
+  `sitting.sources` and a short `sitting.label`. On `bad-request`, fix the field it names and send the whole report again. A
   re-sent identical report is safe. On `unsupported` naming digest routes, the user needs a
   current Tabglutton extension, or a stale hub needs stopping with
   `pkill -f "gullet.*--detached-hub"`. Say which, and give the digest in chat instead.
