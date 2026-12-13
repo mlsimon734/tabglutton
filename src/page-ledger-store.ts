@@ -70,29 +70,50 @@ export function recordWake(opts: NormalizeOpts): Promise<void> {
 }
 
 /**
+ * Each tab's `created` event while its opener is being looked up. A tab's
+ * other events wait on it, so the batched store sees them in the order they
+ * happened: a link opened in the background can commit its URL before the
+ * lookup answers, and a commit applied ahead of its `created` finds no pending
+ * open and records nothing.
+ */
+const creating = new Map<number, Promise<void>>();
+
+function afterCreated(tabId: number): Promise<void> {
+  return creating.get(tabId) ?? Promise.resolve();
+}
+
+/**
  * `tabs.onCreated`. The opener is asked for now, because it may be closed by
  * the time this tab commits a URL. A tab created discarded is never an open, so
  * its opener is not looked up.
  */
-export async function recordTabCreated(tab: browser.tabs.Tab, opts: NormalizeOpts): Promise<void> {
-  if (tab.id === undefined) return;
-  let openerUrl: string | undefined;
-  if (tab.openerTabId !== undefined && tab.discarded !== true) {
-    try {
-      openerUrl = tabUrl(await browser.tabs.get(tab.openerTabId));
-    } catch {
-      // Already gone: the open is still recorded, without an opener.
+export function recordTabCreated(tab: browser.tabs.Tab, opts: NormalizeOpts): Promise<void> {
+  const tabId = tab.id;
+  if (tabId === undefined) return Promise.resolve();
+  const done = (async () => {
+    let openerUrl: string | undefined;
+    if (tab.openerTabId !== undefined && tab.discarded !== true) {
+      try {
+        openerUrl = tabUrl(await browser.tabs.get(tab.openerTabId));
+      } catch {
+        // Already gone: the open is still recorded, without an opener.
+      }
     }
-  }
-  await record(
-    {
-      type: "created",
-      tabId: tab.id,
-      ...(tab.discarded === true ? { discarded: true } : {}),
-      ...(openerUrl !== undefined ? { openerUrl } : {}),
-    },
-    opts,
-  );
+    await record(
+      {
+        type: "created",
+        tabId,
+        ...(tab.discarded === true ? { discarded: true } : {}),
+        ...(openerUrl !== undefined ? { openerUrl } : {}),
+      },
+      opts,
+    );
+  })();
+  creating.set(tabId, done);
+  void done.finally(() => {
+    if (creating.get(tabId) === done) creating.delete(tabId);
+  });
+  return done;
 }
 
 export function recordTabReplaced(
@@ -103,13 +124,15 @@ export function recordTabReplaced(
   return record({ type: "replaced", added, removed }, opts);
 }
 
-export function recordTabRemoved(tabId: number, opts: NormalizeOpts): Promise<void> {
+export async function recordTabRemoved(tabId: number, opts: NormalizeOpts): Promise<void> {
+  await afterCreated(tabId);
   return record({ type: "removed", tabId }, opts);
 }
 
 /** `tabs.onUpdated` with a `url` change. Only a web URL can commit an open. */
-export function recordTabUrl(tabId: number, url: string, opts: NormalizeOpts): Promise<void> {
-  if (ledgerKey(url, opts) === null) return Promise.resolve();
+export async function recordTabUrl(tabId: number, url: string, opts: NormalizeOpts): Promise<void> {
+  if (ledgerKey(url, opts) === null) return;
+  await afterCreated(tabId);
   return record({ type: "committed", tabId, url }, opts);
 }
 
