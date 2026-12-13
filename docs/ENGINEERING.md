@@ -157,6 +157,7 @@ Verified live on Firefox 134.0.2 against a real detached hub, watching connectio
 ## Waking tabs
 
 - **Waking a discarded tab is `tabs.reload()`, not `tabs.update({ discarded: false })`** — the latter is inconsistent across Firefox versions. `ensureTabReady` in `background.ts` owns this for both the popup's Devour (`clipTab({ wake: true })`) and the bridge's `tabs_load`, and it attaches its `onUpdated` "complete" listener _before_ reading the tab, not after: `tabs.get` is an IPC round trip, and a tab that finishes loading during it would fire into a listener that does not exist yet and then sit until the timeout. For the mirror-image reason it reads no status back _after_ the reload — `tabs.reload` resolves before the navigation starts, so a read there still reports the pre-reload `"complete"` and would call a tab ready just as it blanks out.
+- **Every waker holds itself to a few loads at once**: `tabs_load` at `TABS_LOAD_CONCURRENCY` (3), the X bookmark presses at `X_BOOKMARK_CONCURRENCY` (3), and Devour's phase 1 at `DEVOUR_WAKE_CONCURRENCY` (4, per run). Devour's phase 1 once ran every selected tab's chain together, so a selection of a hundred discarded tabs put a hundred reloads in flight, each racing its own 15 s wake limit; under that load the slowest pages time out for no fault of their own. The bound is unmeasured live; the per-tab chain and phase 2's selection order are unchanged.
 
 ## Clip guard
 

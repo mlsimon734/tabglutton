@@ -1752,6 +1752,15 @@ function clipBlocked(blocked: ClipBlockedReason): ClipSelectedTabsResponse {
   };
 }
 
+/**
+ * How many of a Devour run's tabs are read, woken and extracted at once. Each
+ * may reload a discarded tab, so a selection of a hundred would otherwise put a
+ * hundred page loads in flight, each against its own 15 s wake limit. Sized
+ * like `TABS_LOAD_CONCURRENCY` and `X_BOOKMARK_CONCURRENCY`, a little higher
+ * because a loaded tab passes through in milliseconds.
+ */
+const DEVOUR_WAKE_CONCURRENCY = 4;
+
 async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelectedTabsResponse> {
   // Deduped once, before anything routes, counts or acts. Phase 1's map already
   // collapses a repeated id to one entry, so a duplicate would be routed once
@@ -1798,38 +1807,41 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
     [...rules.values()].some((rule) => rule !== null && rule.disposition !== "devour");
   if (!downloadsHeld && !couldGoElsewhere) return clipBlocked("downloads-revoked");
 
-  // Phase 1: read, wake, route and extract each tab as one per-tab chain, all
-  // of them overlapping. There is deliberately no barrier between the steps —
-  // the slow part is ensureTabReady's reload-and-wait, so a tab that resolves
-  // early must not wait on the slowest one before extracting. Zotero-bound tabs
-  // stop after routing: the citation data routing read is the whole item, so a
-  // paper needs no Defuddle pass. clipTab is concurrency-safe (per-tab
-  // onUpdated listener, unique requestId in pendingClips) and is passed
+  // Phase 1: read, wake, route and extract each tab as one per-tab chain,
+  // DEVOUR_WAKE_CONCURRENCY of them at a time. There is deliberately no barrier
+  // between the steps — the slow part is ensureTabReady's reload-and-wait, so a
+  // tab that resolves early must not wait on the slowest one before extracting.
+  // Zotero-bound tabs stop after routing: the citation data routing read is the
+  // whole item, so a paper needs no Defuddle pass. clipTab is concurrency-safe
+  // (per-tab onUpdated listener, unique requestId in pendingClips) and is passed
   // `wake: false` because destinationForTab has already woken the tab.
+  const wakePool = createTaskPool(DEVOUR_WAKE_CONCURRENCY);
   const prepared = new Map(
     await Promise.all(
-      tabIds.map(async (tabId): Promise<[number, PreparedTab]> => {
-        const meta = metas.get(tabId) ?? { title: "", url: "" };
-        const destination = await destinationForTab(
-          tabId,
-          meta,
-          downloadsHeld,
-          rules.get(tabId) ?? null,
-        );
-        if (!needsExtraction(destination)) return [tabId, { meta, destination }];
-        try {
-          return [
+      tabIds.map((tabId) =>
+        wakePool(async (): Promise<[number, PreparedTab]> => {
+          const meta = metas.get(tabId) ?? { title: "", url: "" };
+          const destination = await destinationForTab(
             tabId,
-            {
-              meta,
-              destination,
-              extract: { kind: "ok", res: await clipTab(tabId, { wake: false }) },
-            },
-          ];
-        } catch (err) {
-          return [tabId, { meta, destination, extract: { kind: "threw", err } }];
-        }
-      }),
+            meta,
+            downloadsHeld,
+            rules.get(tabId) ?? null,
+          );
+          if (!needsExtraction(destination)) return [tabId, { meta, destination }];
+          try {
+            return [
+              tabId,
+              {
+                meta,
+                destination,
+                extract: { kind: "ok", res: await clipTab(tabId, { wake: false }) },
+              },
+            ];
+          } catch (err) {
+            return [tabId, { meta, destination, extract: { kind: "threw", err } }];
+          }
+        }),
+      ),
     ),
   );
 

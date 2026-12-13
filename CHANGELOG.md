@@ -25,6 +25,9 @@ All notable changes to Tabglutton are documented here.
   The popup, the full view and an agent's tab list now leave these copies out, and an agent
   asking to close one is told to close the page from the window that shows it.
   ([#117](https://github.com/mlsimon734/tabglutton/issues/117))
+- **Devour wakes a few unloaded tabs at a time.** It used to reload every unloaded tab in the
+  selection at once, so a large selection could swamp the browser and time pages out. Now four
+  load at a time, and the results still arrive in the order you selected the tabs.
 
 ## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
 
