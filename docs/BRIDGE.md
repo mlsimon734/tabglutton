@@ -640,8 +640,8 @@ other host is refused, with no generic "read the item's page" fallback. An ACM i
 fetched from inside a loaded `dl.acm.org` tab whose URL shows the item's DOI, through the same
 in-page fetch a clip uses ([#146](https://github.com/mlsimon734/tabglutton/issues/146)); with
 no such tab the call is refused with what to open. It never adds a second
-PDF. Gullet gives the method `ZOTERO_ATTACH_PDF_TIMEOUT_MS` (180 s), since a wait for the
-item's own save, a landing-page read and a PDF download can outlast 45 s. It is gated by
+PDF. Gullet gives the method `ZOTERO_REQUEST_TIMEOUT_MS` (180 s), as it does `tab_clip`, since a
+wait for the item's own save, a landing-page read and a PDF download can outlast 45 s. It is gated by
 **Route papers to Zotero**. No `BRIDGE_PROTO` change: an extension that predates the method
 refuses it as unknown and does nothing, and Gullet turns that `bad-request` into
 `unsupported`, telling the agent to have the extension updated. The contract is the tool

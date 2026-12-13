@@ -1,6 +1,9 @@
 import { describe, test, expect } from "bun:test";
 import {
   BRIDGE_PROTO,
+  BRIDGE_REQUEST_TIMEOUT_MS,
+  ZOTERO_REQUEST_TIMEOUT_MS,
+  bridgeRequestTimeoutMs,
   BRIDGE_PORT_CANDIDATES,
   BRIDGE_PROBE_BODY_PREFIX,
   BridgeRequestError,
@@ -618,5 +621,17 @@ describe("BridgeRequestError", () => {
   test("converts to the wire error shape", () => {
     const err = new BridgeRequestError("tab-discarded", "unloaded");
     expect(err.toBridgeError()).toEqual({ code: "tab-discarded", message: "unloaded" });
+  });
+});
+
+describe("bridgeRequestTimeoutMs", () => {
+  test("the methods that can end in a Zotero save share its longer deadline (#143)", () => {
+    expect(bridgeRequestTimeoutMs("tab_clip")).toBe(ZOTERO_REQUEST_TIMEOUT_MS);
+    expect(bridgeRequestTimeoutMs("zotero_attach_pdf")).toBe(ZOTERO_REQUEST_TIMEOUT_MS);
+  });
+
+  test("everything else keeps the ordinary deadline", () => {
+    expect(bridgeRequestTimeoutMs("tabs_list")).toBe(BRIDGE_REQUEST_TIMEOUT_MS);
+    expect(bridgeRequestTimeoutMs("tab_read")).toBe(BRIDGE_REQUEST_TIMEOUT_MS);
   });
 });

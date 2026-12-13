@@ -28,6 +28,11 @@ All notable changes to Tabglutton are documented here.
 - **Devour wakes a few unloaded tabs at a time.** It used to reload every unloaded tab in the
   selection at once, so a large selection could swamp the browser and time pages out. Now four
   load at a time, and the results still arrive in the order you selected the tabs.
+- **An agent's clip to Zotero no longer reports a timeout while the paper is still being filed.**
+  Gullet waited 45 seconds for `tab_clip`, less than a paper's PDF download may take, so an
+  agent could be told the clip failed while Zotero went on to file it. `tab_clip` now gets the
+  same three minutes `zotero_attach_pdf` has.
+  ([#143](https://github.com/mlsimon734/tabglutton/issues/143))
 
 ## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
 

@@ -1145,15 +1145,19 @@ export interface ZoteroAttachPdfResult {
 
 /**
  * How long Gullet waits for one request. Every method gets
- * BRIDGE_REQUEST_TIMEOUT_MS except `zotero_attach_pdf`, which can wait for the
- * item's own save to finish its PDF, read a landing page (20 s ceiling), and
- * download a PDF (60 s ceiling): a 45 s deadline would tell the agent it timed
- * out while the PDF was still being attached.
+ * BRIDGE_REQUEST_TIMEOUT_MS except the two that can end in a Zotero save:
+ * `tab_clip` and `zotero_attach_pdf`. Either may wait for a slot in the save
+ * pool (`ZOTERO_SAVE_CONCURRENCY`) and for an earlier save of the same item,
+ * read a landing page (20 s ceiling), and download a PDF (60 s ceiling), so a
+ * 45 s deadline told the agent it timed out while the paper was still being
+ * filed (#143).
  */
-export const ZOTERO_ATTACH_PDF_TIMEOUT_MS = 180_000;
+export const ZOTERO_REQUEST_TIMEOUT_MS = 180_000;
 
 export function bridgeRequestTimeoutMs(method: BridgeWireMethod): number {
-  return method === "zotero_attach_pdf" ? ZOTERO_ATTACH_PDF_TIMEOUT_MS : BRIDGE_REQUEST_TIMEOUT_MS;
+  return method === "tab_clip" || method === "zotero_attach_pdf"
+    ? ZOTERO_REQUEST_TIMEOUT_MS
+    : BRIDGE_REQUEST_TIMEOUT_MS;
 }
 
 export interface TabsCloseParams {
