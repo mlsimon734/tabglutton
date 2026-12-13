@@ -14,7 +14,13 @@ import { openOptionsUi } from "../src/open-options.js";
 import { CLIP_ORIGINS, DOWNLOADS_GONE, requestOrigins } from "../src/permissions.js";
 import type { RecentDay } from "../src/recent.js";
 import { clipNeedsPageAccess, hasClipDestination, type Settings } from "../src/storage.js";
-import { backlogHeadline, lastCloseFrom, type LastClose, type NextAction } from "./backlog.js";
+import {
+  backlogHeadline,
+  dedupInSection,
+  lastCloseFrom,
+  type LastClose,
+  type NextAction,
+} from "./backlog.js";
 import {
   clipSummary,
   computeDedupCount,
@@ -162,6 +168,9 @@ const rowHost = (): RowHost => ({
     render();
   },
   close: (tab) => void closeTabs([tab.id]),
+  ...(dedupInSection(state.dedupCount, nextAction)
+    ? { dedup: { count: state.dedupCount, run: () => void runDedup() } }
+    : {}),
 });
 
 /**
@@ -271,10 +280,11 @@ function render(): void {
   const ids = visibleTabIds(groups);
   if (state.focusedTabId !== null && !ids.includes(state.focusedTabId)) state.focusedTabId = null;
   renderEmpty(groups);
+  // First: the rows' Duplicates head asks whether the headline already offers Dedup.
+  renderHeadline();
   replaceTabList(groupsEl, renderTabList(groups, rowHost()), state.focusedTabId);
   setTabStop(groupsEl, ids, state.focusedTabId);
   renderSelectionSummary(ids);
-  renderHeadline();
   renderDevourFailures();
 }
 
@@ -508,7 +518,9 @@ async function loadAnnouncements(): Promise<void> {
   const now = Date.now();
   state.digest = digests ? freshDigest(digests.list, now) : null;
   state.lastClose = Array.isArray(recent) ? lastCloseFrom(recent) : null;
-  listGate.run(renderHeadline);
+  // A full render: the headline's action decides whether the Duplicates head
+  // carries Dedup itself.
+  listGate.run(render);
 }
 
 /* ---------- keyboard ---------- */

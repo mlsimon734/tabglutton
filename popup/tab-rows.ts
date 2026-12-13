@@ -37,6 +37,11 @@ export interface RowHost {
   marks?(tab: PopupTab): HTMLElement[];
   /** Actions shown before ×: the full view's bookmark and focus buttons. */
   actions?(tab: PopupTab): HTMLElement[];
+  /**
+   * Dedup offered on the Duplicates section's own head, so it stays one press
+   * away whatever else the surface leads with. Absent: no button there.
+   */
+  dedup?: { count: number; run(): void };
 }
 
 /**
@@ -331,6 +336,23 @@ function renderSectionHead(title: string, dups: TabGroup[] | null, host: RowHost
   selectBtn.title = "Every copy Dedup would close, across all sets";
   selectBtn.addEventListener("click", () => host.setSelection(extras, !allSelected));
   li.append(noteEl, selectBtn);
+  const dedup = host.dedup;
+  if (dedup && dedup.count > 0) {
+    // Default weight, never the fill: the surface's one primary is elsewhere.
+    const dedupBtn = document.createElement("button");
+    dedupBtn.type = "button";
+    dedupBtn.className = "section-dedup";
+    dedupBtn.title = `Close ${dedup.count} duplicate ${dedup.count === 1 ? "tab" : "tabs"}, keeping one copy of each (⇧D)`;
+    dedupBtn.setAttribute("aria-keyshortcuts", "Shift+D");
+    const label = document.createElement("span");
+    label.textContent = "Dedup";
+    const badge = document.createElement("span");
+    badge.className = "count-badge";
+    badge.textContent = String(dedup.count);
+    dedupBtn.append(label, badge);
+    dedupBtn.addEventListener("click", () => dedup.run());
+    li.append(dedupBtn);
+  }
   return li;
 }
 

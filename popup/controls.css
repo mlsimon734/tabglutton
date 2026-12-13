@@ -179,6 +179,12 @@ button.primary:not(:disabled) > .count-badge {
   min-width: 13ch;
 }
 
+.section-dedup {
+  font-size: var(--fs-small);
+  padding: 2px 4px 2px 10px;
+  align-self: center;
+}
+
 .select-toggle.all {
   color: var(--accent);
 }

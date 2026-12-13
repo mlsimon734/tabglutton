@@ -93,7 +93,8 @@ All notable changes to Tabglutton are documented here.
   one button offers the next thing worth doing: review a waiting digest, close duplicates,
   undo the close you just made, or open the full view. It replaces the "Select all · 0 of N
   chosen" row, the Dedup button in the title bar and the digest strip, so the list starts
-  higher. Select all and the selected count moved to the bottom bar.
+  higher. Select all and the selected count moved to the bottom bar. Dedup stays one press
+  away even when something else leads: the Duplicates section carries its own Dedup button.
 - **Rows show when a tab was last used and whether it is loaded.** Each row in the popup and
   the full view ends in a short age (`7h`, `3d`, `2mo`), with a hollow dot for an unloaded tab,
   and the full view's inspector says when the tab was last used and opened, and from where.

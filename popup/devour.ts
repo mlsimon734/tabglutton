@@ -330,6 +330,10 @@ const rowHost = (): RowHost => ({
     });
     return xPostId(tab.url) ? [renderBookmarkButton(tab.id), openBtn] : [openBtn];
   },
+  // The same Dedup as the action bar's, at the section it acts on.
+  ...(state.dedupCount > 0
+    ? { dedup: { count: state.dedupCount, run: () => void runDedup() } }
+    : {}),
 });
 
 function renderBookmarkButton(tabId: number): HTMLButtonElement {
@@ -836,10 +840,10 @@ function render(): void {
   renderEmpty(groups);
   const ids = visibleTabIds(groups);
   if (state.focusedTabId !== null && !ids.includes(state.focusedTabId)) state.focusedTabId = null;
+  renderDedupBadge();
   replaceTabList(groupsEl, renderTabList(groups, rowHost()), state.focusedTabId);
   setTabStop(groupsEl, ids, state.focusedTabId);
   renderSelectionSummary(ids);
-  renderDedupBadge();
   renderDevourFailures();
   renderInspector();
 }

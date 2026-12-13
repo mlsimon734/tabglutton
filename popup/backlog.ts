@@ -73,6 +73,15 @@ export function lastCloseFrom(days: readonly RecentDay[]): LastClose | null {
   return best;
 }
 
+/**
+ * Whether the Duplicates section's head carries its own Dedup button: whenever
+ * there are duplicates and the headline is not already offering Dedup, so a
+ * waiting digest (which can sit for days) never puts Dedup out of reach.
+ */
+export function dedupInSection(dupCount: number, next: NextAction | null): boolean {
+  return dupCount > 0 && next?.kind !== "dedup";
+}
+
 export type NextAction =
   | { kind: "digest"; label: string; count: number; title: string }
   | { kind: "dedup"; label: string; count: number; title: string }

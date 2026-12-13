@@ -8,6 +8,7 @@ import {
   ageLabel,
   ageWords,
   backlogHeadline,
+  dedupInSection,
   lastCloseFrom,
   tabIdleMs,
   type LastClose,
@@ -150,5 +151,19 @@ describe("backlogHeadline", () => {
       kind: "full-view",
       label: "Open full view",
     });
+  });
+});
+
+describe("dedupInSection", () => {
+  test("the Duplicates head offers Dedup when something else leads the headline", () => {
+    const behindDigest = backlogHeadline([], digest(), 4, null, NOW).next;
+    expect(dedupInSection(4, behindDigest)).toBe(true);
+    expect(dedupInSection(4, null)).toBe(true);
+  });
+
+  test("but not twice, and not with nothing to close", () => {
+    const leading = backlogHeadline([], null, 4, null, NOW).next;
+    expect(dedupInSection(4, leading)).toBe(false);
+    expect(dedupInSection(0, backlogHeadline([], digest(), 0, null, NOW).next)).toBe(false);
   });
 });

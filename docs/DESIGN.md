@@ -211,7 +211,12 @@ takes the fill; in the full view Dedup is never filled.
   belong to `.focused`, the row the keys act on, so the two never look alike. Marks are
   lowercase words on a tint with no border. A lone tab's group header is just its host.
 - Section rules (`.section-head`) — **Duplicates** then **Everything else**, sentence case
-  like the Digest's sections, with a count note and a select action, no hairline. They exist because
+  like the Digest's sections, with a count note and a select action, no hairline. The
+  Duplicates head also carries **Dedup n** (default weight, `.section-dedup`) whenever the
+  surface is not already offering Dedup elsewhere — always in the full view, and in the popup
+  whenever the headline leads with something else (`dedupInSection`), so a waiting digest
+  never puts Dedup more than one press away. **Select n** stays beside it: it is how the
+  extras get Devoured instead of closed. They exist because
   duplicate sets are lifted to the top of the queue as their own groups, and the list has to
   say where that section stops; the headers below it are hosts, not more duplicate sets.
 - Duplicate group — same `.group` shape, headed by the canonical URL its copies share
