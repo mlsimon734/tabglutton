@@ -24,7 +24,7 @@ For Firefox based browsers like [Zen Browser](https://zen-browser.app/) and Chro
 
 <!-- DEMO SLOT
      These stills are honest but static. The asset worth having is a ~20s screen
-     recording of the cockpit emptying a real backlog: filter → select → Devour →
+     recording of the full view emptying a real backlog: filter → select → Devour →
      notes landing in Obsidian → Undo. Record at 1440×900, export GIF under 10 MB
      (GitHub's attachment cap), drop it at docs/media/demo.gif, and put it above
      the <picture> block below.
@@ -32,7 +32,7 @@ For Firefox based browsers like [Zen Browser](https://zen-browser.app/) and Chro
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/cockpit-dark.png">
-  <img alt="Tabglutton's Devour cockpit: open tabs grouped by host, with duplicates detected" src="docs/media/cockpit-light.png">
+  <img alt="Tabglutton's full view: open tabs grouped by host, with duplicates detected" src="docs/media/cockpit-light.png">
 </picture>
 
 ## The problem
@@ -50,7 +50,7 @@ occupying a tab.
 
 ### 1. Dedup
 
-The toolbar badge counts duplicate tabs in scope. Open the popup or the cockpit and they
+The toolbar badge counts duplicate tabs in scope. Open the popup or the full view and they
 are the first thing on the list: a **Duplicates** section, one group per canonical URL,
 with the copy that survives marked `keep` and every other copy sitting under it — so the
 badge's number is something you can read before you act on it. The keeper is chosen by
@@ -59,9 +59,9 @@ badge's number is something you can read before you act on it. The keeper is cho
 Close them all with **Dedup**, a whole set with its **Select extras** button, or the lot
 with **Select all _n_** on the section rule — the last two put the copies in the normal
 selection, so they can be devoured into Obsidian instead of just closed. A toast offers
-Undo for ~6 seconds and restores tabs to their original positions.
+Undo for ten seconds and restores tabs to their original positions.
 
-If you would rather be told than check the badge, Settings → Deduplication has an optional
+If you would rather be told than check the badge, Settings → Duplicates has an optional
 notice: once the count reaches a threshold you pick, a small Tabglutton pill appears in the
 corner of the page you are on with the count, a **Dedup** button, and the same Undo. It is
 in-browser UI, not a system notification, and it announces each pile once — it returns only
@@ -85,9 +85,22 @@ published date), filed into your vault under `Clippings/`, and closed.
 > primary vault with noise. Either way it is a reference collection, not a reading list:
 > nothing there is owed a second look.
 
-The full-screen **Devour cockpit** (`Alt+Shift+D`) is the workspace for this: tabs grouped
-by host, an inspector previewing exactly where each note will land, and keyboard triage
-throughout — `j`/`k` to move, `space` to toggle, `d` to devour, `x` to close, `/` to filter.
+**Markdown files** is the other destination: the same note saved into your browser's
+download folder, for when there is no Obsidian. Pages that carry citation data, such as arXiv
+or a journal's article page, can go to Zotero with their PDFs instead.
+
+The popup opens on one line: how many tabs you have, how many are unloaded, how many nobody
+has touched in a month, and one button for the next thing worth doing — review a waiting
+digest, close duplicates, undo the close you just made, or open the full view.
+
+The **full view** (`Alt+Shift+D`) is the workspace for triage: tabs grouped by host, an
+inspector previewing exactly where each note will land, and keyboard triage throughout —
+`j`/`k` to move, `space` to select, `d` to devour, `x` to close, `u` to undo, `/` to filter.
+Its three views are **Tabs**, **Digest** (an agent's verdicts, below) and **Recent**: the last
+seven days by day, each close with who made it and an Undo while it can still be undone, each
+run of clips with where it went, and what came of each digest.
+
+Every close can be undone — yours, Dedup's, Devour's, a site rule's and an agent's alike.
 
 ### 3. Agent bridge <a id="agent-bridge"></a>
 
@@ -97,14 +110,15 @@ Tabglutton ships **Gullet**, a local MCP server. Turn the bridge on in settings,
 one-time token setup command, and point Claude Code or Codex at
 `bunx tabglutton-gullet`; your agent can then work your actual open tabs:
 
-| Tool         | What it does                                            |
-| ------------ | ------------------------------------------------------- |
-| `tabs_list`  | Metadata for every tab in scope — cheap across hundreds |
-| `tab_read`   | Full Defuddle extraction of one page                    |
-| `tabs_load`  | Wake tabs the browser unloaded, so they become readable |
-| `tab_clip`   | File a tab where Devour files it, optionally closing it |
-| `tabs_close` | Close a batch, returning a `batchId`                    |
-| `undo_close` | Reverse any batch                                       |
+| Tool            | What it does                                            |
+| --------------- | ------------------------------------------------------- |
+| `tabs_list`     | Metadata for every tab in scope — cheap across hundreds |
+| `tab_read`      | Full Defuddle extraction of one page                    |
+| `tabs_load`     | Wake tabs the browser unloaded, so they become readable |
+| `tab_clip`      | File a tab where Devour files it, optionally closing it |
+| `tabs_close`    | Close a batch, returning a `batchId`                    |
+| `undo_close`    | Reverse any batch                                       |
+| `digest_report` | Hand you its verdicts to review; closes nothing         |
 
 So "go through my 400 tabs, drop the noise, keep what matters for my current work, and
 file the useful references for later" becomes a thing you can actually ask for. The agent
@@ -112,6 +126,23 @@ triages on metadata first, reads only the survivors, and judges them against the
 gave it — Tabglutton has no content classifier of its own, so the triage is only as good
 as your agent and its instructions. You set the scope, and every close is a logged batch
 you can undo.
+
+An agent that should not close anything on its own sends a **digest** instead: each tab gets
+one of five fates, which you review in the full view's Digest, moving any row you disagree
+with, before anything closes.
+
+- **Track** — a deadline, or something in progress. It stays open, and Gullet adds a line to
+  a tracker note in your vault, with the due date when there is one.
+- **Readwise** — something to read or watch start to finish. The agent saves it with its own
+  Readwise tools, and the tab closes only if the agent says it did.
+- **Note** — something you might need again. Gullet appends one line to a running note for
+  its topic, and the tab closes only once the line is written.
+- **Close** — nothing worth keeping.
+- **Leave open** — the agent could not read it, or you took it out of Close.
+
+Gullet writes the digest itself to `Digests/` in your vault and the Track and Note lines to
+`Routes/`; the `digestMirror` and `routes` keys in its `config.json` move them or switch them
+off.
 
 **It is deliberately hard to make this dangerous.** The bridge is off until you enable it.
 It binds loopback only, authenticates with a shared token that never crosses the wire
@@ -142,7 +173,7 @@ bun run build              # → dist-firefox/ and dist-chrome/
   [signing](#dogfooding-a-signed-build).
 - **Chrome** — `chrome://extensions` → enable Developer mode → Load unpacked →
   `dist-chrome/`. Chrome ignores the manifest's suggested shortcuts, so bind
-  `Alt+Shift+G` (popup) and `Alt+Shift+D` (cockpit) yourself at
+  `Alt+Shift+G` (popup) and `Alt+Shift+D` (full view) yourself at
   `chrome://extensions/shortcuts`.
 
 **Dev loop:**
@@ -159,8 +190,8 @@ bun run check              # typecheck + format + lint + test — run before com
 Zen has no workspace API for extensions, so "active workspace" is a heuristic:
 `tab.hidden === false`. Current Zen leaves other workspaces' tabs out of the tab list
 altogether, so in practice the scope is the active workspace. If it ever spans more than you
-expect, switch to "current window only" in settings. Regular Firefox and Chrome have no
-workspaces, so they use current-window scope directly.
+expect, switch to "This window" in Settings. Regular Firefox has no workspaces, so the same
+setting counts every window's tabs there; Chrome counts the current window.
 
 ## Privacy
 
@@ -175,11 +206,16 @@ extension requests no permissions beyond what dedup and clipping need.
 
 Right-click the toolbar icon → Manage Extension → Preferences.
 
-- **Strip URL fragment** (default on) — treat `page#a` and `page#b` as the same URL.
-- **Extra params to strip** — additional query params beyond the built-in tracking list.
-- **Scope** — active workspace (Zen heuristic) or current window only.
-- **Obsidian vault** — required for Devour; ignored by dedup.
-- **Agent bridge** — off by default. Enable, generate a token, optionally allow tab loading.
+- **Where pages go** — Obsidian vault (the vault name is required) or Markdown files in the
+  download folder, the clippings folder, and how notes are handed to Obsidian.
+- **Site rules** — per-site subfolders, keep-open, close-without-saving, send-to-Zotero and
+  tab-group rules, first match wins.
+- **Papers** — send papers to Zotero, and the collection they land in.
+- **Agent bridge** — off by default. Switching it on makes a token if there is none, then
+  walks through saving it, adding Gullet to your agent, and checking it connected.
+  Optionally lets an agent load unloaded tabs.
+- **Duplicates** — ignore the part after `#` (default on), extra query params to ignore,
+  which tabs count (this workspace or this window), and the optional duplicate notice.
 
 ## Dogfooding a signed build
 
