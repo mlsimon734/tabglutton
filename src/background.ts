@@ -2125,7 +2125,7 @@ async function closeDuplicateTabs(): Promise<CloseDuplicatesResponse> {
   const restorable: ClosedTabRecord[] = [];
   const closeIds: number[] = [];
   for (const group of groups) {
-    const keeper = pickKeeper(group.tabs);
+    const keeper = pickKeeper(group.tabs, opts);
     for (const t of group.tabs) {
       if (t.id === undefined || t.id === keeper.id) continue;
       closeIds.push(t.id);

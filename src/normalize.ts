@@ -35,6 +35,26 @@ function shouldStripParam(key: string, extras: Set<string>): boolean {
   return isTrackingParam(key) || extras.has(key);
 }
 
+/**
+ * Whether `normalizeUrl` would drop any of this URL's query params under
+ * `opts`: the copy of a page that carries a click's `utm_source`, as against
+ * the clean one. Dedup keeps the clean copy (`pickKeeper`).
+ */
+export function hasStrippedParams(rawUrl: string | undefined, opts: NormalizeOpts = {}): boolean {
+  if (!rawUrl) return false;
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  const extras = new Set(opts.extraStripParams ?? []);
+  for (const key of url.searchParams.keys()) {
+    if (shouldStripParam(key, extras)) return true;
+  }
+  return false;
+}
+
 export function normalizeUrl(rawUrl: string | undefined, opts: NormalizeOpts = {}): string | null {
   const { stripFragment = true, extraStripParams = [] } = opts;
   if (!rawUrl) return null;

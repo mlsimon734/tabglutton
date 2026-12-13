@@ -91,8 +91,9 @@ export function duplicateGroups(
   syncedWindows?: readonly SyncedTab[],
 ): TabGroup[] {
   if (!settings) return [];
-  return groupDuplicates(tabs, normalizeOptsFrom(settings), syncedWindows).map((set) => {
-    const keeper = pickKeeper(set.tabs);
+  const opts = normalizeOptsFrom(settings);
+  return groupDuplicates(tabs, opts, syncedWindows).map((set) => {
+    const keeper = pickKeeper(set.tabs, opts);
     const extras = set.tabs.filter((t) => t.id !== keeper.id).sort(byPosition);
     return {
       kind: "duplicate" as const,

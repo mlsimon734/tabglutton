@@ -183,7 +183,7 @@ const ZEN_SYNCED: Tab[] = [
 /** What Dedup would close: every tab of a set but its keeper. */
 function closes<T extends Tab>(groups: { tabs: T[] }[]): number[] {
   return groups
-    .flatMap((g) => g.tabs.filter((t) => t.id !== pickKeeper(g.tabs).id).map((t) => t.id!))
+    .flatMap((g) => g.tabs.filter((t) => t.id !== pickKeeper(g.tabs, {}).id).map((t) => t.id!))
     .sort((a, b) => a - b);
 }
 
@@ -290,51 +290,75 @@ describe("groupDuplicates with Zen's synced windows", () => {
 describe("pickKeeper", () => {
   test("returns the only tab when given one", () => {
     const only = makeTab({ id: 1, url: "https://example.com/a" });
-    expect(pickKeeper([only])).toBe(only);
+    expect(pickKeeper([only], {})).toBe(only);
   });
 
   test("picks the tab with the highest lastAccessed", () => {
     const a = makeTab({ id: 1, lastAccessed: 100 });
     const b = makeTab({ id: 2, lastAccessed: 500 });
     const c = makeTab({ id: 3, lastAccessed: 300 });
-    expect(pickKeeper([a, b, c])).toBe(b);
+    expect(pickKeeper([a, b, c], {})).toBe(b);
   });
 
   test("treats missing lastAccessed as 0", () => {
     const a = makeTab({ id: 1 });
     const b = makeTab({ id: 2, lastAccessed: 1 });
-    expect(pickKeeper([a, b])).toBe(b);
+    expect(pickKeeper([a, b], {})).toBe(b);
   });
 
-  test("on tie, active beats inactive", () => {
-    const a = makeTab({ id: 1, lastAccessed: 100, active: false });
-    const b = makeTab({ id: 2, lastAccessed: 100, active: true });
-    expect(pickKeeper([a, b])).toBe(b);
+  test("a pinned copy survives a loose copy used since (#92)", () => {
+    const pinned = makeTab({
+      id: 1,
+      url: "https://mail.example.com/",
+      lastAccessed: 1000,
+      pinned: true,
+    });
+    const loose = makeTab({ id: 2, url: "https://mail.example.com/", lastAccessed: 2000 });
+    const [set] = groupDuplicates([pinned, loose], {});
+    expect(pickKeeper(set!.tabs, {})).toBe(pinned);
   });
 
-  test("on tie with both inactive, pinned beats unpinned", () => {
-    const a = makeTab({ id: 1, lastAccessed: 100, active: false, pinned: false });
-    const b = makeTab({ id: 2, lastAccessed: 100, active: false, pinned: true });
-    expect(pickKeeper([a, b])).toBe(b);
+  test("the active copy survives one used more recently", () => {
+    const active = makeTab({ id: 1, lastAccessed: 100, active: true });
+    const fresh = makeTab({ id: 2, lastAccessed: 999 });
+    expect(pickKeeper([fresh, active], {})).toBe(active);
   });
 
-  test("on tie with both active and both pinned, first wins (deterministic)", () => {
-    const a = makeTab({ id: 1, lastAccessed: 100, active: true, pinned: true });
-    const b = makeTab({ id: 2, lastAccessed: 100, active: true, pinned: true });
-    expect(pickKeeper([a, b])).toBe(a);
+  test("pinned outranks active", () => {
+    const active = makeTab({ id: 1, lastAccessed: 999, active: true });
+    const pinned = makeTab({ id: 2, lastAccessed: 1, pinned: true });
+    expect(pickKeeper([active, pinned], {})).toBe(pinned);
   });
 
-  test("higher lastAccessed wins even if losing tab is active+pinned", () => {
-    const stale = makeTab({ id: 1, lastAccessed: 999_999, active: false, pinned: false });
-    const fresh = makeTab({ id: 2, lastAccessed: 1, active: true, pinned: true });
-    expect(pickKeeper([fresh, stale])).toBe(stale);
+  test("the clean copy survives a tracked copy used since (#92)", () => {
+    const clean = makeTab({ id: 1, url: "https://a.example.com/post", lastAccessed: 1000 });
+    const tracked = makeTab({
+      id: 2,
+      url: "https://a.example.com/post?utm_source=x",
+      lastAccessed: 2000,
+    });
+    const [set] = groupDuplicates([clean, tracked], {});
+    expect(pickKeeper(set!.tabs, {})).toBe(clean);
+  });
+
+  test("a user's own strip params count as tracking", () => {
+    const clean = makeTab({ id: 1, url: "https://a.com/x", lastAccessed: 1 });
+    const tagged = makeTab({ id: 2, url: "https://a.com/x?from=feed", lastAccessed: 9 });
+    expect(pickKeeper([clean, tagged], {})).toBe(tagged);
+    expect(pickKeeper([clean, tagged], { extraStripParams: ["from"] })).toBe(clean);
+  });
+
+  test("an active tracked copy still outranks a clean background one", () => {
+    const clean = makeTab({ id: 1, url: "https://a.com/x", lastAccessed: 1 });
+    const tracked = makeTab({ id: 2, url: "https://a.com/x?utm_medium=e", active: true });
+    expect(pickKeeper([clean, tracked], {})).toBe(tracked);
   });
 
   test("deterministic across input order for identical inputs", () => {
     const a = makeTab({ id: 1, lastAccessed: 100 });
     const b = makeTab({ id: 2, lastAccessed: 100 });
     const c = makeTab({ id: 3, lastAccessed: 100 });
-    expect(pickKeeper([a, b, c])).toBe(a);
-    expect(pickKeeper([c, b, a])).toBe(c);
+    expect(pickKeeper([a, b, c], {})).toBe(a);
+    expect(pickKeeper([c, b, a], {})).toBe(c);
   });
 });

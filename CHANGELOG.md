@@ -11,6 +11,15 @@ All notable changes to Tabglutton are documented here.
   the item in Zotero. With no such tab, the agent is told to open the paper's page and try
   again. Tabglutton never opens, wakes or reloads a tab for this.
 
+### Fixes
+
+- **Dedup keeps the copy you meant to keep.** A pinned tab (a Zen essential among them) is now
+  always the copy that survives, then the tab you are looking at, then the copy without
+  `utm_source` or other tracking params, and only then the one used most recently. Before,
+  a pinned tab was closed whenever a loose copy of it had been used since, and the tracked copy
+  of a page could be kept over the clean one. The popup's "keeps" pill follows the same order.
+  ([#92](https://github.com/mlsimon734/tabglutton/issues/92))
+
 ## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
 
 One feature: bookmarking X posts from the full view, so a sweep through a pile of x.com tabs no

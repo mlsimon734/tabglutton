@@ -1,4 +1,4 @@
-import { normalizeUrl, type NormalizeOpts } from "./normalize.js";
+import { hasStrippedParams, normalizeUrl, type NormalizeOpts } from "./normalize.js";
 
 export type Tab = browser.tabs.Tab;
 
@@ -68,8 +68,8 @@ function tabPages<T extends DedupTab>(tabs: T[], opts: NormalizeOpts): Page<T>[]
  * moved, selected, reloaded, navigated, space-switched and session-restored
  * windows; the URL, title and last-access time each disagreed somewhere.
  *
- * So the web tabs at one index are one page, standing in as the copy used most
- * recently. A copy can still report the address its page has since left (Zen
+ * So the web tabs at one index are one page, standing in as the copy
+ * `pickKeeper` would keep. A copy can still report the address its page has since left (Zen
  * never updates a background copy's URL), and closing that copy would close
  * whatever the page shows now; a page whose copies disagree is left out. Every
  * mistaken pairing (an unsynced window, windows on different spaces) can only
@@ -105,7 +105,7 @@ function syncedPages<T extends DedupTab>(
   const pages: Page<T>[] = [];
   for (const [index, copies] of copiesAt) {
     const keys = [...keysAt.get(index)!];
-    if (keys.length === 1) pages.push({ key: keys[0]!, tab: pickKeeper(copies) });
+    if (keys.length === 1) pages.push({ key: keys[0]!, tab: pickKeeper(copies, opts) });
   }
   return pages;
 }
@@ -139,14 +139,30 @@ export function groupDuplicates<T extends DedupTab>(
   return dups;
 }
 
-export function pickKeeper<T extends DedupTab>(tabs: T[]): T {
+/**
+ * The copy of a duplicate set that Dedup keeps: a pinned tab (a Zen essential
+ * among them) before any other, then the one in front of the user, then a
+ * clean address over one carrying a click's tracking params, then the one used
+ * most recently. Ties go to the first. Recency alone closed a pinned tab
+ * whenever a loose copy had been used since, and kept the `utm_source` copy of
+ * a page over the clean one (#92).
+ */
+export function pickKeeper<T extends DedupTab>(tabs: T[], opts: NormalizeOpts): T {
+  const rank = (t: T): number[] => [
+    t.pinned ? 1 : 0,
+    t.active ? 1 : 0,
+    hasStrippedParams(t.url, opts) ? 0 : 1,
+    t.lastAccessed ?? 0,
+  ];
   let best = tabs[0]!;
+  let bestRank = rank(best);
   for (const t of tabs) {
-    const a = t.lastAccessed ?? 0;
-    const b = best.lastAccessed ?? 0;
-    if (a > b) best = t;
-    else if (a === b && t.active && !best.active) best = t;
-    else if (a === b && t.pinned && !best.pinned) best = t;
+    const r = rank(t);
+    const i = r.findIndex((v, k) => v !== bestRank[k]);
+    if (i !== -1 && r[i]! > bestRank[i]!) {
+      best = t;
+      bestRank = r;
+    }
   }
   return best;
 }
