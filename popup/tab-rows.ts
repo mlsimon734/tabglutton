@@ -146,7 +146,8 @@ function renderMarks(tab: PopupTab, group: TabGroup, host: RowHost): HTMLSpanEle
     const keep = document.createElement("span");
     keep.className = "keep-pill";
     keep.textContent = "keep";
-    keep.title = "Dedup keeps this copy — the most recently used one";
+    keep.title =
+      "Dedup keeps this copy: a pinned one first, then the one you are on, then one without tracking params, then the most recently used";
     marks.push(keep);
   }
 

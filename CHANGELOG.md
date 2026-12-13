@@ -58,8 +58,8 @@ with `bunx tabglutton-gullet skill install claude` or `codex`.
   site or topic, each row ends in its fate, and the group you are in offers "All N to" each
   fate; `⇧1` to `⇧5` do the same from the keyboard for the focused row's group, and `J`/`K`
   jump between groups. Rows with no topic share one group called "No topic". A group move is
-  one change, counted once per row that actually moved, and it never takes a row that is
-  already closed or moved to top. Close and Move to top are still the only acts on tabs, and
+  one change, counted once per row that actually moved, and it never takes a row whose tab
+  a Close already took. Close and Move to top are still the only acts on tabs, and
   the route rules still decide what Close takes.
 - **Every close can be undone, not just an agent's.** Closing a row, Close on a selection
   (`x` in the full view), Dedup, Devour and an auto-close site rule now record what they close
