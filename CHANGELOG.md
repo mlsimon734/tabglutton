@@ -35,7 +35,8 @@ with `bunx tabglutton-gullet skill install claude` or `codex`.
   is and tells you which note it is in. Lines go to `Routes/` beside your `Digests/` folder,
   and Gullet's `config.json` takes a `routes` key to move or switch them off. An agent can now
   send a big sitting as several reports, each one honest group of at most 150 tabs. Keys `1`
-  to `5` move the focused row between the sections.
+  to `5` move the focused row between the sections and go on to the next row, so a list is
+  worked from the top; `x` ticks a row in or out of Close and stays on it, so `x` `x` undoes.
 
   Digests you already have are kept: Worth your time becomes Track and File becomes Note. Those
   Note rows have no line in any note, so they stay open until you move them to Close. A current

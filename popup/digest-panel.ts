@@ -963,7 +963,7 @@ export class DigestPanel {
       // The row whose box was clicked becomes the focused row, so the keys
       // that follow act on it and not on whichever row was focused before.
       this.focus(row.index);
-      void this.setFate(row.index, box.checked ? null : "could-not-read");
+      void this.setFate(row.index, box.checked ? null : "could-not-read", true);
     });
     return box;
   }
@@ -1086,15 +1086,23 @@ export class DigestPanel {
   }
 
   /**
-   * Move one row. In the verdict lens a row that changes section leaves the
-   * place the user was working through, so focus goes on to the row after
-   * it; in a site or topic group the row stays put, and so does focus.
+   * Move one row. A fate key (1–5) or a fate button works down a list: in the
+   * verdict lens a row that changes section leaves the place the user was
+   * working through, so focus goes on to the row after it. The Close tick
+   * (`x`, or its checkbox) is a toggle, so focus stays with the row wherever
+   * it lands (`stay`), and `x` `x` puts it back. In a site or topic group the
+   * row stays put, and so does focus.
    */
-  private async setFate(index: number, fate: DigestFate | null): Promise<void> {
+  private async setFate(index: number, fate: DigestFate | null, stay = false): Promise<void> {
     const row = this.view?.items[index];
     if (!this.view || !row || row.locked) return;
     const target = fate ?? row.fate;
-    if (this.lens === "verdict" && target !== row.effectiveFate && index === this.focusedIndex) {
+    if (
+      !stay &&
+      this.lens === "verdict" &&
+      target !== row.effectiveFate &&
+      index === this.focusedIndex
+    ) {
       const order = this.orderedIndices();
       const at = order.indexOf(index);
       const next = order[at + 1] ?? order[at - 1];
@@ -1263,7 +1271,7 @@ export class DigestPanel {
       return true;
     }
     if (key === "x" && row && (row.effectiveFate === "close" || isUnticked(row))) {
-      void this.setFate(row.index, row.effectiveFate === "close" ? "could-not-read" : null);
+      void this.setFate(row.index, row.effectiveFate === "close" ? "could-not-read" : null, true);
       return true;
     }
     if (key === "Enter") {
