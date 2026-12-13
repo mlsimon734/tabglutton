@@ -11,6 +11,7 @@
 //
 // It never takes focus. It arrives while the user is doing something else on
 // the page, and a notice that steals the caret is worse than none.
+import { TOAST_SECONDS } from "../popup/toast.js";
 import type { CloseDuplicatesResponse } from "../src/background.js";
 import {
   DUP_NOTICE_LINGER_MS,
@@ -19,8 +20,8 @@ import {
   type DupNoticeFrameMessage,
 } from "../src/dup-notice.js";
 
-/** Mirrors the popup toast's window (`TOAST_DURATION_SEC`), so Undo lasts one length everywhere. */
-const UNDO_SEC = 6;
+/** The popup toast's window, so Undo lasts one length everywhere. */
+const UNDO_MS = TOAST_SECONDS * 1000;
 /** How long a terminal line ("nothing to close", a failure) stays before the pill leaves. */
 const FAREWELL_MS = 2200;
 /** How long to wait for the host's nonce before treating this frame as unplaced. */
@@ -31,6 +32,7 @@ const logoMarkEl = document.getElementById("logo-mark") as HTMLElement | null;
 const textEl = document.getElementById("text") as HTMLSpanElement;
 const actBtn = document.getElementById("act") as HTMLButtonElement;
 const dismissBtn = document.getElementById("dismiss") as HTMLButtonElement;
+const timerEl = document.getElementById("timer") as HTMLSpanElement;
 
 // The count rides in on the hash, put there by the background: the only input
 // this page takes, and one the embedding page never handled.
@@ -70,7 +72,7 @@ const nonceReady = new Promise<string>((resolve) => {
 });
 
 let gone = false;
-let undoTimer: ReturnType<typeof setInterval> | undefined;
+let undoTimer: ReturnType<typeof setTimeout> | undefined;
 function dismiss(): void {
   if (gone) return;
   gone = true;
@@ -79,7 +81,7 @@ function dismiss(): void {
   // its own terminal tick calls dismiss(), and an interval left running would
   // otherwise only stop when the parent got around to removing the frame.
   if (undoTimer !== undefined) {
-    clearInterval(undoTimer);
+    clearTimeout(undoTimer);
     undoTimer = undefined;
   }
   post({ source: "tabglutton-dup-notice", type: "dismiss" });
@@ -164,29 +166,24 @@ async function dedup(): Promise<void> {
     return;
   }
   batchId = res.batchId;
-  textEl.textContent = `${res.closed} closed`;
+  textEl.textContent = `Closed ${res.closed}`;
   actBtn.title = "Reopen the tabs just closed";
+  actBtn.textContent = "Undo";
   actBtn.disabled = false;
-  let remainingSec = UNDO_SEC;
-  const tick = (): void => {
-    actBtn.textContent = `Undo (${remainingSec})`;
-  };
-  tick();
-  undoTimer = setInterval(() => {
-    remainingSec -= 1;
-    if (remainingSec <= 0) {
-      dismiss();
-      return;
-    }
-    tick();
-  }, 1000);
+  // The time left is the hairline draining along the pill's foot, as on the
+  // toast: a number beside Undo read as a count of what would come back, and
+  // rewritten each second inside this live region it was announced each second.
+  timerEl.style.setProperty("--toast-ms", `${UNDO_MS}ms`);
+  timerEl.classList.add("is-running");
+  undoTimer = setTimeout(dismiss, UNDO_MS);
 }
 
 async function undo(): Promise<void> {
   if (undoTimer !== undefined) {
-    clearInterval(undoTimer);
+    clearTimeout(undoTimer);
     undoTimer = undefined;
   }
+  timerEl.classList.remove("is-running");
   actBtn.disabled = true;
   actBtn.textContent = "Reopening…";
   try {

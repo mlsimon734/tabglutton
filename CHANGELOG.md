@@ -125,6 +125,10 @@ All notable changes to Tabglutton are documented here.
   "hub". The scope choice loses its hint about a workspace heuristic that no longer exists, and
   the page says where the digest and routes folders are set (Gullet's `config.json`).
 
+- **The duplicate notice gives you as long to undo as the toast does.** After Dedup it says
+  "Closed 7" with Undo for 10 seconds, where it used to be 6, and a thin line along its foot
+  runs down instead of a countdown in the button.
+
 ### Fixes
 
 - **Buttons look disabled the same way everywhere.** A disabled Devour used to be a faded
