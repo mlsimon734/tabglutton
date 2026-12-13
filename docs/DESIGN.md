@@ -261,7 +261,7 @@ takes the fill; in the full view Dedup is never filled.
   seg) — a **desk**: the list beside a sticky preview pane for the focused row (`.desk`, two
   columns from 880px of the panel's own width via a container query; below that the pane
   becomes `.dk-expand` under the row, which leaves out what the row already shows). The Digest
-  is wider than the Tabs queue (1240px against 1000px) and the pane holds at 26rem, so the
+  is wider than the Tabs queue (1240px against 1000px) and the pane holds at 26.5rem (its fate switch, at 9px per button, and Show on one line), so the
   extra room goes to the list in every lens; the verdict lens keeps the agent's reasoning to a
   24rem measure, so switching lens moves neither the head nor the pane. The head
   is the sitting's label, a `.seg.digest-lens` (Verdict | Site | Topic) and the Earlier

@@ -1072,7 +1072,7 @@ body.digest-mode .queue {
 
 @container digest (min-width: 880px) {
   .desk {
-    grid-template-columns: minmax(0, 1fr) minmax(330px, 26rem);
+    grid-template-columns: minmax(0, 1fr) minmax(330px, 26.5rem);
   }
 
   .dk-row .dk-agent,
@@ -1865,8 +1865,9 @@ button.group-move-btn {
   height: 30px;
 }
 
+/* 9px, not the seg's 12px: five fates and Show share the pane's one line. */
 .digest-fate button.seg-btn {
-  padding: 0 10px;
+  padding: 0 9px;
   font-size: var(--fs-small);
 }
 
