@@ -33,6 +33,11 @@ All notable changes to Tabglutton are documented here.
   agent could be told the clip failed while Zotero went on to file it. `tab_clip` now gets the
   same three minutes `zotero_attach_pdf` has.
   ([#143](https://github.com/mlsimon734/tabglutton/issues/143))
+- **A Zotero that stops answering no longer stalls every later paper.** Each request to Zotero
+  now gives up after 30 seconds (a minute for a PDF upload) and reports that Zotero did not
+  answer. Before, one request that never got an answer held up every paper filed after it until
+  Tabglutton was reloaded. Connecting to Zotero still waits as long as you take to answer its
+  dialog.
 
 ## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
 

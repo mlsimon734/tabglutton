@@ -151,28 +151,43 @@ interface ZoteroResponse {
   text: string;
 }
 
+/**
+ * How long one local-API request may take, answer included. Saves share a
+ * pool of `ZOTERO_SAVE_CONCURRENCY`, so one answer that never came would hold
+ * its slot, and every save queued behind it, for the life of the page.
+ */
+export const ZOTERO_CALL_TIMEOUT_MS = 30_000;
+
+/** The PDF upload's own budget: up to `ZOTERO_MAX_PDF_BYTES` for Zotero to take and hash. */
+export const ZOTERO_UPLOAD_TIMEOUT_MS = 60_000;
+
+/**
+ * `deadlineMs: null` is for the one request that waits on a person: authorize
+ * stays open until the user answers Zotero's dialog.
+ */
 async function call(
   method: string,
   path: string,
-  init: { headers?: Record<string, string>; body?: BodyInit } = {},
+  init: { headers?: Record<string, string>; body?: BodyInit; deadlineMs?: number | null } = {},
 ): Promise<ZoteroResponse> {
-  let response: Response;
+  const { deadlineMs = ZOTERO_CALL_TIMEOUT_MS } = init;
   try {
-    response = await fetch(`${ZOTERO_LOCAL_ORIGIN}${path}`, {
+    const response = await fetch(`${ZOTERO_LOCAL_ORIGIN}${path}`, {
       method,
       headers: { "Zotero-Allowed-Request": "1", ...init.headers },
       body: init.body,
       // Zotero's answers carry nothing a cookie or a redirect should touch.
       credentials: "omit",
       redirect: "error",
+      ...(deadlineMs === null ? {} : { signal: AbortSignal.timeout(deadlineMs) }),
     });
+    return { status: response.status, headers: response.headers, text: await response.text() };
   } catch {
     // A refused connection, Zotero's silent drop of a request it took for a
-    // browser's, and a missing host grant all reach here as the same TypeError;
-    // the caller that can check the grant does (`zoteroSaveFailure`).
+    // browser's, a missing host grant and an answer past the deadline all
+    // reach here; the caller that can check the grant does (`zoteroSaveFailure`).
     throw new ZoteroError("unreachable", zoteroFailureMessage("unreachable"));
   }
-  return { status: response.status, headers: response.headers, text: await response.text() };
 }
 
 function fail(response: ZoteroResponse, phase: "read" | "write"): never {
@@ -227,6 +242,7 @@ export async function connectZotero(): Promise<ZoteroConnectResult> {
   const response = await call("POST", "/api/local/authorize", {
     headers: { "Content-Type": "application/json", "Zotero-Server-ID": id },
     body: JSON.stringify({ appName: ZOTERO_APP_NAME }),
+    deadlineMs: null,
   });
   if (response.status === 403) {
     throw new ZoteroError("denied", zoteroFailureMessage("denied"));
@@ -907,6 +923,7 @@ async function attachPdf(
       // would corrupt the PDF before hashing it.
       headers: { "Content-Type": "application/pdf" },
       body: bytes,
+      deadlineMs: ZOTERO_UPLOAD_TIMEOUT_MS,
     });
     if (sent.status !== 201) fail(sent, "write");
     const registered = await call("POST", filePath, {
