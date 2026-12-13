@@ -5,8 +5,10 @@
 // in the undo log, and the full view's Recent can still put it back.
 //
 // The element is a `role="status"` region, so its text is announced once when
-// the toast appears. The countdown sits apart in an `aria-hidden` span: written
-// into the announced text, it re-announced the whole toast every second.
+// the toast appears. The time left is a hairline draining along the toast's
+// bottom edge, `aria-hidden` and not text: a number beside Undo read as a
+// count of what would come back, and written into the announced text it
+// re-announced the whole toast every second.
 
 export const TOAST_SECONDS = 10;
 
@@ -31,15 +33,16 @@ export function isUndoKey(e: KeyboardEvent): boolean {
 
 export function mountToast(root: HTMLElement): Toast {
   const textEl = root.querySelector<HTMLElement>(".toast-text");
-  const countEl = root.querySelector<HTMLElement>(".toast-count");
+  const timerEl = root.querySelector<HTMLElement>(".toast-timer");
   const undoBtn = root.querySelector<HTMLButtonElement>(".toast-undo");
-  if (!textEl || !countEl || !undoBtn) throw new Error("toast markup is missing a part");
+  if (!textEl || !timerEl || !undoBtn) throw new Error("toast markup is missing a part");
+  timerEl.style.setProperty("--toast-ms", `${TOAST_SECONDS * 1000}ms`);
 
   let onUndo: (() => void) | null = null;
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
 
   const clear = (): void => {
-    if (timer !== null) clearInterval(timer);
+    if (timer !== null) clearTimeout(timer);
     timer = null;
     onUndo = null;
     root.hidden = true;
@@ -59,17 +62,16 @@ export function mountToast(root: HTMLElement): Toast {
     show(text, undoFn) {
       clear();
       onUndo = undoFn ?? null;
-      let remaining = TOAST_SECONDS;
       textEl.textContent = text;
       undoBtn.hidden = onUndo === null;
-      countEl.hidden = onUndo === null;
-      countEl.textContent = `${remaining}s`;
+      timerEl.hidden = onUndo === null;
       root.hidden = false;
-      timer = setInterval(() => {
-        remaining -= 1;
-        if (remaining <= 0) clear();
-        else countEl.textContent = `${remaining}s`;
-      }, 1000);
+      // Restart the drain: the same element showing a new toast keeps its
+      // finished animation unless it is taken off and put back.
+      timerEl.classList.remove("is-running");
+      void timerEl.offsetWidth;
+      timerEl.classList.add("is-running");
+      timer = setTimeout(clear, TOAST_SECONDS * 1000);
     },
     clear,
     undo,

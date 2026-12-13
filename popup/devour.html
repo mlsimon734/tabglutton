@@ -29,7 +29,7 @@
             </button>
             <button type="button" class="seg-btn" data-view="digest" aria-pressed="false">
               Digest
-              <span id="digest-unseen" class="count-badge" hidden>0</span>
+              <span id="digest-waiting" class="count-badge" hidden>0</span>
             </button>
             <button type="button" class="seg-btn" data-view="recent" aria-pressed="false">
               Recent
@@ -188,11 +188,11 @@
         </div>
         <div class="kbd-legend kbd-legend-digest" aria-hidden="true">
           <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
-          <span class="kbd-hint"
-            ><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd>section</span
-          >
-          <span class="kbd-hint"><kbd>x</kbd>tick</span>
+          <span class="kbd-hint"><kbd>1</kbd>–<kbd>5</kbd>fate</span>
+          <span class="kbd-hint"><kbd>⇧</kbd><kbd>1</kbd>–<kbd>5</kbd>whole group</span>
+          <span class="kbd-hint"><kbd>l</kbd>group by</span>
           <span class="kbd-hint"><kbd>↵</kbd>show</span>
+          <span class="kbd-hint"><kbd>v</kbd>view</span>
         </div>
         <div class="kbd-legend kbd-legend-recent" aria-hidden="true">
           <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
@@ -206,13 +206,14 @@
           <span class="kbd-hint"><kbd>d</kbd>devour</span>
           <span class="kbd-hint"><kbd>x</kbd>close</span>
           <span class="kbd-hint"><kbd>/</kbd>filter</span>
+          <span class="kbd-hint"><kbd>v</kbd>view</span>
         </div>
       </footer>
     </div>
 
     <div id="toast" class="toast" hidden role="status" aria-live="polite">
       <span id="toast-text" class="toast-text"></span>
-      <span class="toast-count" aria-hidden="true"></span>
+      <span class="toast-timer" aria-hidden="true"></span>
       <button id="toast-undo" class="toast-undo" type="button" aria-keyshortcuts="u">
         Undo<kbd aria-hidden="true">u</kbd>
       </button>

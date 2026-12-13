@@ -13,13 +13,13 @@ All notable changes to Tabglutton are documented here.
     vault, with the due date when there is one.
   - **Readwise**: something you will read or watch start to finish. The agent saves it to
     Readwise with its own Readwise tools, and the row closes only if the agent says it did.
-    The panel shows this as "agent says saved — not checked", because Tabglutton never sees
-    your Readwise account.
+    The panel shows this as "agent says saved", the agent's claim, because Tabglutton never
+    sees your Readwise account.
   - **Note**: something you might need again for what you already do. Gullet appends one line
     to a running note for that topic (one note per topic, never one per tab), with a checkbox
     when it is something to try. The row closes only once Gullet has written the line, and it
     shows which file the line is in.
-  - **Close** and **Could not read** work as before.
+  - **Close** works as before, and **Leave open** is what used to be Could not read.
 
   Moving a row into Note or Readwise yourself leaves it open, since no line was written and
   nothing was saved, and the panel says so; moving a row out of Note leaves its line where it
@@ -33,6 +33,24 @@ All notable changes to Tabglutton are documented here.
   extension and Gullet need updating; a current Gullet refuses to send a digest to an older
   extension, and says how to fix it.
 
+- **A digest can be reviewed by site or by topic, and a whole group moved at once.** The
+  Digest panel's head has a Verdict | Site | Topic switch (`l` steps through it). Grouped by
+  site or topic, each row ends in its fate, and the group you are in offers "All N to" each
+  fate; `⇧1` to `⇧5` do the same from the keyboard for the focused row's group, and `J`/`K`
+  jump between groups. Rows with no topic share one group called "No topic". A group move is
+  one change, counted once per row that actually moved, and it never takes a row that is
+  already closed or moved to top. Close and Move to top are still the only acts on tabs, and
+  the route rules still decide what Close takes.
+- **The Digest panel reads at a glance.** The headline is the sitting's name and times read
+  "4:57–9:04 PM". Each row says where it stands in plain text: "line in LLM evals.md",
+  "agent says saved", "moved to top". Only what needs you stands out: a row held open is in
+  bold, a failed line in red, and nothing else uses red or looks like a button. Section heads
+  are in sentence case with one short line about what happens to the section. Below 880px the
+  expanded row no longer repeats its title, status and the agent's reason.
+- **A digest stays announced until you act on it.** The popup's "Digest ready" line and the
+  full view's Digest count used to go quiet once the panel was opened; they now stay until
+  something is closed or moved to top, and an opened digest reads "nothing closed or moved
+  yet".
 - **Every close can be undone, not just an agent's.** Closing a row, Close on a selection
   (`x` in the full view), Dedup, Devour and an auto-close site rule now record what they close
   in the same undo log an agent's closes go to, and each says so in a toast with an Undo:
@@ -72,6 +90,17 @@ All notable changes to Tabglutton are documented here.
   Nothing new is asked of the browser. ([#81](https://github.com/mlsimon734/tabglutton/issues/81))
 
 ### Fixes
+
+- **The Digest panel's result is said once.** After a Close, the section head shows the
+  result and Undo, the toast carries the same Undo, and the folded line only offers to show the
+  closed rows; "none of these are open in this workspace" no longer replaces a result. The
+  toast's remaining time is a thin line that drains, not a number that read as a count.
+- **A long site name no longer prints over the title in a digest row**, and Move to top no
+  longer changes the height of the rows it moved.
+- **The keyboard stays on the row you are on.** `j`/`k` move real focus in Digest and Recent,
+  and a change of fate keeps focus on the row, or on the next one when the row leaves its
+  section.
+- **Recent's times read "9:16 PM"**, without a leading zero, and its heading is shorter.
 
 - **The full view shows its Digest segment as soon as it opens.** The digest list was fetched
   only once the Digest view was shown or the page came back from the background, so a full view

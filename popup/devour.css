@@ -1363,12 +1363,31 @@ body.initial-load .section-head {
   background: rgba(255, 255, 255, 0.22);
 }
 
-/* The seconds left, out of the announced text so it is read once, not every tick. */
-.toast-count {
-  opacity: 0.6;
-  font-size: var(--fs-tiny);
-  min-width: 3ch;
-  text-align: right;
+/* The time left to Undo: a hairline draining along the bottom edge, so the only
+   number on the toast is the one about the tabs. */
+.toast-timer {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.35;
+  transform-origin: left center;
+}
+
+.toast-timer.is-running {
+  animation: toast-drain var(--toast-ms, 10s) linear forwards;
+}
+
+@keyframes toast-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }
 
 #toast-undo kbd {
@@ -1423,7 +1442,7 @@ body.initial-load .section-head {
 
 /* Digest mode swaps the queue for the agent's report. Everything that acts on a
    queue selection goes, and so does the inspector: the digest is one document,
-   read top to bottom, with an action per section. */
+   read top to bottom, with an action per verdict section. */
 .kbd-legend-digest,
 .kbd-legend-recent,
 .digest[hidden] {
@@ -1464,24 +1483,28 @@ body.doc-mode .kbd-legend {
 .digest-doc {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
+
+/* ---- the head: the sitting's name, then where it came from, quietly ---- */
 
 .digest-head {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: 0 10px 0 8px;
+  gap: var(--space-1);
+  padding: 0 var(--space-3);
 }
 
 .digest-titlebar {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
+  margin-bottom: 2px;
 }
 
 .digest-title {
+  flex: 1;
   margin: 0;
   font-size: var(--fs-display);
   font-weight: 600;
@@ -1491,56 +1514,56 @@ body.doc-mode .kbd-legend {
   overflow-wrap: anywhere;
 }
 
-.digest-meta {
-  flex: 1;
-  font-size: var(--fs-small);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.digest-earlier {
-  display: inline-flex;
+.digest-tools {
+  display: flex;
   align-items: center;
-  gap: var(--space-2);
-  font-size: var(--fs-small);
-  color: var(--muted);
+  gap: var(--space-3);
+  margin-left: auto;
 }
 
-.digest-earlier select {
+.digest-lens.seg {
+  height: 30px;
+}
+
+.digest-lens button.seg-btn {
+  padding: 0 12px;
+}
+
+select.digest-earlier {
   font: inherit;
-  color: var(--ink);
+  font-size: var(--fs-small);
+  color: var(--ink-soft);
   background: var(--paper-raised);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-2);
-  padding: 4px 8px;
-  max-width: 320px;
+  height: 30px;
+  padding: 0 8px;
+  max-width: 280px;
 }
 
+.digest-meta,
 .digest-provenance,
-.digest-mirror,
+.digest-caution,
 .digest-receipt {
   margin: 0;
   font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
+.digest-meta {
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+}
+
+.digest-provenance strong,
 .digest-receipt strong {
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
   color: var(--ink-soft);
 }
 
-.digest-provenance strong {
-  font-weight: 600;
-  color: var(--ink-soft);
-}
-
-.digest-caution {
-  color: var(--ink-soft);
-}
-
-.digest-mirror .mono,
+.digest-provenance .mono,
 .dk-url.mono,
 .dk-tag .mono {
   font-family: var(--font-mono);
@@ -1548,16 +1571,19 @@ body.doc-mode .kbd-legend {
   overflow-wrap: anywhere;
 }
 
-.digest-mirror .mono {
+.digest-provenance .mono {
   color: var(--ink-soft);
 }
 
-.digest-mirror.is-failed {
+.digest-provenance .is-failed {
   color: var(--danger);
 }
 
-/* The sitting at a glance: one bar per fate, sized by count. Colour here is a
-   state indicator (what stays open in accent, Close in danger), not decoration. */
+/* The sitting at a glance: one bar per fate, sized by count. Colour is a state
+   indicator and only the two fates that keep a tab — Track in accent, Readwise
+   in success — carry one. Note and Close are ink at two strengths and Leave open
+   is a hairline: Close is the expected fate, not an alarm, so the danger red
+   belongs to the Close button alone. */
 .f-track {
   --f: var(--accent);
 }
@@ -1565,10 +1591,10 @@ body.doc-mode .kbd-legend {
   --f: var(--success);
 }
 .f-note {
-  --f: var(--muted-soft);
+  --f: var(--muted);
 }
 .f-close {
-  --f: var(--danger);
+  --f: color-mix(in srgb, var(--muted-soft) 55%, transparent);
 }
 .f-could-not-read {
   --f: var(--hairline-strong);
@@ -1578,13 +1604,13 @@ body.doc-mode .kbd-legend {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: var(--space-2);
+  margin-top: var(--space-3);
 }
 
 .digest-strip {
   display: flex;
   gap: 2px;
-  height: 6px;
+  height: 4px;
   border-radius: var(--radius-pill);
   overflow: hidden;
 }
@@ -1616,11 +1642,13 @@ body.doc-mode .kbd-legend {
   color: var(--ink);
 }
 
-.digest-strip-legend i {
+.digest-strip-legend i,
+.dk-fate i {
   width: 8px;
   height: 8px;
   border-radius: 2px;
   background: var(--f);
+  flex: none;
 }
 
 .digest-strip-legend b {
@@ -1646,7 +1674,7 @@ body.doc-mode .kbd-legend {
 .desk-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-6);
   min-width: 0;
 }
 
@@ -1656,29 +1684,48 @@ body.doc-mode .kbd-legend {
   scroll-margin-top: calc(var(--chrome-top) + var(--space-3));
 }
 
-/* The rule carries its count and its one action; the note between them says
-   what the last action did, or what the section is for. */
+/* A group's head: its name in sentence case (not the Tabs view's uppercase
+   label — forty of those was the eyebrow look), a plain count, one line of
+   note, and its action. */
 .digest-section .section-head {
-  flex-wrap: wrap;
+  position: relative;
   align-items: center;
-  gap: 6px var(--space-3);
-  min-height: 44px;
-  padding: 0 2px 8px;
+  gap: var(--space-3);
+  min-height: 40px;
+  padding: 0 var(--space-3) 6px;
   border-bottom: 1px solid var(--hairline);
 }
 
 .digest-section .section-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
   margin: 0;
-  font-size: var(--fs-tiny);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.digest-section .section-head > .count-badge {
-  background: var(--hover-strong);
-  color: var(--ink-soft);
+.section-count {
+  flex: none;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-left: -6px;
 }
 
 .digest-section .section-note {
+  flex: 1 1 0;
+  min-width: 0;
   font-size: var(--fs-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .section-acts {
@@ -1686,6 +1733,51 @@ body.doc-mode .kbd-legend {
   align-items: center;
   gap: var(--space-2);
   margin-left: auto;
+  flex: none;
+}
+
+/* A site or topic group's move: out of sight until the group is the one being
+   worked in (the focused row's, under the pointer, or holding focus), so forty
+   groups do not each shout five buttons. It then takes the place of the
+   group's counts, which the rows' own fate labels repeat. Opacity only, laid
+   over the head: nothing reflows. */
+.group-move {
+  position: absolute;
+  top: 0;
+  bottom: 6px;
+  right: var(--space-3);
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--easing);
+}
+
+.digest-section:is(.is-current, :hover, :focus-within) .group-move {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.digest-section .section-note {
+  transition: opacity var(--duration-fast) var(--easing);
+}
+
+.digest-section:is(.is-current, :hover, :focus-within)
+  .section-head:has(.group-move)
+  .section-note {
+  opacity: 0;
+}
+
+.group-move-lead {
+  font-size: var(--fs-small);
+  color: var(--muted);
+  margin-right: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+button.group-move-btn {
+  padding: 3px 8px;
+  font-size: var(--fs-small);
 }
 
 .digest-rows {
@@ -1696,7 +1788,7 @@ body.doc-mode .kbd-legend {
   flex-direction: column;
 }
 
-/* ---- rows, tiered by section ---- */
+/* ---- rows ---- */
 
 .dk-row {
   position: relative;
@@ -1714,8 +1806,11 @@ body.doc-mode .kbd-legend {
   background: var(--hover);
 }
 
+/* A warm tint rather than `--hover-strong`: on that grey `--muted` row text fell
+   to 4.2:1 in dark. The accent bar is the focused row's alone, so the pointer
+   resting elsewhere never looks like the keyboard's place. */
 .dk-row.focused {
-  background: var(--hover-strong);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
@@ -1725,23 +1820,31 @@ body.doc-mode .kbd-legend {
     inset 0 0 0 2px var(--accent-ring);
 }
 
-/* The shortlist: thumbnail, title, the page's site line, two lines of the
-   agent's reasoning. */
+/* Track: thumbnail, title, the page's site line, two lines of the agent's
+   reasoning, and the route's one line. */
 .dk-row.is-rich {
-  grid-template-columns: 112px minmax(0, 1fr) auto;
+  grid-template-columns: 112px minmax(0, 1fr);
 }
 
-/* Filed: one line of title, one of reasoning, and where Devour would file it. */
+/* Readwise and Note: one line of title, one of reasoning, the status beside. */
 .dk-row.is-file {
   grid-template-columns: 22px minmax(0, 1fr) auto;
   padding-block: 9px;
 }
 
-/* Close and leave: tick, favicon, one line. */
+/* Close and Leave open: tick, favicon, one line. */
 .dk-row.is-brief {
-  grid-template-columns: 16px 22px minmax(0, 1fr) auto;
+  grid-template-columns: 16px 18px minmax(0, 1fr) auto;
   align-items: center;
-  padding-block: 6px;
+  padding-block: 7px;
+}
+
+/* A site or topic group: one line for every row, ending in its fate. The title
+   keeps the room; host and status give theirs up first. */
+.dk-row.is-lens {
+  grid-template-columns: 18px minmax(0, 1fr) auto 84px;
+  align-items: center;
+  padding-block: 7px;
 }
 
 .dk-tx {
@@ -1761,13 +1864,14 @@ body.doc-mode .kbd-legend {
 }
 
 .is-file .dk-title,
-.is-brief .dk-title {
+.dk-l1 .dk-title {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.is-brief .dk-title {
+.dk-l1 .dk-title {
+  flex: 0 1 auto;
   font-weight: 500;
 }
 
@@ -1779,20 +1883,18 @@ body.doc-mode .kbd-legend {
 }
 
 /* Parsed from the URL by the extension, never taken from the agent: the one
-   fact on the row a hostile title cannot choose. */
+   fact on the row a hostile title cannot choose. It yields to the title and
+   never prints over it. */
 .dk-host {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
   font-family: var(--font-mono);
   font-size: var(--fs-tiny);
   color: var(--muted);
   white-space: nowrap;
-}
-
-.dk-rt {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dk-row.is-gone .dk-fav,
@@ -1802,6 +1904,16 @@ body.doc-mode .kbd-legend {
 
 .dk-row.is-closed .dk-title {
   color: var(--muted);
+}
+
+/* A lens row's fate: a dot in the strip's colour and the fate's one name. */
+.dk-fate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-small);
+  color: var(--ink-soft);
+  white-space: nowrap;
 }
 
 .dk-fav.is-sm {
@@ -1841,12 +1953,97 @@ body.doc-mode .kbd-legend {
 }
 
 .dk-tick {
-  accent-color: var(--danger);
+  accent-color: var(--ink-soft);
   cursor: pointer;
 }
 
 .dk-tick:disabled {
   cursor: default;
+}
+
+/* ---- status: plain text, one line; only what needs the user stands out ---- */
+
+.dk-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 300px;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.dk-status:empty {
+  display: none;
+}
+
+.dk-status > span:not(.dk-sep) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.is-lens > .dk-status {
+  max-width: 190px;
+}
+
+.is-lens .dk-host {
+  max-width: 34%;
+}
+
+.dk-tx > .dk-status {
+  max-width: 100%;
+  margin-top: 2px;
+}
+
+.is-file > .dk-status {
+  justify-self: end;
+  margin-top: 2px;
+}
+
+.dk-status.is-block {
+  white-space: normal;
+  flex-wrap: wrap;
+  max-width: none;
+}
+
+.st-held {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.st-failed {
+  color: var(--danger);
+  font-weight: 550;
+}
+
+.st-done {
+  color: var(--success);
+  font-weight: 550;
+}
+
+.dk-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 6px var(--space-3);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.dk-fold-favs {
+  display: inline-flex;
+}
+
+.dk-fold-favs .dk-fav {
+  margin-right: -4px;
+  opacity: 0.6;
+  filter: grayscale(0.6);
+}
+
+.dk-fold button {
+  padding: 3px 8px;
+  font-size: var(--fs-small);
 }
 
 /* ---- the page's voice: upright, observed by the browser ---- */
@@ -1906,18 +2103,17 @@ body.doc-mode .kbd-legend {
   background-size: 24px 24px;
 }
 
+/* Says the picture is the page's own. Sentence case: a label, not a kicker. */
 .dk-art-tag {
   position: absolute;
   left: 8px;
   top: 8px;
   z-index: 1;
-  font-size: var(--fs-micro);
-  font-weight: 650;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
+  font-size: var(--fs-tiny);
+  font-weight: 500;
   color: #fff;
   background: rgba(20, 16, 14, 0.72);
-  padding: 3px 7px;
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
 }
 
@@ -1954,7 +2150,6 @@ body.doc-mode .kbd-legend {
 
 .dk-excerpt.is-missing {
   color: var(--muted);
-  font-style: normal;
   font-size: var(--fs-small);
 }
 
@@ -1970,10 +2165,8 @@ body.doc-mode .kbd-legend {
 }
 
 .dk-agent-label {
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
+  font-size: var(--fs-tiny);
+  font-weight: 500;
   color: var(--muted);
 }
 
@@ -2011,23 +2204,27 @@ body.doc-mode .kbd-legend {
   line-height: 1.45;
 }
 
+/* The agent's tags are text in a run, not chips: a bordered pill here read as
+   one more button. */
 .dk-agent-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
+  gap: 2px 6px;
+  font-size: var(--fs-small);
+  color: var(--muted);
 }
 
 .dk-tag {
-  font-size: var(--fs-tiny);
-  color: var(--muted);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  padding: 1px 8px;
-  white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dk-tag + .dk-tag::before {
+  content: "·";
+  margin-right: 6px;
+  color: var(--muted-soft);
 }
 
 .clamp2 {
@@ -2044,96 +2241,10 @@ body.doc-mode .kbd-legend {
   text-overflow: ellipsis;
 }
 
-.dk-dest {
-  font-size: var(--fs-tiny);
-  font-weight: 600;
-  color: var(--ink-soft);
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-pill);
-  padding: 2px 9px;
-  white-space: nowrap;
-  background: var(--paper-raised);
-  align-self: flex-start;
-}
-
-.dk-rt .dk-dest {
-  align-self: flex-end;
-}
-
-/* A route that holds its row open, or a line Gullet could not write. */
-.dk-dest.is-held {
-  color: var(--danger);
-  border-color: var(--danger-ring);
-}
-
-.dk-tx .dk-dest,
-.dk-rt .dk-dest {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dk-tx .dk-dest {
-  margin-top: 2px;
-}
-
-/* ---- state ---- */
-
-.digest-state {
-  font-size: var(--fs-tiny);
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.digest-state:empty {
-  display: none;
-}
-
-.digest-state.is-done {
-  font-size: var(--fs-micro);
-  font-weight: 700;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--accent);
-}
-
-.digest-state.is-refused {
-  color: var(--ink-soft);
-}
-
-.dk-fold {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 8px var(--space-3);
-  border-bottom: 1px solid var(--hairline);
-  font-size: var(--fs-small);
-  color: var(--muted);
-}
-
-.dk-fold-favs {
-  display: inline-flex;
-}
-
-.dk-fold-favs .dk-fav {
-  margin-right: -4px;
-  opacity: 0.6;
-  filter: grayscale(0.6);
-}
-
-.dk-fold-text b {
-  color: var(--ink-soft);
-  font-weight: 600;
-}
-
-.dk-fold button {
-  margin-left: auto;
-}
-
 /* ---- Recent: the Digest panel's document, sections and rows, one line per event ---- */
 
 .dk-row.recent-row {
-  grid-template-columns: 72px minmax(0, 1fr) auto;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
   align-items: center;
   padding-block: 7px;
   cursor: pointer;
@@ -2145,8 +2256,7 @@ body.doc-mode .kbd-legend {
 
 .recent-time {
   white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
+  font-size: var(--fs-small);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2186,7 +2296,7 @@ body.doc-mode .kbd-legend {
 .recent-pages {
   list-style: none;
   margin: 0;
-  padding: 2px var(--space-3) var(--space-3) calc(72px + 2 * var(--space-3));
+  padding: 2px var(--space-3) var(--space-3) calc(64px + 2 * var(--space-3));
   display: flex;
   flex-direction: column;
 }
@@ -2209,14 +2319,15 @@ body.doc-mode .kbd-legend {
 
 /* ---- the pane, and its narrow-width stand-in ---- */
 
+/* Sticky between the bars, and never taller than the space between them, so
+   the floating legend and the toast never sit on top of it. */
 .desk-pane {
   position: sticky;
   top: calc(var(--chrome-top) + var(--space-2));
-  max-height: calc(100vh - var(--chrome-top) - var(--chrome-bottom) - var(--space-5));
+  max-height: calc(100vh - var(--chrome-top) - var(--chrome-bottom) - var(--space-6));
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
   padding: var(--pad);
   background: var(--paper);
   border: 1px solid var(--hairline);
@@ -2225,14 +2336,6 @@ body.doc-mode .kbd-legend {
 
 .desk-pane:empty {
   display: none;
-}
-
-.desk-pane-label {
-  font-size: var(--fs-micro);
-  font-weight: 650;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--muted);
 }
 
 .dk-detail {
@@ -2266,14 +2369,10 @@ body.doc-mode .kbd-legend {
   border-top: 1px solid var(--hairline);
 }
 
-.dk-bar .digest-state {
-  margin-left: auto;
-}
-
 .dk-bar .dk-show {
-  border-color: var(--hairline);
-  background: var(--paper-raised);
-  color: var(--ink-soft);
+  margin-left: auto;
+  padding: 4px 12px;
+  font-size: var(--fs-small);
 }
 
 .digest-fate.seg {
@@ -2281,21 +2380,8 @@ body.doc-mode .kbd-legend {
 }
 
 .digest-fate button.seg-btn {
-  gap: 5px;
-  padding: 0 9px;
+  padding: 0 10px;
   font-size: var(--fs-small);
-}
-
-.digest-fate kbd {
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-  min-width: 16px;
-  padding: 0 3px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-1);
-  color: var(--muted);
-  line-height: 14px;
-  text-align: center;
 }
 
 .dk-expand {
@@ -2309,27 +2395,44 @@ body.doc-mode .kbd-legend {
 
   .dk-expand {
     display: block;
-    padding: var(--space-1) var(--space-3) var(--space-4);
+    padding: var(--space-1) var(--space-3) var(--space-4) calc(var(--space-3) + 30px);
     border-bottom: 1px solid var(--hairline);
-    background: var(--hover-strong);
+    background: color-mix(in srgb, var(--accent) 4%, transparent);
   }
 
   .dk-expand .dk-art {
-    max-width: 420px;
+    max-width: 360px;
+  }
+
+  /* An image-less page has nothing to show here but its favicon again. */
+  .dk-expand .dk-art.is-fallback {
+    display: none;
   }
 }
 
-@container digest (max-width: 520px) {
+@container digest (max-width: 600px) {
   .dk-row.is-rich {
     grid-template-columns: 80px minmax(0, 1fr);
   }
 
-  .dk-row.is-rich > .digest-state {
-    grid-column: 2;
+  .dk-row.is-lens {
+    grid-template-columns: 18px minmax(0, 1fr) 88px;
+  }
+
+  .dk-row.is-lens > .dk-status {
+    display: none;
   }
 }
 
-/* ---- B's hover card on the compact rows ---- */
+/* Below the width where the Tabs view hides its legend, the document views hide
+   theirs too: at 860px a centred capsule sat on the rows it describes. */
+@media (max-width: 980px) {
+  body.doc-mode .kbd-legend {
+    display: none;
+  }
+}
+
+/* ---- the hover card on the compact rows ---- */
 
 /* Pops ~350ms after the pointer settles (or on keyboard focus), so skimming
    down the list with the mouse does not strobe cards. Never on the focused

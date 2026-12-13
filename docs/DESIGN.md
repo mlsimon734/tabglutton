@@ -49,7 +49,12 @@ Light:
 Dark:
 
 - `--bone` #16110e · `--paper` #1d1814 · `--paper-raised` #241e19
-- Ink ramp: #f0e6d6 / #d6c9b6 / #9a8a7a / #8a7c6b
+- Ink ramp: #f0e6d6 / #d6c9b6 / #a3937f / #8a7c6b
+
+> Dark `--muted` was lightened (#9a8a7a → #a3937f) for the Digest panel's statuses and
+> section notes, which sit on glass and hover fills: 5.0:1 on `--glass-dense`, 4.7:1 on
+> `--hover-strong`, 5.9:1 on `--paper`. At #9a8a7a those were 4.5, 4.2 and 5.3.
+
 - Accent warms to #d89456; danger #d67560; success #a3b389.
 
 Glass (navigation layer only):
@@ -208,21 +213,35 @@ muted). All have hover / active / disabled / focus-visible (3px accent ring) sta
   makes the tokens reachable at all — an in-page shadow-DOM overlay gets either inline styles
   a strict `style-src` refuses or hand-copied hex. It never takes focus.
 - Digest panel (`popup/digest-panel.ts`, the full view's **Digest** side of the `Tabs | Digest`
-  seg) — a **desk**: the list, tiered by section, beside a sticky preview pane for the
-  focused row (`.desk`, two columns from 880px of the panel's own width via a container
-  query; below that the pane becomes `.dk-expand` under the row). The shortlist rows carry a
-  16:9 thumbnail and two lines of reasoning, File rows one line and a destination chip, Close
-  and leave rows one line with a checkbox. **Two voices, visibly apart:** upright text and
+  seg) — a **desk**: the list beside a sticky preview pane for the focused row (`.desk`, two
+  columns from 880px of the panel's own width via a container query; below that the pane
+  becomes `.dk-expand` under the row, which leaves out what the row already shows). The head
+  is the sitting's label, a `.seg.digest-lens` (Verdict | Site | Topic) and the Earlier
+  select, then one meta line. **Verdict lens:** rows tiered by section, Track rows with a
+  16:9 thumbnail, Readwise and Note rows two lines, Close and Leave open rows one line with a
+  checkbox. **Site and topic lenses** (`src/digest-lens.ts`): one line per row ending in its
+  fate (`.dk-fate`, a dot and the name), and the head of the group being worked in (focused,
+  hovered or holding focus) swaps its counts for "All N to" and five `.group-move-btn`s, by
+  opacity only. **Statuses are text, never chips:** `.dk-status` is quiet `--muted`;
+  `.st-held` (ink, 550) only for a row Close will leave open, `.st-failed` (`--danger`) only
+  for a failed line, `.st-done` (`--success`) for "moved to top". Section titles are sentence
+  case with a plain count. Fate names come from one table (`FATE_NAME`): Track, Readwise,
+  Note, Close, Leave open. The strip colours are accent / success / `--muted` /
+  `--muted-soft` / hairline, so Close is not red. **Two voices, visibly apart:** upright text and
   images are the page's own (recorded by the extension), italic text behind a dashed rule
   labelled "Agent" is the agent's claim; a quote that only repeats the description is not
   shown. Compact rows pop B's hover card (`.dk-peek`) after 350ms, never on the focused row,
   below the desk width, or without a hover pointer. A missing image is the favicon tile, not
   a blank. Fate sections reuse `.section-head`; **Move to top** is `.primary` (the only fill
   on the page), **Close n** `.danger`, and after an action the head carries the result line
-  and a `.quiet` Undo. After Close the closed rows fold into one `.dk-fold` line. A strip of
+  and a `.quiet` Undo; the result is said there and in the toast, nowhere else. After Close
+  the closed rows fold into one `.dk-fold` line that only offers to show them. A strip of
   fate bars under the provenance line jumps to each section. The popup's `#digest-ready`
-  line is a bordered strip above the list with one `Open`, and disappears once the panel has
-  been opened.
+  line is a bordered strip above the list with one `Open`, and stays until the digest is
+  acted on (something closed or moved to top).
+- Toast timer — `.toast-timer`, a 2px `currentColor` hairline at 35% that drains over the
+  toast's life (`--toast-ms`), `aria-hidden`. It replaced a "8s" countdown that read as a
+  count beside "Undo".
 - Chrome stacks — `.chrome` positions and insets; in the **popup** the stack owns the
   material (`.u-glass` + `.u-glass-top` / `.u-glass-bottom`), in the **cockpit** the capsules
   inside it do (`.u-glass-float` for the all-round rim, since a detached object shows all

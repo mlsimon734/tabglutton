@@ -911,12 +911,31 @@ footer {
   background: rgba(255, 255, 255, 0.22);
 }
 
-/* The seconds left, out of the announced text so it is read once, not every tick. */
-.toast-count {
-  opacity: 0.6;
-  font-size: var(--fs-tiny);
-  min-width: 3ch;
-  text-align: right;
+/* The time left to Undo: a hairline draining along the bottom edge, so the only
+   number on the toast is the one about the tabs. */
+.toast-timer {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.35;
+  transform-origin: left center;
+}
+
+.toast-timer.is-running {
+  animation: toast-drain var(--toast-ms, 10s) linear forwards;
+}
+
+@keyframes toast-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }
 
 #toast-undo kbd {
