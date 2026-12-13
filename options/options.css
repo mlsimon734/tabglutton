@@ -1,4 +1,13 @@
 @import url("../popup/tokens.css");
+@import url("../popup/controls.css");
+
+/* Buttons, fields, switches, radio cards and the status line come from
+   controls.css. This sheet is the page: its column, its sections, and the few
+   pieces only Settings has (site-rule cards, the token field, the setup steps). */
+
+:root {
+  --btn-icon: 30px;
+}
 
 body {
   min-width: 480px;
@@ -41,8 +50,8 @@ body {
   grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: var(--space-3);
-  margin-bottom: var(--space-6);
-  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-2);
+  padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -60,10 +69,6 @@ body {
   height: 100%;
 }
 
-.header-text {
-  min-width: 0;
-}
-
 /* The wordmark, and the only serif on this page. Weight 400 because Young
    Serif ships one weight; anything heavier would be synthesised. */
 .title {
@@ -76,67 +81,59 @@ body {
   color: var(--ink);
 }
 
-.status {
+/* "Saved", said quietly and gone again. Sentence case, no pill. */
+.save-status {
   margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-  font-weight: 500;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--success);
-  background: var(--success-soft);
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
+  font-size: var(--fs-small);
+  color: var(--muted);
   opacity: 0;
-  transform: translateY(2px);
-  transition:
-    opacity var(--duration-fast) var(--easing-soft),
-    transform var(--duration-fast) var(--easing-soft);
+  transition: opacity var(--duration) var(--easing-soft);
   white-space: nowrap;
 }
 
-.status:not(:empty) {
+.save-status:not(:empty) {
   opacity: 1;
-  transform: none;
 }
 
 /* ---------- sections ---------- */
 
 section {
-  margin-bottom: var(--space-6);
+  padding-top: var(--space-7);
 }
 
-section:last-of-type {
-  margin-bottom: 0;
-}
-
-/* Sans now. A serif section heading on a settings form read as editorial
-   furniture rather than as structure, and it is the wordmark's job to be the
-   one place the serif speaks. */
-.section-title {
-  font-size: var(--fs-lead);
+/* Sans, and a full step above the row labels: a title that barely outranked
+   them left the page reading as one long list. */
+.section-heading {
+  font-size: var(--fs-display);
   font-weight: 600;
-  letter-spacing: var(--track-lead);
+  letter-spacing: var(--track-display);
+  line-height: 1.2;
   color: var(--ink);
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--space-2);
 }
 
 .section-intro {
-  margin: calc(-1 * var(--space-3)) 0 var(--space-4);
+  margin: 0 0 var(--space-2);
   font-size: var(--fs-small);
   color: var(--muted);
-  line-height: 1.5;
+  line-height: 1.55;
   text-wrap: pretty;
+}
+
+.section-intro strong {
+  color: var(--ink-soft);
+  font-weight: 600;
 }
 
 /* ---------- setting rows ---------- */
 
+/* No side padding: the label's left edge is the heading's left edge. */
 .setting {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: center;
   gap: var(--space-6);
-  padding: var(--space-4) 4px;
+  padding: var(--space-4) 0;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -161,7 +158,6 @@ section:last-of-type {
   font-size: var(--fs-body);
   font-weight: 500;
   color: var(--ink);
-  letter-spacing: -0.005em;
 }
 
 .setting-text small {
@@ -182,82 +178,14 @@ section:last-of-type {
   align-items: stretch;
 }
 
-/* ---------- inputs ---------- */
-
-/* `password` is here because the token field starts masked. Without it the one
-   field on this page that is secret by default was the one field rendering with
-   browser-default chrome, and clicking the eye snapped it into the design
-   system. */
-input[type="text"],
-input[type="number"],
-input[type="password"] {
-  font: inherit;
-  font-size: var(--fs-body);
-  color: inherit;
-  background: var(--paper);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-2);
-  padding: 8px 12px;
-  width: 100%;
-  outline: 0;
-  transition:
-    border-color var(--duration-fast) var(--easing-soft),
-    background var(--duration-fast) var(--easing-soft),
-    box-shadow var(--duration-fast) var(--easing-soft);
-}
-
-input[type="text"]:focus,
-input[type="number"]:focus,
-input[type="password"]:focus {
-  border-color: var(--accent-ring);
-  background: var(--paper);
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-input::placeholder {
-  color: var(--muted-soft);
-}
-
-/* ---------- vault warning ---------- */
-
-.vault-warning {
-  margin: 8px 0 0;
-  font-size: var(--fs-small);
-  color: var(--danger);
-  line-height: 1.5;
-}
-
-/* The stack already supplies the gap. */
-.radio-stack > .vault-warning {
-  margin-top: 0;
-}
-
 /* A warning hanging under a whole row rather than inside a control. Empty, it
-   costs nothing, for the same live-region reason as the destination notice. */
+   costs nothing (see .field-warning in controls.css). */
 .setting-note {
   margin: 0;
-  padding: 0 4px;
 }
 
 .setting-note:not(:empty) {
-  padding-top: var(--space-3);
-}
-
-/* A number that is a setting, not a field the user writes prose into: narrow,
-   right-aligned, and tabular so a threshold does not jiggle as it is typed. */
-.number-field {
-  width: 96px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-/* The destination notice stays in the DOM even with nothing to say, so it is a
-   live region by the time it has something — `hidden` would take it out of the
-   accessibility tree and the announcement with it. With no content it has no
-   height, and the negative margin cancels the flex gap it would still be
-   allotted, so an empty region costs exactly nothing. */
-.radio-stack > .vault-warning:empty {
-  margin-top: calc(-1 * var(--space-2));
+  padding: var(--space-1) 0 var(--space-3);
 }
 
 code {
@@ -274,7 +202,7 @@ code {
 
 .rules-list {
   list-style: none;
-  margin: 0 0 var(--space-3);
+  margin: var(--space-3) 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -299,52 +227,14 @@ code {
 }
 
 .rule-row .rule-hosts,
-.rule-row .rule-subfolder {
-  flex: 1;
-  min-width: 0;
-}
-
-.rule-hosts {
-  font-family: var(--font-mono);
-  font-size: var(--fs-small);
-}
-
-/* Same clothes as the text inputs; the arrow is the browser's own and follows
-   color-scheme. */
-select.rule-disposition,
-select.rule-group-color {
-  font: inherit;
-  font-size: var(--fs-body);
-  color: inherit;
-  background: var(--paper);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-2);
-  padding: 8px 10px;
-  outline: 0;
-  cursor: pointer;
-  transition:
-    border-color var(--duration-fast) var(--easing-soft),
-    box-shadow var(--duration-fast) var(--easing-soft);
-}
-
-select.rule-disposition:focus-visible,
-select.rule-group-color:focus-visible {
-  border-color: var(--accent-ring);
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-select.rule-group-color:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
+.rule-row .rule-subfolder,
 .rule-row .rule-group-name {
   flex: 1;
   min-width: 0;
 }
 
-/* The engines' own tab-group palette, mirrored from the cockpit preview so a
-   colour chosen here is the colour the strip will show. */
+/* The engines' own tab-group palette, mirrored from the full view's preview so
+   a colour chosen here is the colour the strip will show. */
 .group-swatch {
   flex: none;
   width: 10px;
@@ -390,43 +280,6 @@ select.rule-group-color:disabled {
   gap: 2px;
 }
 
-.rule-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  color: var(--muted);
-  background: none;
-  border: 0;
-  border-radius: var(--radius-2);
-  cursor: pointer;
-  transition:
-    color var(--duration-fast) var(--easing-soft),
-    background var(--duration-fast) var(--easing-soft);
-}
-
-.rule-icon:hover:not(:disabled) {
-  color: var(--accent);
-  background: var(--hover-strong);
-}
-
-.rule-icon.danger:hover:not(:disabled) {
-  color: var(--danger);
-  background: var(--danger-soft);
-}
-
-.rule-icon:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.rule-icon:focus-visible {
-  outline: 0;
-  box-shadow: inset 0 0 0 2px var(--accent-ring);
-}
-
 .rule-icon svg {
   display: block;
 }
@@ -434,11 +287,11 @@ select.rule-group-color:disabled {
 .rules-empty {
   font-size: var(--fs-small);
   color: var(--muted);
-  padding: var(--space-3) 4px;
+  padding: var(--space-3) 0;
 }
 
 .rules-add {
-  align-self: flex-start;
+  margin-bottom: var(--space-2);
 }
 
 /* ---------- agent bridge ---------- */
@@ -450,100 +303,43 @@ select.rule-group-color:disabled {
   width: 100%;
 }
 
-/* Both types: the token field toggles between text and password. */
-.field-row input[type="text"],
-.field-row input[type="password"] {
-  font-family: var(--font-mono);
-  font-size: var(--fs-small);
-}
-
-/* The shared pill button — same shape and states as popup, cockpit and
-   onboarding. It was a 6px rectangle, the one surface that drew its own. */
-.mini-button {
-  font: inherit;
-  font-size: var(--fs-small);
-  font-weight: 500;
-  color: var(--ink-soft);
-  background: var(--paper-raised);
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-pill);
-  padding: 6px 14px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    border-color var(--duration-fast) var(--easing-soft),
-    background var(--duration-fast) var(--easing-soft),
-    color var(--duration-fast) var(--easing-soft),
-    transform var(--duration-fast) var(--easing);
-}
-
-.mini-button:hover {
-  border-color: var(--accent-ring);
-  color: var(--accent);
-}
-
-.mini-button:active {
-  background: var(--hover-strong);
-  transform: scale(0.97);
-}
-
-.mini-button:focus-visible {
-  outline: 0;
-  border-color: var(--accent-ring);
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-.mini-button.self-start {
+.self-start {
   align-self: flex-start;
-  margin-top: var(--space-2);
 }
 
 /* The token field and its reveal are one control. The button overlays the
-   input's right edge instead of following it in the row, which is where every
-   password field puts it — as a button in the row it read as a third action
-   next to Copy and Generate rather than as something belonging to the token. */
+   input's right edge, where every password field puts it — as a button in the
+   row it read as a third action next to Copy and Generate. */
 .input-affix {
   position: relative;
   flex: 1;
   min-width: 0;
 }
 
-/* Clears the button, so a long token scrolls beneath the eye rather than
-   behind it. */
-.input-affix input {
+/* Clears the button, so a long token scrolls beneath the eye, not behind it. */
+.input-affix .field {
   padding-right: 36px;
 }
 
-.affix-button {
+/* Centred with margins rather than a transform, so the shared press scale
+   does not knock it off its line. */
+.input-affix .affix-button {
+  --btn-icon: 26px;
   position: absolute;
-  top: 50%;
+  top: 0;
+  bottom: 0;
   right: 5px;
-  transform: translateY(-50%);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  color: var(--muted);
-  background: none;
-  border: 0;
+  margin: auto 0;
   border-radius: var(--radius-1);
-  cursor: pointer;
-  transition:
-    color var(--duration-fast) var(--easing-soft),
-    background var(--duration-fast) var(--easing-soft);
 }
 
-.affix-button:hover {
+.input-affix .affix-button:hover:not(:disabled) {
+  border-color: transparent;
   color: var(--accent);
-  background: var(--hover-strong);
 }
 
-/* Inset, because the button sits on the field's own border — an outset ring
-   would draw outside the input it belongs to. */
-.affix-button:focus-visible {
-  outline: 0;
+/* Inset, because the button sits on the field's own border. */
+.input-affix .affix-button:focus-visible {
   color: var(--accent);
   box-shadow: inset 0 0 0 2px var(--accent-ring);
 }
@@ -553,7 +349,8 @@ select.rule-group-color:disabled {
 }
 
 /* Shut eye until revealed, then swap. Only one is ever in the box. */
-.affix-button .eye-open {
+.affix-button .eye-open,
+.affix-button.revealed .eye-shut {
   display: none;
 }
 
@@ -561,52 +358,53 @@ select.rule-group-color:disabled {
   display: block;
 }
 
-.affix-button.revealed .eye-shut {
-  display: none;
-}
-
-.affix-button.revealed {
+.input-affix .affix-button.revealed {
   color: var(--accent);
 }
 
-/* A status beside the button that changes it, read left to right. */
-.control-row {
-  gap: var(--space-2);
-  flex-wrap: wrap;
+/* The steps a person follows, numbered because the order is the point. The
+   numeral hangs left of the step so every step's text keeps the page's edge. */
+.setup-steps {
+  list-style: none;
+  counter-reset: step;
+  margin: 0;
+  padding: var(--space-2) 0 var(--space-4);
+  border-bottom: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
 }
 
-/* Connection state. Accent means "live"; everything else stays quiet ink. */
-.pill {
-  font-size: var(--fs-small);
-  font-weight: 500;
+.setup-step {
+  counter-increment: step;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-left: 32px;
+}
+
+.setup-step::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--hairline-strong);
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-tiny);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--muted);
-  background: var(--hover-strong);
-  border-radius: var(--radius-pill);
-  padding: 3px 10px;
-  white-space: nowrap;
-}
-
-.pill[data-state="connected"] {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.pill[data-state="connecting"] {
   color: var(--ink-soft);
-}
-
-/* The one status that is a fault rather than a stage, so it is the one that
-   gets to look like one. Every other state resolves by waiting; this one never
-   does until the user changes the port. */
-.pill[data-state="port-conflict"] {
-  color: var(--danger);
-  background: var(--danger-soft);
+  line-height: 1;
 }
 
 .snippet {
   margin: 0;
-  padding: var(--space-3);
+  padding: 10px 12px;
   background: var(--hover);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-2);
@@ -623,154 +421,49 @@ select.rule-group-color:disabled {
   color: var(--ink-soft);
 }
 
-/* ---------- toggle switch ---------- */
-
-.switch {
-  position: relative;
-  display: inline-flex;
-  cursor: pointer;
-  user-select: none;
-}
-
-.switch input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  margin: 0;
-  cursor: pointer;
-}
-
-/* Off is drawn in outline: a `--muted-soft` rim and thumb on the faint track.
-   A white thumb on a 7% track with a 10% hairline measured 1.3:1 against the
-   track and 1.2:1 against the page — an off switch you had to hunt for. The
-   rim and thumb clear 3:1 against both in either theme. */
-.switch-track {
-  width: 38px;
-  height: 22px;
-  border-radius: var(--radius-pill);
-  background: var(--hover-strong);
-  border: 1px solid var(--muted-soft);
-  transition:
-    background var(--duration-fast) var(--easing-soft),
-    border-color var(--duration-fast) var(--easing-soft);
-  display: flex;
-  align-items: center;
-  padding: 2px;
-}
-
-.switch-thumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--muted-soft);
-  transition:
-    transform var(--duration-fast) var(--easing),
-    background var(--duration-fast) var(--easing-soft);
-}
-
-.switch input:checked + .switch-track {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.switch input:checked + .switch-track .switch-thumb {
-  transform: translateX(16px);
-  background: var(--accent-ink);
-}
-
-.switch input:focus-visible + .switch-track {
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-/* ---------- radio cards ---------- */
-
-.radio-stack {
+.agent-snippets {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  width: 100%;
-}
-
-.radio-card {
-  display: flex;
-  align-items: flex-start;
   gap: var(--space-3);
-  padding: 12px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-3);
-  cursor: pointer;
-  background: var(--paper);
-  transition:
-    border-color var(--duration-fast) var(--easing-soft),
-    background var(--duration-fast) var(--easing-soft);
 }
 
-.radio-card:hover {
-  background: var(--hover);
-  border-color: var(--hairline-strong);
-}
-
-.radio-card input[type="radio"] {
-  margin: 3px 0 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.radio-card-body {
+.agent-snippet {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  min-width: 0;
+  gap: 6px;
 }
 
-.radio-card-body strong {
-  font-size: var(--fs-body);
-  font-weight: 500;
+.agent-snippet-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.agent-snippet-head strong {
+  font-size: var(--fs-small);
+  font-weight: 600;
   color: var(--ink);
 }
 
-.radio-card-body small {
+.agent-snippet-head small {
+  flex: 1;
   font-size: var(--fs-small);
   color: var(--muted);
-  line-height: 1.5;
-  text-wrap: pretty;
 }
 
-.radio-card:has(input:checked) {
-  border-color: var(--accent-ring);
-  background: var(--accent-soft);
-}
-
-/* on the tinted selected card, muted-gray reads as washed — darken toward ink */
-.radio-card:has(input:checked) .radio-card-body small {
-  color: var(--ink-soft);
-}
-
-/* ---------- re-run onboarding ---------- */
-
-.rerun-row {
-  margin: var(--space-6) 0 0;
-  text-align: center;
+.agent-snippet-head button {
   font-size: var(--fs-small);
+  padding: 2px 10px;
 }
 
-.rerun-row a {
-  color: var(--muted);
-  text-decoration: underline;
-  text-decoration-color: var(--hairline-strong);
-  text-underline-offset: 3px;
-  transition: color var(--duration-fast) var(--easing-soft);
-}
-
-.rerun-row a:hover {
-  color: var(--accent);
-  text-decoration-color: var(--accent-ring);
+.status-line code {
+  font-size: var(--fs-tiny);
 }
 
 /* ---------- credits ---------- */
 
 .credits {
-  margin-top: var(--space-4);
+  margin-top: var(--space-7);
   padding-top: var(--space-4);
   border-top: 1px solid var(--hairline);
   font-size: var(--fs-tiny);
@@ -779,19 +472,13 @@ select.rule-group-color:disabled {
   text-align: center;
 }
 
-/* Inline links in setting descriptions take the same treatment, so the Gullet
-   link stops rendering in the browser's default blue. */
-.credits a,
-.setting-text a {
+.credits a {
   color: inherit;
   text-decoration: underline;
   text-decoration-color: var(--hairline-strong);
   text-underline-offset: 3px;
-  transition: color var(--duration-fast) var(--easing-soft);
 }
 
-.credits a:hover,
-.setting-text a:hover {
+.credits a:hover {
   color: var(--accent);
-  text-decoration-color: var(--accent-ring);
 }

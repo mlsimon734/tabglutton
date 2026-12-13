@@ -11,9 +11,16 @@ import {
   generateToken,
   isBridgePort,
 } from "../src/bridge-protocol.js";
+import {
+  agentSnippets,
+  bridgeStatusLine,
+  gulletLaunchCommand,
+  type StatusLine,
+} from "../src/bridge-setup.js";
 import { renderDiagnostics, type DiagnosticsGrants } from "../src/diagnostics.js";
 import { DEFAULT_DUP_NOTICE_THRESHOLD, isDupNoticeThreshold } from "../src/dup-notice.js";
 import {
+  BRIDGE_ACCESS_REFUSED,
   BRIDGE_ORIGINS,
   CLIP_ORIGINS,
   DOWNLOADS_REFUSED,
@@ -66,7 +73,7 @@ const obsidianVault = document.getElementById("obsidianVault") as HTMLInputEleme
 const clippingsBaseFolder = document.getElementById("clippingsBaseFolder") as HTMLInputElement;
 const groupingSkipList = document.getElementById("groupingSkipList") as HTMLInputElement;
 const zoteroRoutingEnabled = document.getElementById("zoteroRoutingEnabled") as HTMLInputElement;
-const zoteroStatusEl = document.getElementById("zoteroStatus") as HTMLSpanElement;
+const zoteroStatusEl = document.getElementById("zoteroStatus") as HTMLParagraphElement;
 const zoteroConnect = document.getElementById("zoteroConnect") as HTMLButtonElement;
 const zoteroCollection = document.getElementById("zoteroCollection") as HTMLInputElement;
 const zoteroWarning = document.getElementById("zoteroWarning") as HTMLParagraphElement;
@@ -98,7 +105,10 @@ const bridgeToken = document.getElementById("bridgeToken") as HTMLInputElement;
 const bridgeTokenCopy = document.getElementById("bridgeTokenCopy") as HTMLButtonElement;
 const bridgeTokenReveal = document.getElementById("bridgeTokenReveal") as HTMLButtonElement;
 const bridgeTokenGenerate = document.getElementById("bridgeTokenGenerate") as HTMLButtonElement;
-const bridgeStatusEl = document.getElementById("bridgeStatus") as HTMLSpanElement;
+const bridgeStatusEl = document.getElementById("bridgeStatus") as HTMLParagraphElement;
+const bridgeDetails = document.getElementById("bridgeDetails") as HTMLDivElement;
+const bridgeWarning = document.getElementById("bridgeWarning") as HTMLParagraphElement;
+const agentSnippetsEl = document.getElementById("agentSnippets") as HTMLDivElement;
 const bridgeSnippet = document.getElementById("bridgeSnippet") as HTMLPreElement;
 const bridgeSnippetCopy = document.getElementById("bridgeSnippetCopy") as HTMLButtonElement;
 const bridgeLaunchCommand = document.getElementById("bridgeLaunchCommand") as HTMLElement;
@@ -188,6 +198,7 @@ async function load(): Promise<void> {
     radio.checked = (radio.value === "tab") === settings.optionsInTab;
   }
   bridgeEnabled.checked = settings.bridgeEnabled;
+  updateBridgeDetails();
   bridgeAllowTabLoad.checked = settings.bridgeAllowTabLoad;
   for (const radio of bridgePortModeRadios) {
     radio.checked = radio.value === settings.bridgePortMode;
@@ -406,12 +417,29 @@ bridgeEnabled.addEventListener("change", () => {
     // First await in the handler; see requestOrigins on why nothing may precede it.
     if (bridgeEnabled.checked && !(await requestOrigins(BRIDGE_ORIGINS))) {
       bridgeEnabled.checked = false;
-      renderBridgeStatus("needs-access");
+      bridgeWarning.textContent = BRIDGE_ACCESS_REFUSED;
+      updateBridgeDetails();
       return;
     }
+    bridgeWarning.textContent = "";
+    // A bridge switched on with no token dials nothing, and step 1 is then a
+    // button to press before anything else can happen. Make the token here
+    // instead: synchronous, after the grant, so the request above is still the
+    // handler's first await.
+    if (bridgeEnabled.checked && !bridgeToken.value.trim()) {
+      bridgeToken.value = generateToken();
+      updateBridgeSnippet();
+    }
+    updateBridgeDetails();
     await save();
+    await refreshBridgeStatus();
   })();
 });
+
+/** The setup steps only mean something while the bridge is on. */
+function updateBridgeDetails(): void {
+  bridgeDetails.hidden = !bridgeEnabled.checked;
+}
 extraStripParams.addEventListener("input", queueSave);
 obsidianVault.addEventListener("input", () => {
   updateVaultWarning();
@@ -432,13 +460,12 @@ function setZoteroWarning(message: string): void {
 }
 
 function renderZoteroStatus(waiting = false): void {
-  const state = waiting ? "connecting" : zoteroKeyHeld ? "connected" : "disabled";
-  zoteroStatusEl.dataset.state = state;
+  zoteroStatusEl.dataset.tone = waiting ? "wait" : zoteroKeyHeld ? "live" : "off";
   zoteroStatusEl.textContent = waiting
-    ? "Waiting for Zotero…"
+    ? "Waiting for you to answer in Zotero…"
     : zoteroKeyHeld
-      ? "Connected"
-      : "Not connected";
+      ? "Connected."
+      : "Not connected.";
   zoteroConnect.textContent = zoteroKeyHeld ? "Connect again" : "Connect to Zotero";
 }
 
@@ -586,7 +613,7 @@ function ruleActionButton(
 ): HTMLButtonElement {
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.className = "rule-icon";
+  btn.className = "icon rule-icon";
   btn.title = label;
   btn.setAttribute("aria-label", label);
   btn.disabled = disabled;
@@ -604,7 +631,7 @@ function renderRuleCard(rule: SiteRule, index: number): HTMLLIElement {
 
   const hosts = document.createElement("input");
   hosts.type = "text";
-  hosts.className = "rule-hosts";
+  hosts.className = "field mono rule-hosts";
   hosts.placeholder = "github.com, gist.github.com or reddit.com/r/rust";
   hosts.value = rule.hostMatches.join(", ");
   hosts.setAttribute("aria-label", "Sites this rule matches");
@@ -645,7 +672,7 @@ function renderRuleCard(rule: SiteRule, index: number): HTMLLIElement {
   bottomRow.className = "rule-row";
 
   const disposition = document.createElement("select");
-  disposition.className = "rule-disposition";
+  disposition.className = "field rule-disposition";
   disposition.setAttribute("aria-label", "What Devour does with matching tabs");
   for (const [value, label] of DISPOSITION_OPTIONS) {
     const option = document.createElement("option");
@@ -657,7 +684,7 @@ function renderRuleCard(rule: SiteRule, index: number): HTMLLIElement {
 
   const subfolder = document.createElement("input");
   subfolder.type = "text";
-  subfolder.className = "rule-subfolder";
+  subfolder.className = "field rule-subfolder";
   subfolder.placeholder = "Subfolder (optional)";
   subfolder.value = rule.subfolder;
   subfolder.setAttribute("aria-label", "Subfolder under the clippings folder");
@@ -685,14 +712,14 @@ function renderRuleCard(rule: SiteRule, index: number): HTMLLIElement {
 
   const groupName = document.createElement("input");
   groupName.type = "text";
-  groupName.className = "rule-group-name";
+  groupName.className = "field rule-group-name";
   groupName.placeholder = "Tab group (optional)";
   groupName.value = rule.group?.name ?? "";
   groupName.setAttribute("aria-label", "Tab-strip group name for matching tabs");
 
   const swatch = document.createElement("span");
   const groupColor = document.createElement("select");
-  groupColor.className = "rule-group-color";
+  groupColor.className = "field rule-group-color";
   groupColor.setAttribute("aria-label", "Tab group colour");
   for (const color of TAB_GROUP_COLORS) {
     const option = document.createElement("option");
@@ -754,7 +781,7 @@ ruleAdd.addEventListener("click", () => {
 for (const radio of bridgePortModeRadios) {
   radio.addEventListener("change", () => {
     updateBridgePortMode();
-    void save();
+    void save().then(refreshBridgeStatus);
   });
 }
 
@@ -855,7 +882,7 @@ function bridgeSnippetText(masked: boolean): string | null {
   return (
     `config_dir="\${XDG_CONFIG_HOME:-$HOME/.config}/${CONFIG_DIR_NAME}"\n` +
     'mkdir -p "$config_dir" && chmod 700 "$config_dir" &&\n' +
-    `(umask 077; printf '%s\\n' ${shellQuote(token)} > ${tokenPath}) && ` +
+    `(umask 077; printf '%s\\n' ${shellQuote(token)} > ${tokenPath}) &&\n` +
     `chmod 600 ${tokenPath}`
   );
 }
@@ -865,48 +892,74 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
-const GULLET_LAUNCH_COMMAND = "bunx tabglutton-gullet";
-
 function updateBridgeSnippet(): void {
   const code = bridgeSnippet.querySelector("code");
   if (code) {
     code.textContent =
-      bridgeSnippetText(!tokenRevealed()) ??
-      "Generate or paste a token above to get the setup command.";
+      bridgeSnippetText(!tokenRevealed()) ?? "Generate or paste a token in step 1 first.";
   }
-  const port = selectedBridgePortMode() === "fixed" ? ` --port ${parsePort(bridgePort.value)}` : "";
-  bridgeLaunchCommand.textContent = `${GULLET_LAUNCH_COMMAND}${port}`;
+  const mode = selectedBridgePortMode();
+  const port = parsePort(bridgePort.value);
+  bridgeLaunchCommand.textContent = gulletLaunchCommand(mode, port);
+  renderAgentSnippets(mode, port);
 }
 
-const BRIDGE_STATUS_LABELS: Record<BridgeStatus, string> = {
-  disabled: "Off",
-  idle: "Waiting for a sidecar",
-  connecting: "Connecting…",
-  connected: "Connected",
-  // Names the port because that is the whole content of the fix, and this
-  // otherwise presents as "Waiting for a sidecar" forever with a sidecar that
-  // is running perfectly well a few lines above.
-  "port-conflict": "Port in use by another program",
-  // Distinct from the two above because the fix is different: nothing is wrong
-  // with the port or the token, the two halves are just on different releases.
-  // Mixed wire protocols are refused rather than allowed to half-work, so this
-  // is what a half-finished upgrade looks like from here.
-  "incompatible-sidecar": "Sidecar version mismatch — update both halves",
-  // Chrome only: the loopback grant was refused or later revoked. Switching the
-  // toggle off and on again is what re-asks for it, so the label says so — the
-  // browser's own permissions UI is the other route and much harder to describe.
-  "needs-access": "Needs access — switch off and on to allow",
-};
+/** One block per agent, each with its own Copy. None of them carries the token. */
+function renderAgentSnippets(mode: "auto" | "fixed", port: number): void {
+  agentSnippetsEl.replaceChildren(
+    ...agentSnippets(mode, port).map((snippet) => {
+      const block = document.createElement("div");
+      block.className = "agent-snippet";
+      const head = document.createElement("div");
+      head.className = "agent-snippet-head";
+      const name = document.createElement("strong");
+      name.textContent = snippet.agent;
+      const where = document.createElement("small");
+      where.textContent = snippet.where;
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "quiet";
+      copy.textContent = "Copy";
+      copy.setAttribute("aria-label", `Copy the ${snippet.agent} setup`);
+      copy.addEventListener("click", () => {
+        void copyText(snippet.text, `${snippet.agent} setup copied`);
+      });
+      head.append(name, where, copy);
+      const pre = document.createElement("pre");
+      pre.className = "snippet";
+      const code = document.createElement("code");
+      code.textContent = snippet.text;
+      pre.append(code);
+      block.append(head, pre);
+      return block;
+    }),
+  );
+}
+
+/** Pieces written with `textContent`, code pieces as `<code>`. */
+function renderStatusLine(el: HTMLElement, line: StatusLine): void {
+  el.dataset.tone = line.tone;
+  el.replaceChildren(
+    ...line.pieces.map((piece) => {
+      if (typeof piece === "string") return document.createTextNode(piece);
+      const code = document.createElement("code");
+      code.textContent = piece.code;
+      return code;
+    }),
+  );
+}
 
 function renderBridgeStatus(status: BridgeStatus, port?: number): void {
-  if (status === "connected" && port !== undefined) {
-    bridgeStatusEl.textContent = `Connected on ${port}`;
-  } else if (status === "idle" && selectedBridgePortMode() === "auto") {
-    bridgeStatusEl.textContent = "No compatible sidecar found";
-  } else {
-    bridgeStatusEl.textContent = BRIDGE_STATUS_LABELS[status];
-  }
-  bridgeStatusEl.dataset.state = status;
+  renderStatusLine(
+    bridgeStatusEl,
+    bridgeStatusLine(status, {
+      ...(port === undefined ? {} : { port }),
+      enabled: bridgeEnabled.checked,
+      portMode: selectedBridgePortMode(),
+      fixedPort: parsePort(bridgePort.value),
+      version: browser.runtime.getManifest().version,
+    }),
+  );
 }
 
 async function refreshBridgeStatus(): Promise<void> {
@@ -1007,9 +1060,8 @@ diagnosticsCopy.addEventListener("click", () => {
   })();
 });
 
-const rerunLink = document.getElementById("rerunOnboarding") as HTMLAnchorElement | null;
-rerunLink?.addEventListener("click", async (e) => {
-  e.preventDefault();
+const rerunButton = document.getElementById("rerunOnboarding") as HTMLButtonElement | null;
+rerunButton?.addEventListener("click", async () => {
   await browser.storage.local.set({ onboardingComplete: false });
   await browser.tabs.create({ url: browser.runtime.getURL("onboarding/onboarding.html") });
 });

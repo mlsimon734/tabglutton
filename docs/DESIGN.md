@@ -176,7 +176,7 @@ just travelled beneath.
   than the rows growing. Below 980px it collapses to one column, the scroll moves out to
   `.cockpit-main` so queue and inspector travel as one document, and the keyboard legend
   hides. The chrome stays fixed there too.
-- **Options**: single 640px-max centered column of setting rows. No glass — it has no
+- **Settings**: single 640px-max centered column of setting rows. No glass — it has no
   navigation layer to put it in.
 - Spacing scale: 4 / 8 / 12 / 16 / 20 / 24 / 32, plus `--pad` 14 and `--gap` 10.
 - Radii: 3 / 6 / 9 / `--radius-float` 26 / pill. Keep nesting concentric (outer = inner +
@@ -187,8 +187,10 @@ just travelled beneath.
 
 ## Components
 
-Shared controls live in **`popup/controls.css`**, imported by the popup and the full view
-only (options, onboarding and the notice import `tokens.css` and keep their own controls).
+Shared controls live in **`popup/controls.css`**, imported by the popup, the full view,
+Settings and onboarding (the notice imports `tokens.css` alone: it is one pill and two buttons).
+The form controls Settings and onboarding share (`.field`, `.switch`, `.radio-card`,
+`.status-line`, `.text-link`) live there too, so neither page keeps a copy.
 Each surface sets only its sizes through custom properties (`--btn-pad`, `--row-pad`, `--fav`,
 `--age-col`, …); nothing in it is restated per surface.
 
@@ -226,11 +228,22 @@ takes the fill; in the full view Dedup is never filled.
 - Inspector — sectioned preview (head with last-used / opened line, "Will save to" path,
   frontmatter `<pre>`, routing `<dl>`), sentence-case `--muted` labels. Paths and URLs wrap at
   a `<wbr>` after each separator, never mid-word unless one segment is wider than the pane.
-- Options — custom toggle `.switch`, `.radio-card` (selected = accent border + soft fill),
-  text inputs (6px radius), inline status pill.
-- Agent bridge port selection reuses `.radio-card`: **Automatic** is the recommended default;
-  **Fixed port** reveals the numeric field. Automatic status names the discovered endpoint
-  (`Connected on 20317`) and never turns a skipped foreign candidate into a blocking error.
+- Settings — sections ordered by the task (where pages go, site rules, papers, the agent
+  bridge, duplicates), each a heading over hairline-separated rows whose labels align with the
+  heading. Custom toggle `.switch`, `.radio-card` (selected = accent border + soft fill), text
+  `.field` (6px radius). No pills and no chips for state: a status is a `.status-line`, one
+  sentence after a 7px dot (accent when live, `--danger` text and dot on a fault, hollow while
+  waiting or off), and every fault sentence carries its remedy.
+- Agent bridge setup is an `ol.setup-steps`: numbered in hairline circles (token, save it
+  where Gullet looks, add Gullet to your agent, check it connected), shown only while the
+  bridge is on. Port selection reuses `.radio-card`: **Automatic** is the recommended default;
+  **Fixed port** reveals the numeric field. Status names the endpoint it found (`Connected on
+  port 20317`) and never turns a skipped foreign candidate into a blocking error. The status
+  sentences are `src/bridge-setup.ts`, pure and unit-tested.
+- Onboarding — one card, the wordmark and a sentence-case stepper in its header (the current
+  step in `--ink` over a 2px accent rule, done steps ticked; no chips, no caps line, no
+  surface label). The steps are a list of keys (`src/onboarding-steps.ts`); the Obsidian one
+  appears only for a vault destination. Shortcuts are read live from `commands.getAll`.
 - Toast — glass pill, fixed bottom-center, with Undo; slide-up enter. It inverts with the
   theme and rides above `--chrome-bottom` rather than at a fixed offset, which the
   Devour-failures panel used to grow up behind. It was already floating over content, so
@@ -241,7 +254,9 @@ takes the fill; in the full view Dedup is never filled.
   `--ink` on `--paper` rather than `--toast-glass`: `backdrop-filter` samples the frame's own
   document, not the page beneath, so glass there would describe nothing. The frame is what
   makes the tokens reachable at all — an in-page shadow-DOM overlay gets either inline styles
-  a strict `style-src` refuses or hand-copied hex. It never takes focus.
+  a strict `style-src` refuses or hand-copied hex. It never takes focus. After Dedup it says
+  "Closed N" with Undo for the toast's own `TOAST_SECONDS`, drained by a hairline along its
+  foot rather than a countdown in the button.
 - Digest panel (`popup/digest-panel.ts`, the full view's **Digest** side of the `Tabs | Digest`
   seg) — a **desk**: the list beside a sticky preview pane for the focused row (`.desk`, two
   columns from 880px of the panel's own width via a container query; below that the pane

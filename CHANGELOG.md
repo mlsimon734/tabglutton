@@ -115,6 +115,16 @@ All notable changes to Tabglutton are documented here.
   a plain stepper; the "Setup" label, the capital step chips and the "STEP 1 — WELCOME" line
   are gone.
 
+- **Settings follow the order you set Tabglutton up in.** Where pages go comes first, then
+  site rules, papers, the agent bridge and duplicates. The bridge is four numbered steps shown
+  only while it is on: your token (made for you when you switch the bridge on without one),
+  the command that saves it where Gullet looks, the line that adds Gullet to Claude Code or
+  Codex, and a status that says what to do when it is not connected, such as "No Gullet found.
+  Start an agent session that has it (step 3), or run `bunx tabglutton-gullet` in a terminal."
+  The page names Gullet once as Tabglutton's agent connector and no longer says "sidecar" or
+  "hub". The scope choice loses its hint about a workspace heuristic that no longer exists, and
+  the page says where the digest and routes folders are set (Gullet's `config.json`).
+
 ### Fixes
 
 - **Buttons look disabled the same way everywhere.** A disabled Devour used to be a faded
