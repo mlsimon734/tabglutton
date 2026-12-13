@@ -13,6 +13,7 @@
 // The pairing rule is pure (`planClose`) and unit-tested; the rest touches
 // `browser.*` and is live-only, like the bridge methods it was lifted from.
 
+import { errorName } from "./diagnostics.js";
 import type { ClosedTabEntry, UndoCloseResult } from "./bridge-protocol.js";
 import { isZen } from "./browser-info.js";
 import { zenStandIns } from "./dedup.js";
@@ -28,14 +29,6 @@ import {
   type CloseOrigin,
   type UndoBatch,
 } from "./undo-log.js";
-
-/**
- * What a log line may say about a caught error: its name, a closed set in
- * practice. Never its message, which an engine may write a tab's URL into.
- */
-function errorName(err: unknown): string {
-  return err instanceof Error ? err.name : typeof err;
-}
 
 /** Who is closing, written onto the batch. */
 export interface CloseBy {

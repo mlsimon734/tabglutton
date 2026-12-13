@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   agoLabel,
   BridgeErrorLog,
+  errorName,
   renderDiagnostics,
   type DiagnosticsBackgroundFacts,
   type DiagnosticsFacts,
@@ -309,5 +310,14 @@ describe("renderDiagnostics", () => {
     );
 
     expect(block).toContain("1 duplicate · 1 window");
+  });
+});
+
+describe("errorName", () => {
+  test("names the error and never carries its message", () => {
+    const err = new TypeError("Invalid tab ID for https://example.com/secret");
+    expect(errorName(err)).toBe("TypeError");
+    expect(errorName("https://example.com/secret")).toBe("string");
+    expect(errorName(undefined)).toBe("undefined");
   });
 });

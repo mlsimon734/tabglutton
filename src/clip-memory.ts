@@ -20,6 +20,7 @@
 // the two functions that touch `storage.local` are at the bottom.
 
 import type { ClipDestination, ClipMark } from "./bridge-protocol.js";
+import { errorName } from "./diagnostics.js";
 import { normalizeUrl, type NormalizeOpts } from "./normalize.js";
 import { createTaskQueue } from "./serialize.js";
 
@@ -205,6 +206,8 @@ export async function recordClip(record: ClipRecord, opts: NormalizeOpts): Promi
       await browser.storage.local.set({ [CLIP_MEMORY_KEY]: next });
     });
   } catch (err) {
-    console.warn("[tabglutton] could not record clip memory for", record.url, err);
+    // The error's name only, and never the page: its address is the user's
+    // browsing, and an engine's message can quote it.
+    console.warn("[tabglutton] could not record clip memory", errorName(err));
   }
 }

@@ -202,6 +202,14 @@ export interface DiagnosticsFacts {
   background?: DiagnosticsBackgroundFacts;
 }
 
+/**
+ * What a log line may say about a caught error: its name, a closed set in
+ * practice. Never its message, which an engine may write a tab's URL into.
+ */
+export function errorName(err: unknown): string {
+  return err instanceof Error ? err.name : typeof err;
+}
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
