@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { groupDuplicates, pickKeeper, type Tab } from "../src/dedup.js";
+import { groupDuplicates, pickKeeper, zenStandIns, type Tab } from "../src/dedup.js";
 
 function makeTab(partial: Partial<Tab>): Tab {
   return partial as Tab;
@@ -360,5 +360,31 @@ describe("pickKeeper", () => {
     const c = makeTab({ id: 3, lastAccessed: 100 });
     expect(pickKeeper([a, b, c], {})).toBe(a);
     expect(pickKeeper([c, b, a], {})).toBe(c);
+  });
+});
+
+describe("zenStandIns", () => {
+  test("finds every blank copy whose page another window shows, in the measured windows", () => {
+    // 8, 23, 24, 25, 27, 29 and 31 read about:blank while window 17 or 65
+    // shows their page at the same index; 8 is not even discarded. The new
+    // tab at index 9 is blank in both windows, so neither copy is flagged.
+    expect([...zenStandIns(ZEN_SYNCED)].sort((a, b) => a - b)).toEqual([8, 23, 24, 25, 27, 29, 31]);
+  });
+
+  test("a blank tab alone at its index is the user's own", () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, index: 0, url: "about:blank", discarded: true }),
+      makeTab({ id: 2, windowId: 1, index: 1, url: "https://a.com/" }),
+      makeTab({ id: 3, windowId: 2, index: 1, url: "about:blank" }),
+    ];
+    expect([...zenStandIns(tabs)]).toEqual([3]);
+  });
+
+  test("a page in the same window does not make a blank tab a stand-in", () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, index: 0, url: "about:blank" }),
+      makeTab({ id: 2, windowId: 1, index: 0, url: "https://a.com/" }),
+    ];
+    expect(zenStandIns(tabs).size).toBe(0);
   });
 });

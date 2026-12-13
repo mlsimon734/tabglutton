@@ -28,3 +28,12 @@ export function getBrowserInfoOnce(): Promise<BrowserInfo | undefined> {
   })();
   return cached;
 }
+
+/**
+ * Whether this is Zen, whose windows may be synced copies of one another
+ * (`docs/ENGINEERING.md` §Zen window sync). Zen's sync setting is not
+ * readable, so Zen is taken to sync.
+ */
+export async function isZen(): Promise<boolean> {
+  return (await getBrowserInfoOnce())?.zen !== undefined;
+}

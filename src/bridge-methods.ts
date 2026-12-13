@@ -75,6 +75,8 @@ import { pickRule, ruleLabel, type SiteRule } from "./site-rules.js";
 import { clipDestinationFor, normalizeOptsFrom, type Settings } from "./storage.js";
 import { CLIP_ORIGINS, DOWNLOADS_REMEDY, downloadsGrant, hasOrigins } from "./permissions.js";
 import { IS_CHROME } from "./target.js";
+import { isZen } from "./browser-info.js";
+import { zenStandIns } from "./dedup.js";
 import {
   appendBatch,
   findBatch,
@@ -272,6 +274,10 @@ async function requireClipAccess(): Promise<void> {
 export function tabUrl(tab: browser.tabs.Tab): string | undefined {
   return tab.url || (tab as { pendingUrl?: string }).pendingUrl || undefined;
 }
+
+/** Why `tabs_close` leaves a Zen stand-in open; see `zenStandIns`. */
+const STAND_IN_REASON =
+  "On Zen, a tab that reads about:blank in a window not showing its page is that page's synced copy, and closing it would close the page itself. Close the page from the window that shows it — re-run tabs_list for its id.";
 
 /** Defuddle needs a real document; `about:`, `file:`, and the rest never have one. */
 export function isHttpUrl(url: string | undefined): boolean {
@@ -704,10 +710,19 @@ export class BridgeMethodRunner {
 
   private async tabsList(raw: unknown): Promise<TabsListResult> {
     const params = parseTabsListParams(raw);
-    const tabs =
-      params.scope === "current-window"
-        ? await browser.tabs.query({ currentWindow: true })
-        : await queryAllTabs();
+    const currentWindow = params.scope === "current-window";
+    const listed = currentWindow
+      ? await browser.tabs.query({ currentWindow: true })
+      : await queryAllTabs();
+    // On Zen, a page's copy in a window not showing it is left out: closing it
+    // would close the page, which is listed under the window that shows it. The
+    // page sits in another window, so a current-window listing still needs them.
+    const standIns = (await isZen())
+      ? zenStandIns(currentWindow ? await queryAllTabs() : listed)
+      : null;
+    const tabs = standIns
+      ? listed.filter((t) => t.id === undefined || !standIns.has(t.id))
+      : listed;
     const memory = await loadClipMemory();
     const opts = normalizeOptsFrom(this.deps.getSettings());
     const mapped = tabs
@@ -1312,17 +1327,25 @@ export class BridgeMethodRunner {
     // Chrome's `pendingUrl`; nothing exposes Gecko's), so closing it would be
     // the one close `undo_close` could never reverse. Reported as skipped: the
     // window is milliseconds wide, and a re-list gets a URL.
+    //
+    // A Zen stand-in (see `zenStandIns`) is left standing too: closing it closes
+    // the page it copies, which the undo log would record as `about:blank`.
+    const standIns = (await isZen()) ? zenStandIns([...byId.values()]) : new Set<number>();
     const closable: Array<{ id: number; entry: ClosedTabEntry }> = [];
     const skipped: number[] = [];
+    const skippedStandIns: number[] = [];
     for (const tab of live) {
-      const entry = toClosedEntry(tab);
+      const entry = standIns.has(tab.id) ? null : toClosedEntry(tab);
       if (entry) closable.push({ id: tab.id, entry });
       else skipped.push(tab.id);
+      if (standIns.has(tab.id)) skippedStandIns.push(tab.id);
     }
     if (closable.length === 0) {
       fail(
         "not-found",
-        "None of the given tabs have committed a URL yet, so closing them could not be undone. They are still loading — re-run tabs_list and close them again.",
+        skippedStandIns.length === live.length
+          ? `${STAND_IN_REASON} Nothing was closed.`
+          : "None of the given tabs have committed a URL yet, so closing them could not be undone. They are still loading — re-run tabs_list and close them again.",
       );
     }
 
@@ -1357,6 +1380,7 @@ export class BridgeMethodRunner {
       // compact in a model's context.
       ...(missing.length > 0 ? { missing } : {}),
       ...(skipped.length > 0 ? { skipped } : {}),
+      ...(skippedStandIns.length > 0 ? { standIns: skippedStandIns } : {}),
     };
   }
 

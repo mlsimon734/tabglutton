@@ -110,6 +110,36 @@ function syncedPages<T extends DedupTab>(
   return pages;
 }
 
+/** What `zenStandIns` reads of a tab. */
+export type StandInTab = Pick<DedupTab, "id" | "url" | "index"> & { windowId?: number };
+
+/**
+ * The ids of Zen's stand-in copies among every window's tabs: the copy of a
+ * page in a window that is not showing it, which reports `about:blank` (most
+ * often discarded, always titled as the page) while the page itself sits at
+ * the same index in another window (see `syncedPages`). Closing a stand-in
+ * closes the page, and its undo record could only say `about:blank` (#117), so
+ * a stand-in is never offered or closed. A blank tab with no other window
+ * showing something at its index is the user's own. Pass every window's tabs,
+ * and only on Zen.
+ */
+export function zenStandIns(windows: readonly StandInTab[]): Set<number> {
+  const shownAt = new Map<number, Set<number | undefined>>();
+  for (const tab of windows) {
+    if (tab.url === "about:blank") continue;
+    let shown = shownAt.get(tab.index);
+    if (!shown) shownAt.set(tab.index, (shown = new Set()));
+    shown.add(tab.windowId);
+  }
+  const ids = new Set<number>();
+  for (const tab of windows) {
+    if (tab.id === undefined || tab.url !== "about:blank") continue;
+    const shown = shownAt.get(tab.index);
+    if (shown && [...shown].some((w) => w !== tab.windowId)) ids.add(tab.id);
+  }
+  return ids;
+}
+
 /**
  * Duplicate sets among `tabs`, one tab per page, so a set's length less one is
  * the number of pages Dedup closes. Pass `syncedWindows` (every window's tabs)

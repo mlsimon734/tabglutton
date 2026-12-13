@@ -19,6 +19,12 @@ All notable changes to Tabglutton are documented here.
   a pinned tab was closed whenever a loose copy of it had been used since, and the tracked copy
   of a page could be kept over the clean one. The popup's "keeps" pill follows the same order.
   ([#92](https://github.com/mlsimon734/tabglutton/issues/92))
+- **On Zen with two windows, the blank copy of a page is no longer offered for closing.** Zen
+  shows every page in every window, and the copy in a window not showing the page reads
+  `about:blank`. Closing that copy closed the page itself, and Undo brought back a blank tab.
+  The popup, the full view and an agent's tab list now leave these copies out, and an agent
+  asking to close one is told to close the page from the window that shows it.
+  ([#117](https://github.com/mlsimon734/tabglutton/issues/117))
 
 ## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
 

@@ -20,7 +20,7 @@ import {
   type ZoteroAttachPdfParams,
   type ZoteroAttachPdfResult,
 } from "./bridge-protocol.js";
-import { getBrowserInfoOnce } from "./browser-info.js";
+import { getBrowserInfoOnce, isZen } from "./browser-info.js";
 import { clipDownloadPath, saveClipFile, type SavedClipFile } from "./clip-file.js";
 import { thinClipVerdict, type ClipGuardReason, type ThinClipVerdict } from "./clip-guard.js";
 import type { DiagnosticsBackgroundFacts } from "./diagnostics.js";
@@ -91,7 +91,7 @@ import { getFilePlatformOnce } from "./platform.js";
 import { createTaskPool, createTaskQueue, delay } from "./serialize.js";
 import type { PlannedGroup } from "./grouping.js";
 import { pickRule, ruleLabel, type SiteRule } from "./site-rules.js";
-import { groupDuplicates, pickKeeper, type SyncedTab, type Tab } from "./dedup.js";
+import { groupDuplicates, pickKeeper, zenStandIns, type SyncedTab, type Tab } from "./dedup.js";
 import {
   clipsToFile,
   defaults,
@@ -470,7 +470,7 @@ async function queryScopedTabs(): Promise<Tab[]> {
  * has left is only visible as such beside the copy that shows where it went.
  */
 async function syncedWindowTabs(scoped: Tab[]): Promise<Tab[] | undefined> {
-  if (IS_CHROME || !(await getBrowserInfoOnce())?.zen) return undefined;
+  if (IS_CHROME || !(await isZen())) return undefined;
   return settings.scope === "current-window" ? browser.tabs.query({ hidden: false }) : scoped;
 }
 
@@ -2420,11 +2420,17 @@ browser.runtime.onMessage.addListener(
       case "clip-current-result":
         return finishClipResult(msg);
       case "get-scoped-tabs": {
-        const tabs = (await queryScopedTabs()).filter(tabInScope);
+        const scoped = (await queryScopedTabs()).filter(tabInScope);
         // Both read once for the whole listing, not once per tab.
         const memory = await loadClipMemory();
         const opts = normalizeOptsFrom(settings);
-        const synced = await syncedWindowTabs(tabs);
+        const synced = await syncedWindowTabs(scoped);
+        // A Zen stand-in is never offered: closing it would close the page it
+        // stands in for, which the list already shows in its own window.
+        const standIns = synced ? zenStandIns(synced) : null;
+        const tabs = standIns
+          ? scoped.filter((t) => t.id === undefined || !standIns.has(t.id))
+          : scoped;
         const response: GetScopedTabsResponse = {
           tabs: tabs
             .map((t) => tabToPopupTab(t, memory, opts))

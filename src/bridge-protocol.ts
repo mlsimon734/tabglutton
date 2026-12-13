@@ -1193,6 +1193,11 @@ export interface TabsCloseResult {
    * removal. Omitted when empty.
    */
   skipped?: number[];
+  /**
+   * The ids in `skipped` that are Zen's stand-in copies of a page shown in
+   * another window: closing one would close that page. Omitted when empty.
+   */
+  standIns?: number[];
 }
 
 export interface UndoCloseParams {
