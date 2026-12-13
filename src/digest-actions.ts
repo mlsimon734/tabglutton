@@ -9,6 +9,7 @@
 import { DIGEST_FATES, type DigestFate, type UndoCloseResult } from "./bridge-protocol.js";
 import {
   buildDigestView,
+  effectiveFate,
   planDigestAction,
   recheckTarget,
   sectionAction,
@@ -34,11 +35,15 @@ import type { UndoBatch } from "./undo-log.js";
 
 export type GetDigestsMessage = { type: "get-digests"; digestId?: string; view?: boolean };
 export type DigestSeenMessage = { type: "digest-seen"; digestId: string };
+/**
+ * Move rows to a section: one row from the keys or its checkbox, a whole group
+ * from a lens. One message and one store write however many rows it names.
+ */
 export type DigestSetFateMessage = {
   type: "digest-set-fate";
   digestId: string;
-  index: number;
-  /** null returns the row to the agent's fate. */
+  indexes: number[];
+  /** null returns each row to the agent's fate. */
   fate: DigestFate | null;
 };
 /** Run a section's button: the section is named by its fate, and the fate decides the action. */
@@ -165,28 +170,37 @@ export class DigestActions {
   }
 
   /**
-   * Move a row. A row a close already took (and whose tab is still gone) is
+   * Move rows. A row a close already took (and whose tab is still gone) is
    * locked: moving it would describe something that already happened as
-   * something that has not. Unticking a close row is this same move, to
-   * could-not-read; ticking it again returns it to the agent's fate.
+   * something that has not, so it is left where it is and the rest move.
+   * Unticking a close row is this same move, to could-not-read; ticking it
+   * again returns it to the agent's fate. `moved` counts the rows whose
+   * section changed.
    */
-  private async setFate(msg: DigestSetFateMessage): Promise<{ ok: boolean }> {
+  private async setFate(msg: DigestSetFateMessage): Promise<{ ok: boolean; moved: number }> {
+    const refused = { ok: false, moved: 0 };
     const fate = msg.fate;
-    if (fate !== null && !(DIGEST_FATES as readonly string[]).includes(fate)) return { ok: false };
+    if (fate !== null && !(DIGEST_FATES as readonly string[]).includes(fate)) return refused;
+    if (!Array.isArray(msg.indexes) || msg.indexes.length === 0) return refused;
+    if (!msg.indexes.every((i) => Number.isInteger(i))) return refused;
     const record = await this.find(msg.digestId);
-    if (!record || !Number.isInteger(msg.index)) return { ok: false };
+    if (!record) return refused;
     const view = await this.view(record);
-    const row = view.items[msg.index];
-    if (!row || row.locked) return { ok: false };
+    const wanted = new Set(msg.indexes.filter((i) => view.items[i] && !view.items[i]?.locked));
+    if (wanted.size === 0) return refused;
+    let moved = 0;
     const updated = await updateDigest(record.id, (current) => {
-      const item = current.items[msg.index];
-      if (!item) return null;
-      const items = [...current.items];
-      const { userFate: _previous, ...rest } = item;
-      items[msg.index] = fate === null || fate === item.fate ? rest : { ...rest, userFate: fate };
-      return { ...current, items };
+      moved = 0;
+      const items = current.items.map((item, index) => {
+        if (!wanted.has(index)) return item;
+        const { userFate: _previous, ...rest } = item;
+        const next = fate === null || fate === item.fate ? rest : { ...rest, userFate: fate };
+        if (effectiveFate(next) !== effectiveFate(item)) moved += 1;
+        return next;
+      });
+      return moved === 0 ? null : { ...current, items };
     });
-    return { ok: updated !== null };
+    return updated === null ? refused : { ok: true, moved };
   }
 
   async act(id: string, fate: DigestFate): Promise<DigestActResponse> {

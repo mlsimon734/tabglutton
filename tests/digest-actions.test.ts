@@ -7,17 +7,20 @@ import {
   type LiveTab,
 } from "../src/digest.js";
 import { DigestActions, isDigestMutation, type DigestActionDeps } from "../src/digest-actions.js";
+import { digestReceipt } from "../src/digest-receipt.js";
 import type { TabPosition } from "../src/move-to-top.js";
 import type { UndoBatch } from "../src/undo-log.js";
 
 // The actions reach storage and runtime messaging through the `browser`
 // global; everything else is injected. An in-memory stand-in is enough.
 let store: Record<string, unknown> = {};
+let writes = 0;
 (globalThis as unknown as { browser: unknown }).browser = {
   storage: {
     local: {
       get: async (key: string) => ({ [key]: store[key] }),
       set: async (items: Record<string, unknown>) => {
+        writes += 1;
         store = { ...store, ...structuredClone(items) };
       },
     },
@@ -362,14 +365,14 @@ describe("digest actions", () => {
     await actions.handle({
       type: "digest-set-fate",
       digestId: ID,
-      index: 1,
+      indexes: [1],
       fate: "could-not-read",
     });
     expect(stored().items[1]?.userFate).toBe("could-not-read");
     const res = await actions.act(ID, "close");
     expect(res.ok && res.outcomes).toEqual([{ index: 0, outcome: "closed" }]);
     expect(h.closed).toEqual([[1]]);
-    await actions.handle({ type: "digest-set-fate", digestId: ID, index: 1, fate: null });
+    await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [1], fate: null });
     expect(stored().items[1]?.userFate).toBeUndefined();
   });
 
@@ -378,25 +381,73 @@ describe("digest actions", () => {
     const h = harness([tab(1, "https://a.test/"), tab(2, "https://b.test/")]);
     const actions = new DigestActions(h.deps);
     expect(
-      await actions.handle({ type: "digest-set-fate", digestId: ID, index: 1, fate: "track" }),
-    ).toEqual({ ok: true });
+      await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [1], fate: "track" }),
+    ).toEqual({ ok: true, moved: 1 });
     expect(stored().items[1]?.userFate).toBe("track");
     // Back to the agent's own fate clears the override.
-    await actions.handle({ type: "digest-set-fate", digestId: ID, index: 1, fate: "close" });
+    await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [1], fate: "close" });
     expect(stored().items[1]?.userFate).toBeUndefined();
 
     await actions.act(ID, "close");
     expect(
-      await actions.handle({ type: "digest-set-fate", digestId: ID, index: 0, fate: "track" }),
-    ).toEqual({ ok: false });
+      await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [0], fate: "track" }),
+    ).toEqual({ ok: false, moved: 0 });
     expect(
       await actions.handle({
         type: "digest-set-fate",
         digestId: ID,
-        index: 0,
+        indexes: [0],
         fate: "explode" as never,
       }),
-    ).toEqual({ ok: false });
+    ).toEqual({ ok: false, moved: 0 });
+  });
+
+  test("a group move is one write, skips locked rows, and the receipt counts each item once", async () => {
+    seed([
+      item(1, "https://a.test/", "close"),
+      item(2, "https://b.test/", "close"),
+      item(3, "https://c.test/", "note"),
+      item(4, "https://d.test/", "track"),
+    ]);
+    const h = harness([
+      tab(1, "https://a.test/"),
+      tab(2, "https://b.test/"),
+      tab(3, "https://c.test/"),
+      tab(4, "https://d.test/"),
+    ]);
+    const actions = new DigestActions(h.deps);
+    // Close row 1 alone first, so its row is locked (closed, tab gone).
+    await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [0], fate: "track" });
+    await actions.act(ID, "close");
+    await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [0], fate: null });
+    expect(stored().items[0]?.userFate).toBeUndefined();
+    await actions.act(ID, "close");
+    expect(h.closed.at(-1)).toEqual([1]);
+
+    writes = 0;
+    const res = await actions.handle({
+      type: "digest-set-fate",
+      digestId: ID,
+      indexes: [0, 1, 2, 3],
+      fate: "note",
+    });
+    // Row 3 was already a Note: named, but not moved.
+    expect(res).toEqual({ ok: true, moved: 2 });
+    expect(writes).toBe(1);
+    expect(stored().items.map((i) => i.userFate)).toEqual([undefined, "note", undefined, "note"]);
+    expect(digestReceipt(stored(), Date.now())?.moved).toBe(2);
+  });
+
+  test("a group move refuses a malformed list and writes nothing", async () => {
+    seed([item(1, "https://a.test/", "close")]);
+    const actions = new DigestActions(harness([tab(1, "https://a.test/")]).deps);
+    writes = 0;
+    for (const indexes of [[], [0.5], [7]] as number[][]) {
+      expect(
+        await actions.handle({ type: "digest-set-fate", digestId: ID, indexes, fate: "note" }),
+      ).toEqual({ ok: false, moved: 0 });
+    }
+    expect(writes).toBe(0);
   });
 
   test("a Note close takes only rows whose line Gullet wrote, and is its section's own", async () => {
