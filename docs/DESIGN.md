@@ -260,7 +260,10 @@ takes the fill; in the full view Dedup is never filled.
 - Digest panel (`popup/digest-panel.ts`, the full view's **Digest** side of the `Tabs | Digest`
   seg) — a **desk**: the list beside a sticky preview pane for the focused row (`.desk`, two
   columns from 880px of the panel's own width via a container query; below that the pane
-  becomes `.dk-expand` under the row, which leaves out what the row already shows). The head
+  becomes `.dk-expand` under the row, which leaves out what the row already shows). The Digest
+  is wider than the Tabs queue (1240px against 1000px) and the pane holds at 26rem, so the
+  extra room goes to the list in every lens; the verdict lens keeps the agent's reasoning to a
+  24rem measure, so switching lens moves neither the head nor the pane. The head
   is the sitting's label, a `.seg.digest-lens` (Verdict | Site | Topic) and the Earlier
   select, then one meta line. **Verdict lens:** rows tiered by section, Track rows with a
   16:9 thumbnail, Readwise and Note rows two lines, Close and Leave open rows one line with a
