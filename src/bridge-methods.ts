@@ -72,6 +72,8 @@ import { IS_CHROME } from "./target.js";
 import { isZen } from "./browser-info.js";
 import { duplicateKeepers, zenMirrorCopies, zenStandIns } from "./dedup.js";
 import { closeTabs, queryAllTabs, tabUrl, undoClose } from "./tab-close.js";
+import { lookupPage, type PageLedger } from "./page-ledger.js";
+import { loadPageLedger } from "./page-ledger-store.js";
 
 /**
  * Appended to every "no such tab id" error. A stale id reads as "the tab was
@@ -272,6 +274,7 @@ function toBridgeTab(
   memory: ClipMemory,
   opts: NormalizeOpts,
   keepers: ReadonlyMap<number, number>,
+  ledger: PageLedger,
 ): BridgeTab | null {
   const url = tabUrl(tab);
   if (tab.id === undefined || url === undefined) return null;
@@ -297,6 +300,11 @@ function toBridgeTab(
   if (clipped) bridgeTab.clipped = clipMarkFor(clipped);
   const keeper = keepers.get(tab.id);
   if (keeper !== undefined) bridgeTab.dupOf = keeper;
+  const opened = lookupPage(ledger, url, opts);
+  if (opened) {
+    bridgeTab.openedAt = opened.firstSeen;
+    if (opened.openedFrom !== undefined) bridgeTab.openedFrom = opened.openedFrom;
+  }
   return bridgeTab;
 }
 
@@ -474,9 +482,9 @@ export class BridgeMethodRunner {
     // Over the whole listing, before `query` and `limit`, so a duplicate names
     // its keeper even when the keeper is filtered out of what is returned.
     const keepers = duplicateKeepers(tabs, opts, synced);
-    const memory = await loadClipMemory();
+    const [memory, ledger] = await Promise.all([loadClipMemory(), loadPageLedger()]);
     const mapped = tabs
-      .map((tab) => toBridgeTab(tab, memory, opts, keepers))
+      .map((tab) => toBridgeTab(tab, memory, opts, keepers, ledger))
       .filter((t): t is BridgeTab => t !== null);
     // `groupBy` counts every match, so truncating here would corrupt the counts.
     // Gullet does the grouping, over every browser at once — and the full list

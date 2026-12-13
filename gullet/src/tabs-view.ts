@@ -43,6 +43,10 @@ export interface RenderedTab {
   clipped?: ClipMark;
   /** The id of the tab Dedup would keep in this one's place. */
   dupOf?: number;
+  /** When Tabglutton first saw the page opened. */
+  openedAt?: number;
+  /** The opener's address, as a listing shows URLs. */
+  openedFrom?: string;
 }
 
 export interface RenderedTabs {
@@ -89,6 +93,9 @@ export function renderTabs(
     // whether to re-read a page is entitled to know which one it has.
     if (tab.clipped) out.clipped = tab.clipped;
     if (typeof tab.dupOf === "number") out.dupOf = tab.dupOf;
+    if (typeof tab.openedAt === "number") out.openedAt = tab.openedAt;
+    // Page-written: shortened and clipped like any URL here, whatever sent it.
+    if (typeof tab.openedFrom === "string") out.openedFrom = displayUrl(tab.openedFrom);
     if (shared === undefined && tab.windowId !== undefined) out.windowId = tab.windowId;
     return out;
   });

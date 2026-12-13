@@ -36,6 +36,12 @@ All notable changes to Tabglutton are documented here.
   the host the way the per-site summary names it, so `x.com` no longer pulls in netflix.com and
   dropbox.com the way a `query` of `x.com` does, and `github.com` is not gist.github.com. Gullet
   asks for it only from an extension that supports it.
+- **Tabglutton remembers when a page was opened, and from where.** From now on, each page
+  opened in a new tab is recorded with when it was first opened and the tab it was opened from,
+  such as the feed a post came from. An agent's tab list shows both, so a tab opened days ago
+  and glanced at today no longer looks new, and a post can be read together with the feed it
+  came from. Pages that were already open, and restored tabs, show nothing rather than a guess.
+  Nothing new is asked of the browser. ([#81](https://github.com/mlsimon734/tabglutton/issues/81))
 
 ### Fixes
 

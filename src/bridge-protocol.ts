@@ -684,6 +684,19 @@ export interface BridgeTab {
    * says.
    */
   dupOf?: number;
+  /**
+   * Epoch ms Tabglutton first saw this page opened, from its page ledger, keyed
+   * by normalized URL: the first time across every tab that showed the page,
+   * not necessarily this tab's birth. Omitted when unknown, which is every page
+   * open before Tabglutton began recording and any tab the browser restored.
+   */
+  openedAt?: number;
+  /**
+   * The address of the tab that opened this page, as a listing shows URLs
+   * (tracking params dropped, clipped). Page-written. Omitted when unknown or
+   * when nothing opened it (a new tab, a bookmark, a typed address).
+   */
+  openedFrom?: string;
 }
 
 /**

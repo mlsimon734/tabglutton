@@ -120,6 +120,14 @@ import {
 } from "./zotero-pdf-address.js";
 import type { LibraryItemData } from "./zotero-match.js";
 import {
+  pruneLedgerIfDue,
+  recordTabCreated,
+  recordTabRemoved,
+  recordTabReplaced,
+  recordTabUrl,
+  recordWake,
+} from "./page-ledger-store.js";
+import {
   citationFromSnapshot,
   parseCitationSnapshot,
   webpageCitation,
@@ -702,9 +710,31 @@ onTabUpdated((_tabId, changeInfo) => {
   }
 });
 
-browser.tabs.onRemoved.addListener(queueBadgeRefresh);
+browser.tabs.onRemoved.addListener((tabId) => {
+  queueBadgeRefresh();
+  void settingsReady.then(() => recordTabRemoved(tabId, normalizeOptsFrom(settings)));
+});
 
-browser.tabs.onCreated.addListener(queueBadgeRefresh);
+// The page ledger (`page-ledger.ts`): when a page was opened and from where.
+// Each listener only hands the event on; what is unmeasured about these events
+// is docs/ENGINEERING.md §Page ledger.
+browser.tabs.onCreated.addListener((tab) => {
+  queueBadgeRefresh();
+  void settingsReady.then(() => recordTabCreated(tab, normalizeOptsFrom(settings)));
+});
+
+browser.tabs.onReplaced.addListener((added, removed) => {
+  void settingsReady.then(() => recordTabReplaced(added, removed, normalizeOptsFrom(settings)));
+});
+
+onTabUpdated(
+  (tabId, changeInfo) => {
+    const url = changeInfo.url;
+    if (url === undefined) return;
+    void settingsReady.then(() => recordTabUrl(tabId, url, normalizeOptsFrom(settings)));
+  },
+  ["url"],
+);
 
 // storage.local has tenants that are not settings (the undo log today, more
 // later). Match positively on what a setting *is*, so a new non-setting key
@@ -2725,6 +2755,7 @@ browser.runtime.onInstalled.addListener(async (details) => {
 
 void (async function init() {
   await settingsReady;
+  void recordWake(normalizeOptsFrom(settings));
   // Dial before the tab-heavy work below, not after. This is an event page: the
   // browser re-runs init on every wake, including the wakes the reconnect alarm
   // causes, so anything ahead of `start()` is paid again on every single
@@ -2736,6 +2767,7 @@ void (async function init() {
   // while the badge work runs.
   await bridge.start();
   await refreshBadge();
+  void pruneLedgerIfDue(normalizeOptsFrom(settings));
   console.log("[tabglutton] ready", loggableSettings(settings), "bridge:", bridge.status);
 })();
 
