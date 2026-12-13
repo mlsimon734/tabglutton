@@ -95,7 +95,8 @@ with `bunx tabglutton-gullet skill install claude` or `codex`.
   clears the selection. The full view's Tabs pane answers the same keys, so `↵` there now
   shows the tab, as it does in Digest, instead of selecting it; space selects. Screen readers
   hear the focused row with its state, the row buttons are named after their tab, and Devour's
-  progress and result are announced.
+  progress and result are announced. Focus stays on a row through every close, Dedup, Devour,
+  Undo and `v`, moving to the next row when its own row goes.
 - **The Digest panel reads at a glance.** The headline is the sitting's name and times read
   "4:57–9:04 PM". Each row says where it stands in plain text: "line in LLM evals.md",
   "agent says saved", "moved to top". Only what needs you stands out: a row held open is in

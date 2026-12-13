@@ -24,6 +24,7 @@ import {
 import {
   clipSummary,
   computeDedupCount,
+  createFocusClaim,
   createPressGate,
   devourTitle,
   dropClosedRows,
@@ -45,6 +46,7 @@ import {
 import {
   focusAfterClose,
   focusRow,
+  focusSurvivor,
   renderFailureRows,
   renderTabList,
   replaceTabList,
@@ -102,6 +104,10 @@ const devourDismissBtn = document.getElementById("devour-dismiss") as HTMLButton
 
 /** Holds async list rewrites while a pointer is down (lib.ts `createPressGate`). */
 const listGate = createPressGate();
+/** Whether DOM focus is the list's to put back after a rebuild (lib.ts `createFocusClaim`). */
+const listFocus = createFocusClaim(groupsEl);
+/** The row ids the list showed last, so a rebuild can hand a gone row's focus on. */
+let renderedIds: number[] = [];
 
 /** What the headline's button does right now. */
 let nextAction: NextAction | null = null;
@@ -278,11 +284,13 @@ function render(): void {
     state.stickyOrder = groups.map((g) => g.key);
   }
   const ids = visibleTabIds(groups);
-  if (state.focusedTabId !== null && !ids.includes(state.focusedTabId)) state.focusedTabId = null;
+  const holds = listFocus.held();
+  state.focusedTabId = focusSurvivor(renderedIds, ids, state.focusedTabId, holds);
+  renderedIds = ids;
   renderEmpty(groups);
   // First: the rows' Duplicates head asks whether the headline already offers Dedup.
   renderHeadline();
-  replaceTabList(groupsEl, renderTabList(groups, rowHost()), state.focusedTabId);
+  replaceTabList(groupsEl, renderTabList(groups, rowHost()), state.focusedTabId, holds);
   setTabStop(groupsEl, ids, state.focusedTabId);
   renderSelectionSummary(ids);
   renderDevourFailures();
@@ -317,9 +325,9 @@ async function closeTabs(tabIds: number[]): Promise<void> {
     const open = new Set(res.open);
     const gone = tabIds.filter((id) => !open.has(id));
     listGate.run(() => {
-      const hadFocus = groupsEl.contains(document.activeElement);
+      const holds = listFocus.held();
       state.scopedTabs = dropClosedRows(state.scopedTabs, groupsEl, gone);
-      if (hadFocus && state.focusedTabId !== null) focusRow(groupsEl, state.focusedTabId, true);
+      if (holds && state.focusedTabId !== null) focusRow(groupsEl, state.focusedTabId, true);
     });
     if (res.batchId) showUndoToast(`Closed ${res.closed}`, [res.batchId]);
   }
@@ -373,6 +381,7 @@ function clearDevourProgress(): void {
 async function clipSelected(): Promise<void> {
   const queue = selectedForOps();
   if (!queue.length) return;
+  listFocus.takeFrom(clipCurrentBtn);
   const restore = (text: string, title: string, ms: number) => {
     clipLabelEl.textContent = text;
     clipCurrentBtn.title = title;
@@ -491,6 +500,7 @@ async function undoBatches(batchIds: string[]): Promise<void> {
 
 async function runDedup(): Promise<void> {
   if (state.dedupCount === 0) return;
+  listFocus.takeFrom(nextActionBtn);
   nextActionBtn.disabled = true;
   try {
     const res = await sendMessage<CloseDuplicatesResponse>({ type: "close-duplicates" });

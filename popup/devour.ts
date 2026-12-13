@@ -31,6 +31,7 @@ import {
   clipFilterMatches,
   clipSummary,
   computeDedupCount,
+  createFocusClaim,
   createPressGate,
   devourTitle,
   dropClosedRows,
@@ -57,6 +58,7 @@ import {
 import {
   focusAfterClose,
   focusRow,
+  focusSurvivor,
   renderFailureRows,
   renderTabList,
   replaceTabList,
@@ -143,6 +145,10 @@ const recentEl = document.getElementById("recent") as HTMLDivElement;
 
 /** Holds async list rewrites while a pointer is down (lib.ts `createPressGate`). */
 const listGate = createPressGate();
+/** Whether DOM focus is the list's to put back after a rebuild (lib.ts `createFocusClaim`). */
+const listFocus = createFocusClaim(groupsEl);
+/** The row ids the list showed last, so a rebuild can hand a gone row's focus on. */
+let renderedIds: number[] = [];
 
 const state: CockpitState = {
   scopedTabs: [],
@@ -201,7 +207,13 @@ function renderViewSwitch(): void {
   digestWaitingEl.textContent = String(waiting);
 }
 
-function setView(view: CockpitView): void {
+/**
+ * `carryFocus`: focus was in the pane being left (or had already fallen to
+ * `<body>`), so the new pane takes it. Hiding the old pane would otherwise drop
+ * it to `<body>`.
+ */
+function setView(view: CockpitView, carryFocus = false): void {
+  if (carryFocus && document.activeElement instanceof HTMLElement) document.activeElement.blur();
   state.view = view;
   const doc = view !== "tabs";
   document.body.classList.toggle("doc-mode", doc);
@@ -218,16 +230,22 @@ function setView(view: CockpitView): void {
   if (location.hash !== hash) {
     history.replaceState(null, "", `${location.pathname}${location.search}${hash}`);
   }
-  digestPanel.setActive(view === "digest");
-  recentPanel.setActive(view === "recent");
+  if (carryFocus && view === "tabs") listFocus.take();
+  digestPanel.setActive(view === "digest", carryFocus);
+  recentPanel.setActive(view === "recent", carryFocus);
   renderViewSwitch();
   render();
 }
 
-/** `v`: the next view along, wrapping. */
+/** `v`: the next view along, wrapping, taking focus along when a pane had it. */
 function cycleView(): void {
   const list = views();
-  setView(list[(list.indexOf(state.view) + 1) % list.length] ?? "tabs");
+  const active = document.activeElement;
+  const inPane =
+    active === null ||
+    active === document.body ||
+    [groupsEl, digestEl, recentEl].some((pane) => pane.contains(active));
+  setView(list[(list.indexOf(state.view) + 1) % list.length] ?? "tabs", inPane);
 }
 
 /** Buttons carry the state; `aria-pressed` is what a screen reader reads off. */
@@ -275,7 +293,6 @@ function renderEmpty(groups: TabGroup[]): void {
 function setFocusedTab(tabId: number | null, scroll = false): void {
   state.focusedTabId = tabId;
   renderInspector();
-  kbdBookmarkEl.hidden = !xPostId(focusedTab()?.url);
   if (tabId !== null) focusRow(groupsEl, tabId, scroll);
 }
 
@@ -580,6 +597,8 @@ function focusedTab(): PopupTab | null {
 function renderInspector(): void {
   inspectorEl.replaceChildren();
   const tab = focusedTab();
+  // The legend's `b` hint follows the focused row, wherever it moved from.
+  kbdBookmarkEl.hidden = !xPostId(tab?.url);
   // What a clip's path is rooted at. File mode writes into the browser's
   // download folder, which needs no setting up, so the setup prompt below
   // belongs only to an Obsidian destination that has no vault yet.
@@ -835,9 +854,11 @@ function render(): void {
   }
   renderEmpty(groups);
   const ids = visibleTabIds(groups);
-  if (state.focusedTabId !== null && !ids.includes(state.focusedTabId)) state.focusedTabId = null;
+  const holds = listFocus.held();
+  state.focusedTabId = focusSurvivor(renderedIds, ids, state.focusedTabId, holds);
+  renderedIds = ids;
   renderDedupBadge();
-  replaceTabList(groupsEl, renderTabList(groups, rowHost()), state.focusedTabId);
+  replaceTabList(groupsEl, renderTabList(groups, rowHost()), state.focusedTabId, holds);
   setTabStop(groupsEl, ids, state.focusedTabId);
   renderSelectionSummary(ids);
   renderDevourFailures();
@@ -854,9 +875,7 @@ async function refresh(): Promise<void> {
   for (const id of state.selected) {
     if (!live.has(id)) state.selected.delete(id);
   }
-  if (state.focusedTabId !== null && !live.has(state.focusedTabId)) {
-    state.focusedTabId = null;
-  }
+  // A focused row that closed hands its focus on in `render` (`focusSurvivor`).
   // The rebuild lands whenever the round trip does; never under a pressed button.
   listGate.run(render);
 }
@@ -870,9 +889,9 @@ async function closeTabs(tabIds: number[]): Promise<void> {
     const open = new Set(res.open);
     const gone = tabIds.filter((id) => !open.has(id));
     listGate.run(() => {
-      const hadFocus = groupsEl.contains(document.activeElement);
+      const holds = listFocus.held();
       state.scopedTabs = dropClosedRows(state.scopedTabs, groupsEl, gone);
-      if (hadFocus && state.focusedTabId !== null) focusRow(groupsEl, state.focusedTabId, true);
+      if (holds && state.focusedTabId !== null) focusRow(groupsEl, state.focusedTabId, true);
     });
     if (res.batchId) showUndoToast(`Closed ${res.closed}`, [res.batchId]);
   }
@@ -931,6 +950,7 @@ function clearDevourProgress(): void {
 async function clipSelected(): Promise<void> {
   const queue = selectedForOps();
   if (!queue.length) return;
+  listFocus.takeFrom(clipCurrentBtn);
   const label = clipCurrentBtn.querySelector(".primary-label") as HTMLElement;
   const restore = (text: string, title: string, ms: number) => {
     label.textContent = text;
@@ -1052,6 +1072,7 @@ async function runDedup(): Promise<void> {
   if (state.dedupCount === 0) return;
   // Disabled, not relabelled: rewriting its text dropped the count badge
   // element along with the word.
+  listFocus.takeFrom(dedupBtn);
   dedupBtn.disabled = true;
   try {
     const res = await sendMessage<CloseDuplicatesResponse>({ type: "close-duplicates" });

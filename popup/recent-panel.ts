@@ -27,10 +27,13 @@ import {
   clipMarkLabel,
   clipMarkTitle,
   clockTime,
+  createFocusClaim,
   hostInitial,
   reopenedText,
   sendMessage,
+  type FocusClaim,
 } from "./lib.js";
+import { focusSurvivor } from "./tab-rows.js";
 
 export interface RecentPanelHost {
   toast: (text: string, undo?: () => void) => void;
@@ -76,6 +79,9 @@ export class RecentPanel {
   private readonly host: RecentPanelHost;
   private days: RecentDay[] = [];
   private focusedKey: string | null = null;
+  /** The event keys the panel showed last, so a gone row hands its focus on. */
+  private renderedKeys: string[] = [];
+  private readonly focusClaim: FocusClaim;
   private readonly expanded = new Set<string>();
   private busy = false;
   private active = false;
@@ -83,10 +89,13 @@ export class RecentPanel {
   constructor(root: HTMLElement, host: RecentPanelHost) {
     this.root = root;
     this.host = host;
+    this.focusClaim = createFocusClaim(root);
   }
 
-  setActive(active: boolean): void {
+  /** `takeFocus`: the view switch hands DOM focus over to this panel. */
+  setActive(active: boolean, takeFocus = false): void {
     this.active = active;
+    if (active && takeFocus) this.focusClaim.take();
     if (active) void this.refresh();
   }
 
@@ -104,9 +113,11 @@ export class RecentPanel {
 
   private render(): void {
     const events = this.events();
-    if (this.focusedKey === null || !events.some((e) => eventKey(e) === this.focusedKey)) {
-      this.focusedKey = events[0] ? eventKey(events[0]) : null;
-    }
+    const holds = this.focusClaim.held();
+    const keys = events.map(eventKey);
+    // A row is always marked here; an undone close hands the mark to its neighbour.
+    this.focusedKey = focusSurvivor(this.renderedKeys, keys, this.focusedKey, true);
+    this.renderedKeys = keys;
     const doc = el("article", "digest-doc");
     const head = el("header", "digest-head");
     const bar = el("div", "digest-titlebar");
@@ -137,6 +148,11 @@ export class RecentPanel {
       );
       doc.append(empty);
       this.root.replaceChildren(doc);
+      // Nothing left to hold focus: the document itself takes it, never `<body>`.
+      if (holds) {
+        doc.tabIndex = -1;
+        doc.focus({ preventScroll: true });
+      }
       return;
     }
 
@@ -163,6 +179,12 @@ export class RecentPanel {
     }
     doc.append(list);
     this.root.replaceChildren(doc);
+    if (holds) this.rowEl(this.focusedKey)?.focus({ preventScroll: true });
+  }
+
+  private rowEl(key: string | null): HTMLElement | null {
+    if (key === null) return null;
+    return this.root.querySelector<HTMLElement>(`.recent-row[data-key="${CSS.escape(key)}"]`);
   }
 
   private renderRow(event: RecentEvent): HTMLLIElement {
@@ -181,7 +203,11 @@ export class RecentPanel {
     if (event.kind === "close") {
       const undo = button("quiet digest-undo", "Undo", "Reopen these tabs (u)");
       undo.disabled = this.busy;
-      undo.addEventListener("click", () => void this.undo(event.batchId));
+      undo.addEventListener("click", () => {
+        // The row the user acted on, so focus moves on from it once it goes.
+        this.focus(key);
+        void this.undo(event.batchId);
+      });
       acts.append(undo);
     } else if (event.kind === "digest") {
       const open = button("quiet", "Open", "Show this digest (↵)");
@@ -274,7 +300,6 @@ export class RecentPanel {
     if (this.expanded.has(key)) this.expanded.delete(key);
     else this.expanded.add(key);
     this.render();
-    this.root.querySelector<HTMLElement>(`.recent-row[data-key="${key}"]`)?.focus();
   }
 
   private async undo(batchId: string): Promise<void> {
@@ -316,9 +341,7 @@ export class RecentPanel {
       const event = events[next];
       if (!event) return false;
       this.focus(eventKey(event));
-      const row = this.root.querySelector<HTMLElement>(
-        `.recent-row[data-key="${eventKey(event)}"]`,
-      );
+      const row = this.rowEl(eventKey(event));
       row?.focus({ preventScroll: true });
       row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       return true;

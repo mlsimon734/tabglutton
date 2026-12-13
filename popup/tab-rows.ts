@@ -373,18 +373,19 @@ export function renderTabList(groups: TabGroup[], host: RowHost): HTMLLIElement[
 }
 
 /**
- * Replace the list, keeping DOM focus on the focused row when the list held it.
- * A rebuild swaps every row out, and focus on a removed element falls to
- * `<body>` — where a screen reader stops following the list.
+ * Replace the list, putting DOM focus back on the focused row when the list
+ * holds focus (`FocusClaim.held`). A rebuild swaps every row out, and focus on
+ * a removed element falls to `<body>` — where a screen reader stops following
+ * the list.
  */
 export function replaceTabList(
   list: HTMLElement,
   items: HTMLLIElement[],
   focusedTabId: number | null,
+  holdsFocus: boolean,
 ): void {
-  const hadFocus = list.contains(document.activeElement);
   list.replaceChildren(...items);
-  if (hadFocus && focusedTabId !== null) focusRow(list, focusedTabId, false);
+  if (holdsFocus && focusedTabId !== null) focusRow(list, focusedTabId, false);
 }
 
 /** The list's one Tab stop: the focused row, else the first. */
@@ -448,6 +449,34 @@ export function stepGroup(
   const at = current === null ? -1 : groups.findIndex((g) => g.includes(current));
   if (at === -1) return firsts[delta >= 0 ? 0 : firsts.length - 1] ?? null;
   return firsts[(at + delta + firsts.length) % firsts.length] ?? null;
+}
+
+/**
+ * The row focus belongs on once a list rebuilt from `before` shows `after`
+ * (row keys in list order). A row still shown keeps it. When the list holds
+ * DOM focus, a row that went (closed by Dedup or Devour, an undone batch)
+ * hands it to its nearest neighbour that stayed, the next one first, as `x`
+ * does; and a list holding focus with no row marked marks its first. Without
+ * focus, a row that went just clears the mark. So focus never falls to
+ * `<body>` because the row it was on is gone.
+ */
+export function focusSurvivor<K>(
+  before: readonly K[],
+  after: readonly K[],
+  current: K | null,
+  holdsFocus: boolean,
+): K | null {
+  if (current !== null && after.includes(current)) return current;
+  if (!holdsFocus) return null;
+  if (current !== null) {
+    const stays = new Set(after);
+    const idx = before.indexOf(current);
+    if (idx !== -1) {
+      for (let i = idx + 1; i < before.length; i++) if (stays.has(before[i]!)) return before[i]!;
+      for (let i = idx - 1; i >= 0; i--) if (stays.has(before[i]!)) return before[i]!;
+    }
+  }
+  return after[0] ?? null;
 }
 
 /**

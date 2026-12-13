@@ -45,7 +45,14 @@ import {
 } from "../src/digest-lens.js";
 import { receiptSegments, REOPEN_WINDOW_MS, type DigestReceipt } from "../src/digest-receipt.js";
 import { quoteRepeatsDescription, shortPublished } from "../src/page-facts.js";
-import { clockRange, dayAndClock, hostInitial, sendMessage } from "./lib.js";
+import {
+  clockRange,
+  createFocusClaim,
+  dayAndClock,
+  hostInitial,
+  sendMessage,
+  type FocusClaim,
+} from "./lib.js";
 
 export interface DigestPanelHost {
   /** Show a result, with Undo when `undo` is given. */
@@ -420,8 +427,8 @@ export class DigestPanel {
   private showClosed = false;
   private busy = false;
   private active = false;
-  /** DOM focus was last inside the panel, so a re-render puts it back on the focused row. */
-  private focusInside = false;
+  /** Whether a re-render puts DOM focus back on the focused row (lib.ts `createFocusClaim`). */
+  private readonly focusClaim: FocusClaim;
   private pane: HTMLElement | null = null;
   private tabsTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -429,15 +436,7 @@ export class DigestPanel {
     this.root = root;
     this.host = host;
     this.watchTabs();
-    root.addEventListener("focusin", () => {
-      this.focusInside = true;
-    });
-    // A removed element reports no related target; only focus that really
-    // went somewhere else outside the panel ends its claim.
-    root.addEventListener("focusout", (e) => {
-      const to = e.relatedTarget;
-      if (to instanceof Node && !root.contains(to)) this.focusInside = false;
-    });
+    this.focusClaim = createFocusClaim(root);
   }
 
   /**
@@ -493,8 +492,10 @@ export class DigestPanel {
     this.showClosed = false;
   }
 
-  setActive(active: boolean): void {
+  /** `takeFocus`: the view switch hands DOM focus over to this panel. */
+  setActive(active: boolean, takeFocus = false): void {
     this.active = active;
+    if (active && takeFocus) this.focusClaim.take();
     if (active) void this.refresh();
   }
 
@@ -534,11 +535,7 @@ export class DigestPanel {
 
   private render(): void {
     const view = this.view;
-    const hadFocus =
-      this.focusInside &&
-      (this.root.contains(document.activeElement) ||
-        document.activeElement === document.body ||
-        document.activeElement === null);
+    const hadFocus = this.focusClaim.held();
     const focusKey = (document.activeElement as HTMLElement | null)?.dataset?.focusKey;
     if (!view) {
       this.pane = null;

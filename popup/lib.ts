@@ -582,6 +582,54 @@ export function createPressGate(
   };
 }
 
+/** Whether DOM focus is a region's to put back after it rebuilds. */
+export interface FocusClaim {
+  /**
+   * Focus is in the region, or fell to `<body>` from it: a removed, hidden or
+   * disabled element drops focus there without saying where it went, and an
+   * async rebuild can land after that has happened.
+   */
+  held(): boolean;
+  /** The region takes focus over, as a view switch hands it on. */
+  take(): void;
+  /**
+   * The region takes focus over from `control` if it has it: a list action
+   * (Dedup, Devour) disables the button that started it, and a disabled button
+   * drops focus to `<body>` on Chrome.
+   */
+  takeFrom(control: Element): void;
+}
+
+/**
+ * Track whether focus last went into `root` rather than somewhere else. Every
+ * list that rebuilds itself (the tab lists, Digest, Recent) asks this, so focus
+ * survives a rebuild in every pane and never stays on `<body>`.
+ */
+export function createFocusClaim(root: HTMLElement): FocusClaim {
+  let inside = false;
+  root.addEventListener("focusin", () => {
+    inside = true;
+  });
+  // A removed element reports no related target; only focus that really went
+  // somewhere else outside the region ends its claim.
+  root.addEventListener("focusout", (e) => {
+    const to = e.relatedTarget;
+    if (to instanceof Node && !root.contains(to)) inside = false;
+  });
+  return {
+    held() {
+      const active = document.activeElement;
+      return inside && (active === null || active === document.body || root.contains(active));
+    },
+    take() {
+      inside = true;
+    },
+    takeFrom(control) {
+      if (document.activeElement === control) inside = true;
+    },
+  };
+}
+
 /**
  * Take closed tabs' rows out of `list` in place and return `tabs` without them.
  * Call it only once the browser has closed the tabs: it is the list catching

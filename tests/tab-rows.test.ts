@@ -3,6 +3,7 @@ import type { PopupTab } from "../src/background.js";
 import {
   ageTitle,
   focusAfterClose,
+  focusSurvivor,
   rowLabel,
   stepFocus,
   stepGroup,
@@ -64,6 +65,34 @@ describe("focusAfterClose", () => {
   test("leaves focus alone when the focused row is not closing", () => {
     expect(focusAfterClose(ids, 1, [3])).toBe(1);
     expect(focusAfterClose(ids, null, [3])).toBeNull();
+  });
+});
+
+describe("focusSurvivor", () => {
+  const before = [1, 2, 3, 4, 5];
+  test("a row still listed keeps focus", () => {
+    expect(focusSurvivor(before, [1, 3, 5], 3, true)).toBe(3);
+    expect(focusSurvivor(before, [1, 3, 5], 3, false)).toBe(3);
+  });
+
+  test("a gone row hands focus to its next surviving neighbour, else the previous", () => {
+    expect(focusSurvivor(before, [1, 4, 5], 2, true)).toBe(4);
+    expect(focusSurvivor(before, [1, 2], 4, true)).toBe(2);
+    expect(focusSurvivor(before, [], 4, true)).toBeNull();
+  });
+
+  test("a list holding focus with no row marked, or an unknown one, marks its first", () => {
+    expect(focusSurvivor(before, [2, 3], null, true)).toBe(2);
+    expect(focusSurvivor([], [7, 8], 4, true)).toBe(7);
+  });
+
+  test("without focus, a gone row clears the mark and nothing is marked anew", () => {
+    expect(focusSurvivor(before, [1, 3], 2, false)).toBeNull();
+    expect(focusSurvivor(before, [1, 3], null, false)).toBeNull();
+  });
+
+  test("works for any key, as Recent's event keys", () => {
+    expect(focusSurvivor(["a", "b", "c"], ["a", "c"], "b", true)).toBe("c");
   });
 });
 
