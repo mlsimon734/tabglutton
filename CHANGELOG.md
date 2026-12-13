@@ -133,8 +133,9 @@ with `bunx tabglutton-gullet skill install claude` or `codex`.
   opened in a new tab is recorded with when it was first opened and the tab it was opened from,
   such as the feed a post came from. An agent's tab list shows both, so a tab opened days ago
   and glanced at today no longer looks new, and a post can be read together with the feed it
-  came from. Pages that were already open, and restored tabs, show nothing rather than a guess.
-  Nothing new is asked of the browser. ([#81](https://github.com/mlsimon734/tabglutton/issues/81))
+  came from. Pages that were already open, and restored tabs (at startup or reopened later),
+  show nothing rather than a guess, and a tab's age is the browser's own record of its last
+  use whenever it keeps one. Nothing new is asked of the browser. ([#81](https://github.com/mlsimon734/tabglutton/issues/81))
 - **An agent's read of a very long page no longer fills its context.** `tab_read` returns at
   most 50,000 characters of markdown by default, cut on a paragraph or line break, and says so
   with `truncated` and the page's full length; an agent that wants the whole of one page passes

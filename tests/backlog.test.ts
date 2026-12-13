@@ -53,9 +53,13 @@ const close = (overrides: Partial<LastClose> = {}): LastClose => ({
 });
 
 describe("tabIdleMs", () => {
-  test("is the time since the later of last use and opening", () => {
-    expect(tabIdleMs({ lastAccessed: NOW - 5 * DAY, openedAt: NOW - DAY }, NOW)).toBe(DAY);
+  test("is the time since the browser's last use, which the ledger never makes younger", () => {
+    expect(tabIdleMs({ lastAccessed: NOW - 40 * DAY, openedAt: NOW }, NOW)).toBe(40 * DAY);
     expect(tabIdleMs({ lastAccessed: NOW - DAY, openedAt: NOW - 5 * DAY }, NOW)).toBe(DAY);
+  });
+
+  test("falls back to the opening only when the browser reports no use", () => {
+    expect(tabIdleMs({ lastAccessed: 0, openedAt: NOW - DAY }, NOW)).toBe(DAY);
   });
 
   test("is null when neither is known", () => {
@@ -115,8 +119,13 @@ describe("backlogHeadline", () => {
   });
 
   test("a recently opened page is not untouched for lack of a recorded use", () => {
-    const t = tab(1, { lastAccessed: NOW - 90 * DAY, openedAt: NOW - DAY });
+    const t = tab(1, { lastAccessed: 0, openedAt: NOW - DAY });
     expect(backlogHeadline([t], null, 0, null, NOW).counts).toBe("1 tab");
+  });
+
+  test("a tab the browser last saw used 90 days ago stays untouched whatever the ledger says", () => {
+    const t = tab(1, { lastAccessed: NOW - 90 * DAY, openedAt: NOW - DAY });
+    expect(backlogHeadline([t], null, 0, null, NOW).counts).toBe("1 tab · 1 untouched in a month");
   });
 
   test("a waiting digest outranks duplicates and an undo", () => {

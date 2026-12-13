@@ -736,10 +736,12 @@ browser.tabs.onReplaced.addListener((added, removed) => {
 });
 
 onTabUpdated(
-  (tabId, changeInfo) => {
+  (tabId, changeInfo, tab) => {
     const url = changeInfo.url;
     if (url === undefined) return;
-    void settingsReady.then(() => recordTabUrl(tabId, url, normalizeOptsFrom(settings)));
+    void settingsReady.then(() =>
+      recordTabUrl(tabId, url, tab.lastAccessed, normalizeOptsFrom(settings)),
+    );
   },
   ["url"],
 );

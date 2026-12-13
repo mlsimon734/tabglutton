@@ -6,19 +6,23 @@ import {
   GRACE_PERIOD_MS,
   inGrace,
   isFreshOpen,
+  lastTouched,
   lookupPage,
   PAGE_RECORD_MAX_AGE_MS,
   parsePageLedger,
   parsePendingOpens,
   PENDING_OPEN_TTL_MS,
   pruneDue,
+  RESTORE_SLACK_MS,
   pruneLedger,
   STARTUP_QUIET_MS,
+  usedBeforeCreated,
   type PageLedger,
   type ProvenanceEvent,
   type ProvenanceState,
 } from "../src/page-ledger.js";
 
+const DAY = 24 * 60 * 60_000;
 const FEED = "https://x.com/home";
 const POST = "https://example.com/post?utm_source=x";
 
@@ -131,6 +135,53 @@ describe("isFreshOpen", () => {
     expect(isFreshOpen({ discarded: true }, 100_000, 0)).toBe(false);
     expect(isFreshOpen({}, STARTUP_QUIET_MS - 1, 0)).toBe(false);
   });
+
+  test("a tab that arrives already used is a restore, whenever in the session", () => {
+    const now = 100 * DAY;
+    expect(isFreshOpen({ lastAccessed: now - 40 * DAY }, now, 0)).toBe(false);
+    expect(isFreshOpen({ lastAccessed: now - 5 }, now, 0)).toBe(true);
+    expect(isFreshOpen({ lastAccessed: now - RESTORE_SLACK_MS }, now, 0)).toBe(true);
+  });
+});
+
+describe("usedBeforeCreated", () => {
+  test("only a use older than the slack counts; an unknown one says nothing", () => {
+    expect(usedBeforeCreated(1_000, 1_000 + RESTORE_SLACK_MS + 1)).toBe(true);
+    expect(usedBeforeCreated(1_000, 1_000 + RESTORE_SLACK_MS)).toBe(false);
+    expect(usedBeforeCreated(5_000, 1_000)).toBe(false);
+    expect(usedBeforeCreated(undefined, 100 * DAY)).toBe(false);
+    expect(usedBeforeCreated(0, 100 * DAY)).toBe(false);
+  });
+});
+
+describe("restored mid-session", () => {
+  const now = 100 * DAY;
+
+  test("a tab created carrying a 40-day-old use is not stamped", () => {
+    const state = run([
+      [{ type: "created", tabId: 7, lastAccessed: now - 40 * DAY }, now],
+      [{ type: "committed", tabId: 7, url: POST, lastAccessed: now - 40 * DAY }, now + 100],
+    ]);
+    expect(state.ledger.pages).toEqual({});
+    expect(state.pending.tabs).toEqual({});
+  });
+
+  test("a tab restored into after its creation is caught when its URL commits", () => {
+    const state = run([
+      [{ type: "created", tabId: 7, lastAccessed: now }, now],
+      [{ type: "committed", tabId: 7, url: POST, lastAccessed: now - 40 * DAY }, now + 100],
+    ]);
+    expect(state.ledger.pages).toEqual({});
+    expect(state.pending.tabs).toEqual({});
+  });
+
+  test("a new background tab, never focused, is stamped at its creation", () => {
+    const state = run([
+      [{ type: "created", tabId: 7, lastAccessed: now + 6 }, now + 50],
+      [{ type: "committed", tabId: 7, url: POST, lastAccessed: now + 6 }, now + 900],
+    ]);
+    expect(lookupPage(state.ledger, POST, {})).toEqual({ firstSeen: now + 50 });
+  });
 });
 
 describe("pruneLedger", () => {
@@ -182,12 +233,21 @@ describe("parsing what storage holds", () => {
   });
 });
 
-describe("inGrace", () => {
-  const now = 10 * GRACE_PERIOD_MS;
-  test("a tab used or opened within the day is in grace; one with neither time is not", () => {
+describe("lastTouched and inGrace", () => {
+  const now = 100 * GRACE_PERIOD_MS;
+  test("the browser's last use wins; the ledger's opening only fills its absence", () => {
+    expect(lastTouched({ lastAccessed: now - 40 * DAY, openedAt: now })).toBe(now - 40 * DAY);
+    expect(lastTouched({ lastAccessed: now, openedAt: now - 40 * DAY })).toBe(now);
+    expect(lastTouched({ openedAt: now - DAY })).toBe(now - DAY);
+    expect(lastTouched({ lastAccessed: 0, openedAt: now - DAY })).toBe(now - DAY);
+    expect(lastTouched({})).toBeUndefined();
+  });
+
+  test("a tab touched within the day is in grace; an old use is not rescued by openedAt", () => {
     expect(inGrace({ lastAccessed: now - 1_000 }, now)).toBe(true);
+    expect(inGrace({ openedAt: now - 60_000 }, now)).toBe(true);
     expect(inGrace({ lastAccessed: now - 2 * GRACE_PERIOD_MS, openedAt: now - 60_000 }, now)).toBe(
-      true,
+      false,
     );
     expect(inGrace({ lastAccessed: now - GRACE_PERIOD_MS }, now)).toBe(false);
     expect(inGrace({}, now)).toBe(false);

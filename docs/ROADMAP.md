@@ -204,7 +204,8 @@ moved to the keep side and to the number of decisions.
    experiment below. Without it, chains fall back to page links, which cost a read.
    _0.5.5: built ahead of that experiment. The page ledger records `openedAt` and
    `openedFrom`, `tabs_list` carries them, and the skill applies chains and the grace period
-   from them. Which tab events it rests on is unmeasured (`ENGINEERING.md` §Page ledger)._
+   from them. Its tab events were measured on Firefox 161, not on Zen or Chrome
+   (`ENGINEERING.md` §Page ledger)._
 5. **Review by site and by topic in the Digest panel.** The decision unit is the honest group;
    rows inside it can still be unticked or moved, as now. Receipts (0.5.2) count those moves.
    _0.5.5: built. A Verdict | Site | Topic switch, and a whole group moved to one fate in one
@@ -243,8 +244,9 @@ most half the time of a comparable Devour session. Missing it stops panel invest
 3. **Chrome `lastAccessed`.** Believed to need Chrome 121; the build's floor is 120. Unverified.
 
 The Zen ordering measurement (`tabs.move`, `tabGroups.move`, collapse) moves with #121 and is
-not on this path. As of 2026-12-12 none of the three has run, and the code the first two were
-to gate is built (Decisions).
+not on this path. As of 2026-12-12 none of the three has run on Zen or Chrome (experiment
+2's Firefox half ran: `ENGINEERING.md` §Page ledger), and the code the first two were to gate
+is built (Decisions).
 
 ## What kills it
 

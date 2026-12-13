@@ -85,7 +85,8 @@ function afterCreated(tabId: number): Promise<void> {
 /**
  * `tabs.onCreated`. The opener is asked for now, because it may be closed by
  * the time this tab commits a URL. A tab created discarded is never an open, so
- * its opener is not looked up.
+ * its opener is not looked up. `lastAccessed` goes in as the tab arrived: a
+ * restored tab already carries its old one (`usedBeforeCreated`).
  */
 export function recordTabCreated(tab: browser.tabs.Tab, opts: NormalizeOpts): Promise<void> {
   const tabId = tab.id;
@@ -104,6 +105,7 @@ export function recordTabCreated(tab: browser.tabs.Tab, opts: NormalizeOpts): Pr
         type: "created",
         tabId,
         ...(tab.discarded === true ? { discarded: true } : {}),
+        ...(tab.lastAccessed !== undefined ? { lastAccessed: tab.lastAccessed } : {}),
         ...(openerUrl !== undefined ? { openerUrl } : {}),
       },
       opts,
@@ -129,11 +131,23 @@ export async function recordTabRemoved(tabId: number, opts: NormalizeOpts): Prom
   return record({ type: "removed", tabId }, opts);
 }
 
-/** `tabs.onUpdated` with a `url` change. Only a web URL can commit an open. */
-export async function recordTabUrl(tabId: number, url: string, opts: NormalizeOpts): Promise<void> {
+/**
+ * `tabs.onUpdated` with a `url` change. Only a web URL can commit an open.
+ * `lastAccessed` is the tab's as the URL committed, so a tab restored into
+ * after its creation is caught here.
+ */
+export async function recordTabUrl(
+  tabId: number,
+  url: string,
+  lastAccessed: number | undefined,
+  opts: NormalizeOpts,
+): Promise<void> {
   if (ledgerKey(url, opts) === null) return;
   await afterCreated(tabId);
-  return record({ type: "committed", tabId, url }, opts);
+  return record(
+    { type: "committed", tabId, url, ...(lastAccessed !== undefined ? { lastAccessed } : {}) },
+    opts,
+  );
 }
 
 /**

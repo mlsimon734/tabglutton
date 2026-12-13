@@ -207,8 +207,8 @@ takes the fill; in the full view Dedup is never filled.
 - Tab row (`.tab`, rendered by `popup/tab-rows.ts` for both surfaces) — a six-column grid:
   checkbox, favicon (letter fallback), title + URL, marks, age, actions. The last three
   columns are fixed or right-aligned and always present, so pins, `keep` pills and ages line
-  up down the list. The age column says how long since the tab was used or opened (`7h`,
-  `3d`, `2mo`), with a hollow dot when the tab is unloaded; an unloaded tab's favicon drops
+  up down the list. The age column says how long since the tab was last used, or opened
+  where the browser reports no use (`7h`, `3d`, `2mo`), with a hollow dot when the tab is unloaded; an unloaded tab's favicon drops
   to 50%, its title never dims. Hover is a tint only; the 2px accent bar and `--focus-tint`
   belong to `.focused`, the row the keys act on, so the two never look alike. Marks are
   lowercase words on a tint with no border. A lone tab's group header is just its host.

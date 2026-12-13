@@ -75,8 +75,10 @@ what this whole product exists to save.
    - `clipped: "verified"` means the page was filed and something saw it land. It closes:
      "Already filed (clip verified)." `"launched"` was handed over but never seen to land, so
      judge it normally, and say so in the reason if you close it.
-   - **The grace period.** Skip a tab when the newer of its `lastAccessed` and `openedAt` is
-     within the last 24 hours, unless the user asked for it. It is in use, not backlog, and it
+   - **The grace period.** Skip a tab whose `lastAccessed` is within the last 24 hours, or,
+     when it has no `lastAccessed`, whose `openedAt` is, unless the user asked for it. Never
+     let a recent `openedAt` outweigh an old `lastAccessed`: the browser's last use is the
+     measurement. It is in use, not backlog, and it
      comes up in tomorrow's run if nothing happens to it.
    - **Chains.** When a tab's `url` equals another tab's `openedFrom`, the first is an
      aggregator (a post, a feed, a comments page) and the second is what it led to. Judge

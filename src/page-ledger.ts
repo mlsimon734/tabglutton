@@ -75,10 +75,19 @@ export const PENDING_OPEN_TTL_MS = 10 * 60_000;
 /**
  * Tabs created this soon after a session's first event are taken as session
  * restore, not as opens: a restore that fires `onCreated` would otherwise
- * stamp every restored tab as opened just now. Unmeasured whether either
- * engine fires it for restored tabs at all (docs/ENGINEERING.md §Page ledger).
+ * stamp every restored tab as opened just now (docs/ENGINEERING.md §Page ledger).
  */
 export const STARTUP_QUIET_MS = 15_000;
+
+/**
+ * How long before its own creation a tab may report its last use and still be
+ * a new tab. A new tab's `lastAccessed` is its creation time (Zen: 5 to 8 ms
+ * after it) and only moves forward; this covers the time between the browser
+ * creating the tab and the ledger applying the event, a worker woken for it
+ * included. A restored tab last used within this window is stamped late by at
+ * most that much.
+ */
+export const RESTORE_SLACK_MS = 60_000;
 
 /**
  * A record no open tab matches is dropped after this long. Never pruned by age
@@ -89,7 +98,7 @@ export const PAGE_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60_000;
 /** How often the prune runs. */
 export const PAGE_LEDGER_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 
-/** The one-day grace period (docs/ROADMAP.md): a tab used or opened since is not backlog. */
+/** The one-day grace period (docs/ROADMAP.md): a tab touched since is not backlog. */
 export const GRACE_PERIOD_MS = 24 * 60 * 60_000;
 
 function isWebUrl(url: string | undefined): url is string {
@@ -106,26 +115,53 @@ export function emptyProvenance(): ProvenanceState {
 }
 
 /**
+ * Whether a tab reports a use from before it was created, which only a
+ * restored tab can: session restore (reopen a closed tab or window, Restore
+ * Previous Session) hands the tab its old `lastAccessed`. Unknown (absent or
+ * 0, as on Chrome before 121) says nothing either way.
+ */
+export function usedBeforeCreated(lastAccessed: number | undefined, createdAt: number): boolean {
+  return (
+    lastAccessed !== undefined && lastAccessed > 0 && createdAt - lastAccessed > RESTORE_SLACK_MS
+  );
+}
+
+/**
  * Whether a newly created tab is an open worth recording. A tab created
  * discarded is a restored or lazily reopened page, not one the user just
- * opened; so is anything in the first moments of a session (`STARTUP_QUIET_MS`).
+ * opened; so is anything in the first moments of a session (`STARTUP_QUIET_MS`),
+ * and any tab that arrives already used (`usedBeforeCreated`).
  */
 export function isFreshOpen(
-  tab: { discarded?: boolean },
+  tab: { discarded?: boolean; lastAccessed?: number },
   now: number,
   sessionStart: number,
 ): boolean {
-  return tab.discarded !== true && now - sessionStart >= STARTUP_QUIET_MS;
+  return (
+    tab.discarded !== true &&
+    now - sessionStart >= STARTUP_QUIET_MS &&
+    !usedBeforeCreated(tab.lastAccessed, now)
+  );
 }
 
 export type ProvenanceEvent =
   /** The background woke: the session's start is now, unless already known. */
   | { type: "wake" }
-  /** `discarded` as the tab was created; see `isFreshOpen`. */
-  | { type: "created"; tabId: number; discarded?: boolean; openerUrl?: string }
+  /** `discarded` and `lastAccessed` as the tab was created; see `isFreshOpen`. */
+  | {
+      type: "created";
+      tabId: number;
+      discarded?: boolean;
+      lastAccessed?: number;
+      openerUrl?: string;
+    }
   | { type: "replaced"; added: number; removed: number }
   | { type: "removed"; tabId: number }
-  | { type: "committed"; tabId: number; url: string }
+  /**
+   * `lastAccessed` as the URL committed: a tab restored into after it was
+   * created (Firefox's `setTabState`) shows its old use only now.
+   */
+  | { type: "committed"; tabId: number; url: string; lastAccessed?: number }
   | { type: "prune"; openKeys: ReadonlySet<string> };
 
 function withoutTab(pending: PendingOpens, tabId: number): PendingOpens {
@@ -206,7 +242,10 @@ export function applyProvenance(
       // Still blank or on a non-web page: the open waits for its real address.
       if (!open || key === null) return next;
       const pendingAfter = withoutTab(next.pending, event.tabId);
-      if (key in next.ledger.pages) return { ...next, pending: pendingAfter };
+      // A restored page is not an open: its date stays unknown, never guessed.
+      if (key in next.ledger.pages || usedBeforeCreated(event.lastAccessed, open.createdAt)) {
+        return { ...next, pending: pendingAfter };
+      }
       return {
         ledger: { ...next.ledger, pages: { ...next.ledger.pages, [key]: recordFor(open) } },
         pending: pendingAfter,
@@ -306,16 +345,32 @@ export interface LedgerTab {
 }
 
 /**
- * Whether a tab is inside the one-day grace period: used or opened within
- * `graceMs`. A tab with neither time known is not in it.
+ * When a tab was last touched: the browser's `lastAccessed` whenever it reports
+ * one, and the ledger's `openedAt` only where it reports none (Chrome before
+ * 121). Never the later of the two: the browser measures use, while `openedAt`
+ * is the page's first sighting in any tab, so it can only fill a gap, never
+ * make a tab younger than the browser says. A tab opened in the background and
+ * never focused needs no help where the browser dates its `lastAccessed` at
+ * creation, as Gecko does (docs/ENGINEERING.md §Page ledger).
+ */
+export function lastTouched(tab: {
+  lastAccessed?: number | undefined;
+  openedAt?: number | undefined;
+}): number | undefined {
+  return tab.lastAccessed !== undefined && tab.lastAccessed > 0 ? tab.lastAccessed : tab.openedAt;
+}
+
+/**
+ * Whether a tab is inside the one-day grace period: touched (`lastTouched`)
+ * within `graceMs`. A tab with neither time known is not in it.
  */
 export function inGrace(
   tab: Pick<LedgerTab, "lastAccessed" | "openedAt">,
   now: number,
   graceMs: number = GRACE_PERIOD_MS,
 ): boolean {
-  const latest = Math.max(tab.lastAccessed ?? -Infinity, tab.openedAt ?? -Infinity);
-  return now - latest < graceMs;
+  const touched = lastTouched(tab);
+  return touched !== undefined && now - touched < graceMs;
 }
 
 export interface Chain {

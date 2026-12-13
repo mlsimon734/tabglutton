@@ -5,6 +5,7 @@
 
 import type { PopupTab } from "../src/background.js";
 import type { DigestSummary } from "../src/digest.js";
+import { lastTouched } from "../src/page-ledger.js";
 import type { RecentDay } from "../src/recent.js";
 import { closedByText } from "../src/recent.js";
 import type { CloseOrigin } from "../src/undo-log.js";
@@ -13,23 +14,22 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** A tab nobody has used or opened for this long counts as untouched. */
+/** A tab nobody has touched (`lastTouched`) for this long counts as untouched. */
 export const UNTOUCHED_MS = 30 * DAY;
 /** How long after a close the popup still offers its Undo. */
 export const UNDO_OFFER_MS = 10 * MINUTE;
 
 /**
- * How long a tab has sat since anyone last used or opened it, or null when the
- * browser and the ledger know neither. The later of the two, as the grace
- * period reads it (`inGrace`): a page opened today is not old because the
- * browser has no use recorded for it.
+ * How long a tab has sat since it was last touched (`lastTouched`, the same
+ * time the grace period reads), or null when the browser and the ledger know
+ * neither. The ledger never makes a tab younger than the browser says.
  */
 export function tabIdleMs(
   tab: Pick<PopupTab, "lastAccessed" | "openedAt">,
   now: number,
 ): number | null {
-  const latest = Math.max(tab.lastAccessed > 0 ? tab.lastAccessed : 0, tab.openedAt ?? 0);
-  return latest > 0 ? Math.max(0, now - latest) : null;
+  const touched = lastTouched(tab);
+  return touched !== undefined && touched > 0 ? Math.max(0, now - touched) : null;
 }
 
 /** "now", "5h", "3d", "2w", "4mo", "1y": short enough for a fixed column. */
