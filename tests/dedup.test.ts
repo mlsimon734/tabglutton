@@ -1,5 +1,11 @@
 import { describe, test, expect } from "bun:test";
-import { groupDuplicates, pickKeeper, zenStandIns, type Tab } from "../src/dedup.js";
+import {
+  groupDuplicates,
+  pickKeeper,
+  zenMirrorCopies,
+  zenStandIns,
+  type Tab,
+} from "../src/dedup.js";
 
 function makeTab(partial: Partial<Tab>): Tab {
   return partial as Tab;
@@ -386,5 +392,48 @@ describe("zenStandIns", () => {
       makeTab({ id: 2, windowId: 1, index: 0, url: "https://a.com/" }),
     ];
     expect(zenStandIns(tabs).size).toBe(0);
+  });
+});
+
+describe("zenMirrorCopies", () => {
+  test("lists a page once when its copies agree, and leaves every disagreeing index whole", () => {
+    // Only P4 (index 15) has two copies on one address: 6 discarded in window
+    // 17, 19 loaded in window 65, so 19 is listed. ESS, PIN, D2, P2 and P5 have
+    // a copy on an old address, so both copies stay; the settings page is not
+    // a web page; blank copies are stand-ins, not mirrors.
+    expect([...zenMirrorCopies(ZEN_SYNCED, {})]).toEqual([6]);
+  });
+
+  test("after a session restore every page is listed once", () => {
+    const restored = [0, 4, 5, 6].flatMap((index) => [
+      zen(100 + index, 3, index, `R${index}`, `Page ${index}`, 1792574216581, true),
+      zen(200 + index, 9, index, `R${index}`, `Page ${index}`, 1792574216581, true),
+    ]);
+    // Every copy discarded with equal lastAccessed: the first window's stays.
+    expect([...zenMirrorCopies(restored, {})].sort((a, b) => a - b)).toEqual([200, 204, 205, 206]);
+  });
+
+  test("keeps the active copy, then a loaded one, then the most recent", () => {
+    const at = (id: number, windowId: number, extra: Partial<Tab>) =>
+      makeTab({ id, windowId, index: 0, url: "https://a.com/x", ...extra });
+    expect([
+      ...zenMirrorCopies([at(1, 1, { lastAccessed: 9 }), at(2, 2, { active: true })], {}),
+    ]).toEqual([1]);
+    expect([
+      ...zenMirrorCopies([at(1, 1, { lastAccessed: 9, discarded: true }), at(2, 2, {})], {}),
+    ]).toEqual([1]);
+    expect([
+      ...zenMirrorCopies([at(1, 1, { lastAccessed: 9 }), at(2, 2, { lastAccessed: 3 })], {}),
+    ]).toEqual([2]);
+  });
+
+  // The kept copy is what an agent closes, and its URL is what the undo log
+  // records: collapsing only agreeing copies is what makes that the page's own.
+  test("the copy kept carries the page's address, never a stale one", () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, index: 2, url: "https://a.com/old", lastAccessed: 9 }),
+      makeTab({ id: 2, windowId: 2, index: 2, url: "https://a.com/new", lastAccessed: 1 }),
+    ];
+    expect(zenMirrorCopies(tabs, {}).size).toBe(0);
   });
 });

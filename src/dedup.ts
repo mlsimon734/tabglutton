@@ -140,6 +140,58 @@ export function zenStandIns(windows: readonly StandInTab[]): Set<number> {
   return ids;
 }
 
+/** What `zenMirrorCopies` reads of a tab. */
+export type MirrorTab = StandInTab &
+  Pick<DedupTab, "active" | "lastAccessed"> & { discarded?: boolean };
+
+/**
+ * The ids of Zen's mirrored copies that a listing should leave out, so each
+ * page is listed once. Pinned, discarded and grouped pages' copies report the
+ * page's real URL rather than `about:blank` (docs/ENGINEERING.md §Zen window
+ * sync), so `zenStandIns` cannot see them, and a listing of every window
+ * counted each such page once per window — and an agent pairing by URL took the
+ * copies for duplicates, when closing either closes the page everywhere.
+ *
+ * Dedup's pairing, applied to a listing: the web tabs at one index across
+ * windows are one page when every copy there normalizes to one key. The copy
+ * kept is the one an agent can do most with — the active one, then a loaded
+ * one, then the most recently used — and the rest are left out. Since every
+ * copy reports the same page, the kept one's URL is what a close of it records.
+ * An index whose copies disagree (one shows the address its page has left, or
+ * a page outside the web) is left whole, as Dedup leaves it: listing a page
+ * twice is the safe mistake. `about:blank` copies are stand-ins and say
+ * nothing. Pass every window's tabs, and only on Zen.
+ */
+export function zenMirrorCopies(windows: readonly MirrorTab[], opts: NormalizeOpts): Set<number> {
+  const atIndex = new Map<number, MirrorTab[]>();
+  for (const tab of windows) {
+    if (tab.id === undefined || tab.url === undefined || tab.url === "about:blank") continue;
+    let copies = atIndex.get(tab.index);
+    if (!copies) atIndex.set(tab.index, (copies = []));
+    copies.push(tab);
+  }
+  const rank = (t: MirrorTab): number[] => [
+    t.active ? 1 : 0,
+    t.discarded ? 0 : 1,
+    t.lastAccessed ?? 0,
+  ];
+  const ids = new Set<number>();
+  for (const copies of atIndex.values()) {
+    if (copies.length < 2) continue;
+    const keys = new Set(copies.map((t) => webKey(t.url, opts) ?? NOT_WEB));
+    if (keys.size !== 1 || keys.has(NOT_WEB)) continue;
+    let kept = copies[0]!;
+    for (const t of copies) {
+      const r = rank(t);
+      const best = rank(kept);
+      const i = r.findIndex((v, k) => v !== best[k]);
+      if (i !== -1 && r[i]! > best[i]!) kept = t;
+    }
+    for (const t of copies) if (t !== kept) ids.add(t.id!);
+  }
+  return ids;
+}
+
 /**
  * Duplicate sets among `tabs`, one tab per page, so a set's length less one is
  * the number of pages Dedup closes. Pass `syncedWindows` (every window's tabs)

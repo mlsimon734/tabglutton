@@ -70,7 +70,7 @@ import { clipDestinationFor, normalizeOptsFrom, type Settings } from "./storage.
 import { CLIP_ORIGINS, DOWNLOADS_REMEDY, downloadsGrant, hasOrigins } from "./permissions.js";
 import { IS_CHROME } from "./target.js";
 import { isZen } from "./browser-info.js";
-import { zenStandIns } from "./dedup.js";
+import { zenMirrorCopies, zenStandIns } from "./dedup.js";
 import { closeTabs, queryAllTabs, tabUrl, undoClose } from "./tab-close.js";
 
 /**
@@ -454,17 +454,19 @@ export class BridgeMethodRunner {
     const listed = currentWindow
       ? await browser.tabs.query({ currentWindow: true })
       : await queryAllTabs();
+    const opts = normalizeOptsFrom(this.deps.getSettings());
     // On Zen, a page's copy in a window not showing it is left out: closing it
     // would close the page, which is listed under the window that shows it. The
     // page sits in another window, so a current-window listing still needs them.
-    const standIns = (await isZen())
-      ? zenStandIns(currentWindow ? await queryAllTabs() : listed)
-      : null;
-    const tabs = standIns
-      ? listed.filter((t) => t.id === undefined || !standIns.has(t.id))
-      : listed;
+    // A listing of every window also lists a page once, not once per window
+    // (`zenMirrorCopies`); a current-window listing has one copy of each already.
+    let tabs = listed;
+    if (await isZen()) {
+      const left = zenStandIns(currentWindow ? await queryAllTabs() : listed);
+      if (!currentWindow) for (const id of zenMirrorCopies(listed, opts)) left.add(id);
+      tabs = listed.filter((t) => t.id === undefined || !left.has(t.id));
+    }
     const memory = await loadClipMemory();
-    const opts = normalizeOptsFrom(this.deps.getSettings());
     const mapped = tabs
       .map((tab) => toBridgeTab(tab, memory, opts))
       .filter((t): t is BridgeTab => t !== null);

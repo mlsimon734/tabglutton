@@ -48,6 +48,11 @@ All notable changes to Tabglutton are documented here.
   The popup, the full view and an agent's tab list now leave these copies out, and an agent
   asking to close one is told to close the page from the window that shows it.
   ([#117](https://github.com/mlsimon734/tabglutton/issues/117))
+- **On Zen with two windows, an agent sees each page once.** A pinned, unloaded or grouped
+  page's copy in the other window carries the page's real address, so an agent's tab list
+  showed it twice, counted it twice, and could take the copies for duplicates, when closing
+  either closes the page in both windows. Copies that agree on their address are now one row;
+  a page whose copies disagree is still listed per copy.
 - **Devour wakes a few unloaded tabs at a time.** It used to reload every unloaded tab in the
   selection at once, so a large selection could swamp the browser and time pages out. Now four
   load at a time, and the results still arrive in the order you selected the tabs.
