@@ -18,6 +18,7 @@ import {
   parseVaultOverride,
   selectTabs,
   TAB_CLIP_COLLECTION_CAPABILITY,
+  TABS_LIST_DOMAIN_CAPABILITY,
   TABS_LIST_DEFAULT_GROUP_LIMIT,
   TABS_LIST_DEFAULT_LIMIT,
   TABS_LIST_MAX_LIMIT,
@@ -149,7 +150,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
       `Already-filed pages carry \`clipped\`, from Tabglutton's own memory of what it has clipped — keyed by normalized URL, so it marks a page reached from a different link too. \`"launched"\` means the note was handed over without error; \`"verified"\` means something that can see the filesystem saw it land. **Neither says a note is on disk now** — notes get moved and deleted, and pages filed before this memory existed carry nothing at all. Treat it as a reason to skip tab_read, not as licence to close: ask the user first, as with any close.\n\n` +
       `A duplicate carries \`dupOf\`: the id of the tab holding the same page that Tabglutton's Dedup would keep (pinned, then active, then the address without tracking params, then the most recent). It is worked out over every tab before \`query\` and \`limit\`, so the keeper may not be in your result. Only a tab with \`dupOf\` has a surviving copy: never treat tabs as duplicates of each other on your own reading of their URLs. No \`dupOf\` means not known to be a duplicate (an older extension never sends it).\n\n` +
       `Backlogs are large, so this returns the ${TABS_LIST_DEFAULT_LIMIT} most recently accessed tabs by default and reports \`matched\` (how many the filter actually hit) plus \`truncated: true\` when there were more. Narrow with \`query\` rather than raising \`limit\` — a full listing of a thousand tabs will not fit in your context.\n\n` +
-      `Start a triage run with \`groupBy: "domain"\`: it returns one row per domain with tab, discarded, pinned and clipped counts instead of any tabs, which is a few hundred bytes for the whole backlog and tells you what to pass as \`query\` next.`,
+      `Start a triage run with \`groupBy: "domain"\`: it returns one row per domain with tab, discarded, pinned and clipped counts instead of any tabs, which is a few hundred bytes for the whole backlog and tells you what to pass as \`domain\` or \`query\` next.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -157,7 +158,12 @@ export const GULLET_TOOLS: readonly McpTool[] = [
         query: {
           type: "string",
           description:
-            'Case-insensitive filter over title and URL. Whitespace splits it into terms that must all match, in either field — "github pull" matches a tab titled "Pull request" at github.com. Do this before raising limit.',
+            'Case-insensitive substring filter over title and URL. Whitespace splits it into terms that must all match, in either field — "github pull" matches a tab titled "Pull request" at github.com. A substring, so "x.com" also matches netflix.com: pull one site with domain instead. Do this before raising limit.',
+        },
+        domain: {
+          type: "string",
+          description:
+            'Only tabs on this host, exactly as a groupBy: "domain" row names it: "x.com" matches x.com and www.x.com, never netflix.com, and "github.com" is not gist.github.com. Use this, not query, to pull one site. Combines with query.',
         },
         limit: {
           type: "integer",
@@ -829,6 +835,24 @@ function requireCollectionSupport(conn: ConnectionSummary, collection: unknown):
   );
 }
 
+/**
+ * Refuse a `domain` filter unless every targeted browser advertises it. An
+ * older extension ignores the key and applies `limit` to the whole backlog, so
+ * what came back would be a page of the wrong tabs that Gullet's own filter
+ * could not make whole.
+ */
+function requireDomainSupport(targets: readonly ConnectionSummary[]): void {
+  const old = targets.filter((c) => !c.capabilities?.includes(TABS_LIST_DOMAIN_CAPABILITY));
+  if (old.length === 0) return;
+  throw new BridgeRequestError(
+    "unsupported",
+    `${old.map((c) => c.label).join(" and ")} did not report support for domain, so nothing was ` +
+      "listed. Either its Tabglutton extension is too old, and updating it fixes this, or the " +
+      'extension is current and an older Gullet hub is still running, which `pkill -f "gullet.*--detached-hub"` ' +
+      'stops. Meanwhile, query "://<host>/" finds them, www. addresses aside.',
+  );
+}
+
 /** Reject only when a registry we could read proves the requested name is absent. */
 async function validateVaultOverride(ctx: ToolContext, raw: unknown): Promise<void> {
   // Shared with the extension so trimming, blank rejection, and the path-vs-name
@@ -873,6 +897,7 @@ async function tabsList(
 ): Promise<unknown> {
   const listParams = parseTabsListParams(params);
   const targets = selectAll(summaries, target);
+  if (listParams.domain !== undefined) requireDomainSupport(targets);
   // Each request carries its own catch, so this Promise.all can never reject:
   // one browser timing out must not throw away the listing another already
   // returned. A half-answer the agent can see the shape of beats no answer, and

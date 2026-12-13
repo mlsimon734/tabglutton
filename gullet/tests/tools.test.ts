@@ -2,6 +2,7 @@ import { describe, test, expect } from "bun:test";
 import {
   BridgeRequestError,
   TAB_CLIP_COLLECTION_CAPABILITY,
+  TABS_LIST_DOMAIN_CAPABILITY,
   type BridgeWireMethod,
 } from "../../src/bridge-protocol.js";
 import type { ObsidianVaultLookup } from "../src/obsidian-vaults.js";
@@ -367,6 +368,28 @@ describe("tab-scoped tools", () => {
     const result = await call("zotero_attach_pdf", { itemKey: "ABCD2345" });
     expect(payload(result)).toMatchObject({ error: "unsupported" });
     expect(JSON.stringify(payload(result))).toContain("update the extension");
+  });
+
+  // An older extension ignores `domain` and cuts its page from the whole
+  // backlog, so it is never asked.
+  test("tabs_list refuses domain unless every targeted browser advertises it", async () => {
+    const { call, sent } = caller([zen], () => ({ tabs: [] }));
+    const refused = await call("tabs_list", { domain: "x.com" });
+    expect(payload(refused)).toMatchObject({ error: "unsupported" });
+    expect(sent).toEqual([]);
+
+    const capable = { ...zen, capabilities: [TABS_LIST_DOMAIN_CAPABILITY] };
+    const ok = caller([capable], () => ({
+      tabs: [
+        { id: 1, title: "", url: "https://x.com/a", windowId: 1, index: 0 },
+        { id: 2, title: "", url: "https://netflix.com/", windowId: 1, index: 1 },
+      ],
+    }));
+    const listed = payload(await ok.call("tabs_list", { domain: "x.com" })) as {
+      tabs: Array<{ id: number }>;
+    };
+    expect(ok.sent[0]?.params).toMatchObject({ domain: "x.com" });
+    expect(listed.tabs.map((t) => t.id)).toEqual([1]);
   });
 
   // An older extension ignores `collection` and would file into the default

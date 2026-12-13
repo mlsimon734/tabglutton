@@ -32,6 +32,10 @@ All notable changes to Tabglutton are documented here.
   agent's tab list names the tab Dedup would keep in its place, worked out over every tab with
   the same rule Dedup uses, so an agent no longer proposes closing a "group of duplicates" that
   has no copy left to keep. The per-site summary also counts pinned and already-clipped tabs.
+- **An agent can list one site's tabs exactly.** `tabs_list` takes a `domain`, matched against
+  the host the way the per-site summary names it, so `x.com` no longer pulls in netflix.com and
+  dropbox.com the way a `query` of `x.com` does, and `github.com` is not gist.github.com. Gullet
+  asks for it only from an extension that supports it.
 
 ### Fixes
 

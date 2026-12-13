@@ -277,7 +277,16 @@ export interface BridgeError {
  * collection and report success.
  */
 export const TAB_CLIP_COLLECTION_CAPABILITY = "tab_clip.collection";
-export const EXTENSION_CAPABILITIES: readonly string[] = [TAB_CLIP_COLLECTION_CAPABILITY];
+/**
+ * `tabs_list.domain`: `tabs_list` honours `domain`. An older extension ignores
+ * it and applies `limit` to the unfiltered backlog, so the tabs it returns are
+ * a page cut from the wrong set, with a `matched` count Gullet cannot redo.
+ */
+export const TABS_LIST_DOMAIN_CAPABILITY = "tabs_list.domain";
+export const EXTENSION_CAPABILITIES: readonly string[] = [
+  TAB_CLIP_COLLECTION_CAPABILITY,
+  TABS_LIST_DOMAIN_CAPABILITY,
+];
 
 export interface ChallengeMessage {
   type: "challenge";
@@ -720,6 +729,12 @@ export interface TabsListParams {
    * whose title says "Pull request" and whose URL says github.com.
    */
   query?: string;
+  /**
+   * Only tabs on this host, as `groupBy: "domain"` names it (`tabDomain`): an
+   * exact match, so `x.com` is not netflix.com and `github.com` is not
+   * gist.github.com. A leading `www.` and letter case are ignored.
+   */
+  domain?: string;
   /** Max tabs (or domain groups) returned. Default {@link TABS_LIST_DEFAULT_LIMIT}. */
   limit?: number;
   /** Default "recent". */
@@ -826,9 +841,12 @@ function compareTabs(sort: TabsListSort): (a: BridgeTab, b: BridgeTab) => number
 export function filterTabs(tabs: readonly BridgeTab[], params: TabsListParams): BridgeTab[] {
   const includeHidden = params.includeHidden ?? true;
   const query = params.query?.trim() ?? "";
+  const domain = params.domain;
   return tabs.filter(
     (tab) =>
-      (includeHidden || tab.hidden !== true) && (query === "" || matchesTabQuery(tab, query)),
+      (includeHidden || tab.hidden !== true) &&
+      (domain === undefined || tabDomain(tab.url) === domain) &&
+      (query === "" || matchesTabQuery(tab, query)),
   );
 }
 
@@ -1474,6 +1492,7 @@ export function parseTabsListParams(raw: unknown): ResolvedTabsListParams {
   }
   const groupBy = obj.groupBy;
   if (groupBy !== undefined && groupBy !== "domain") badRequest(`groupBy must be "domain"`);
+  const domain = parseDomainFilter(obj.domain);
   const limit = obj.limit;
   if (limit !== undefined) {
     if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1) {
@@ -1491,8 +1510,29 @@ export function parseTabsListParams(raw: unknown): ResolvedTabsListParams {
     limit:
       limit ?? (groupBy === "domain" ? TABS_LIST_DEFAULT_GROUP_LIMIT : TABS_LIST_DEFAULT_LIMIT),
     ...(query !== undefined && query.trim() !== "" ? { query: query.trim() } : {}),
+    ...(domain !== undefined ? { domain } : {}),
     ...(groupBy !== undefined ? { groupBy } : {}),
   };
+}
+
+/**
+ * A `domain` filter is absent or a bare host in the form `tabDomain` gives it:
+ * lower-cased, without `www.`. A URL or a blank is refused rather than matched
+ * against nothing, which would answer "no tabs" to a malformed question.
+ */
+function parseDomainFilter(raw: unknown): string | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string") badRequest("domain must be a string");
+  const host = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^www\./, "");
+  if (!/^[a-z0-9.-]+$/.test(host) || !/[a-z0-9]/.test(host)) {
+    badRequest(
+      `domain must be a host such as "x.com", as groupBy: "domain" names it, not ${JSON.stringify(raw)}`,
+    );
+  }
+  return host;
 }
 
 function requireTabId(raw: unknown): number {

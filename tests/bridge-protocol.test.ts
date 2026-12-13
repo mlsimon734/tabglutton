@@ -382,6 +382,31 @@ describe("selectTabs()", () => {
   });
 });
 
+describe("tabs_list domain", () => {
+  const tabs = [
+    makeTab({ id: 1, url: "https://x.com/a" }),
+    makeTab({ id: 2, url: "https://www.x.com/b" }),
+    makeTab({ id: 3, url: "https://www.netflix.com/" }),
+    makeTab({ id: 4, url: "https://dropbox.com/x.com" }),
+    makeTab({ id: 5, url: "https://gist.github.com/u/1" }),
+  ];
+
+  test("matches the host exactly, where query matches any substring", () => {
+    expect(filterTabs(tabs, { query: "x.com" }).map((t) => t.id)).toEqual([1, 2, 3, 4]);
+    expect(filterTabs(tabs, { domain: "x.com" }).map((t) => t.id)).toEqual([1, 2]);
+    expect(filterTabs(tabs, { domain: "github.com" })).toEqual([]);
+    expect(filterTabs(tabs, { domain: "x.com", query: "/b" }).map((t) => t.id)).toEqual([2]);
+  });
+
+  test("is parsed into the form groupBy names a domain in, and a URL is refused", () => {
+    expect(parseTabsListParams({ domain: " WWW.X.com " }).domain).toBe("x.com");
+    expect(parseTabsListParams({}).domain).toBeUndefined();
+    for (const bad of ["https://x.com/", "", "x.com/a", 3]) {
+      expect(() => parseTabsListParams({ domain: bad })).toThrow(BridgeRequestError);
+    }
+  });
+});
+
 describe("groupTabsByDomain()", () => {
   const tabs = [
     makeTab({ id: 1, url: "https://x.com/a", lastAccessed: 100, discarded: true }),
