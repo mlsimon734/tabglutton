@@ -530,12 +530,29 @@ describe("views", () => {
     expect(freshDigest([], 0)).toBeNull();
   });
 
-  test("a digest is acted on once a Close or a Move to top has run, not when it is opened", () => {
+  test("a digest is acted on once a Close took a tab or a Move to top moved one, not when it is opened", () => {
     const base = record([rec(1, "https://a.test/")], { receivedAt: 10, openedAt: 12 });
     expect(summarizeDigest(base).acted).toBe(false);
-    const closed = { ...base, closes: [{ startedAt: 13, outcomes: [] }] };
+    // Presses that did nothing (every row held, gone or pinned) leave it announced.
+    const heldClose = {
+      ...base,
+      closes: [{ startedAt: 13, at: 14, outcomes: [{ index: 0, outcome: "no-line" as const }] }],
+    };
+    expect(summarizeDigest(heldClose).acted).toBe(false);
+    const failedMove = {
+      ...base,
+      top: { startedAt: 13, outcomes: [{ index: 0, outcome: "failed" as const }], from: [] },
+    };
+    expect(summarizeDigest(failedMove).acted).toBe(false);
+    const closed = {
+      ...base,
+      closes: [{ startedAt: 13, outcomes: [{ index: 0, outcome: "closed" as const }] }],
+    };
     expect(summarizeDigest(closed).acted).toBe(true);
-    const moved = { ...base, top: { startedAt: 13, outcomes: [], from: [] } };
+    const moved = {
+      ...base,
+      top: { startedAt: 13, outcomes: [{ index: 0, outcome: "moved" as const }], from: [] },
+    };
     expect(summarizeDigest(moved).acted).toBe(true);
     const list = [summarizeDigest(closed), summarizeDigest(base), summarizeDigest(moved)];
     expect(freshDigest(list, 20)).toBeNull();

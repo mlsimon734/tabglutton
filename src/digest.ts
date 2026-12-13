@@ -886,7 +886,10 @@ export interface DigestSummary {
   items: number;
   track: number;
   openedAt?: number;
-  /** A Close or a Move to top has run on it: the announcement's job is done. */
+  /**
+   * A Close took a tab or a Move to top moved one: the announcement's job is
+   * done. A press that did nothing (every row held, gone or pinned) is not acting.
+   */
   acted: boolean;
 }
 
@@ -928,7 +931,9 @@ export function summarizeDigest(record: DigestRecord): DigestSummary {
     items: record.items.length,
     track: record.items.filter((i) => effectiveFate(i) === "track").length,
     ...(record.openedAt !== undefined ? { openedAt: record.openedAt } : {}),
-    acted: record.closes.length > 0 || record.top !== undefined,
+    acted:
+      record.closes.some((c) => c.outcomes.some((o) => o.outcome === "closed")) ||
+      (record.top?.outcomes.some((o) => o.outcome === "moved") ?? false),
   };
 }
 
