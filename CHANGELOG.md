@@ -88,8 +88,36 @@ All notable changes to Tabglutton are documented here.
   and glanced at today no longer looks new, and a post can be read together with the feed it
   came from. Pages that were already open, and restored tabs, show nothing rather than a guess.
   Nothing new is asked of the browser. ([#81](https://github.com/mlsimon734/tabglutton/issues/81))
+- **The popup leads with your backlog and one next step.** Above the list, one line says how
+  many tabs there are, how many are unloaded and how many nobody has touched in a month, and
+  one button offers the next thing worth doing: review a waiting digest, close duplicates,
+  undo the close you just made, or open the full view. It replaces the "Select all · 0 of N
+  chosen" row, the Dedup button in the title bar and the digest strip, so the list starts
+  higher. Select all and the selected count moved to the bottom bar.
+- **Rows show when a tab was last used and whether it is loaded.** Each row in the popup and
+  the full view ends in a short age (`7h`, `3d`, `2mo`), with a hollow dot for an unloaded tab,
+  and the full view's inspector says when the tab was last used and opened, and from where.
+  Pins, keep marks and ages line up in fixed columns.
+- **The popup works from the keyboard.** Tab into the list, then `j`/`k` move, `J`/`K` jump a
+  group, space selects, `a` selects everything shown, `↵` switches to the tab, `d` Devours, `x`
+  closes the selection (or the focused tab), `⇧D` closes duplicates, `/` filters and `esc`
+  clears the selection. The full view's Tabs pane answers the same keys, so `↵` there now
+  shows the tab, as it does in Digest, instead of selecting it; space selects. Screen readers
+  hear the focused row with its state, the row buttons are named after their tab, and Devour's
+  progress and result are announced.
 
 ### Fixes
+
+- **Buttons look disabled the same way everywhere.** A disabled Devour used to be a faded
+  accent, a disabled Close a faded pink and a disabled Copy URLs nearly enabled; all three are
+  now plain grey. Only one button is filled at a time.
+- **Failure messages say what to do.** "Couldn't read the page — open it, then Retry", "No
+  vault — set one in Settings" and so on, instead of a bare reason. Devour's tooltip names
+  where clips go, from your destination setting. The popup says "selected", "Settings",
+  "Devouring" and "Clipped 12" where it said "chosen", "Options", "Clipping" and "Saved 12".
+- **Row text no longer shows between and under the full view's bottom buttons**, and the
+  inspector wraps long paths at slashes instead of mid-word.
+- **Placeholder and failure text meet AA contrast in both themes.**
 
 - **The Digest panel's result is said once.** After a Close, the section head shows the
   result and Undo, the toast carries the same Undo, and the folded line only offers to show the

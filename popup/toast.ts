@@ -4,11 +4,13 @@
 // the button, `u`, or ⌘/Ctrl+Z, for ten seconds. After that the batch is still
 // in the undo log, and the full view's Recent can still put it back.
 //
-// The element is a `role="status"` region, so its text is announced once when
-// the toast appears. The time left is a hairline draining along the toast's
-// bottom edge, `aria-hidden` and not text: a number beside Undo read as a
-// count of what would come back, and written into the announced text it
-// re-announced the whole toast every second.
+// What a screen reader hears goes through the page's announcer, a live region
+// that is always rendered: the toast itself starts `hidden`, and a live region
+// that is `display: none` when its first text arrives is not announced at all.
+// The time left is a hairline draining along the toast's bottom edge,
+// `aria-hidden` and not text: a number beside Undo read as a count of what
+// would come back, and written into announced text it re-announced the toast
+// every second.
 
 export const TOAST_SECONDS = 10;
 
@@ -31,7 +33,19 @@ export function isUndoKey(e: KeyboardEvent): boolean {
   return e.key === "u";
 }
 
-export function mountToast(root: HTMLElement): Toast {
+/**
+ * Say `text` through a polite live region. Emptied first and filled a frame
+ * later, so the same sentence twice in a row (two closes of one tab each) is
+ * still heard twice.
+ */
+export function announce(live: HTMLElement, text: string): void {
+  live.textContent = "";
+  requestAnimationFrame(() => {
+    live.textContent = text;
+  });
+}
+
+export function mountToast(root: HTMLElement, live: HTMLElement): Toast {
   const textEl = root.querySelector<HTMLElement>(".toast-text");
   const timerEl = root.querySelector<HTMLElement>(".toast-timer");
   const undoBtn = root.querySelector<HTMLButtonElement>(".toast-undo");
@@ -63,6 +77,7 @@ export function mountToast(root: HTMLElement): Toast {
       clear();
       onUndo = undoFn ?? null;
       textEl.textContent = text;
+      announce(live, onUndo ? `${text}. Press U to undo.` : text);
       undoBtn.hidden = onUndo === null;
       timerEl.hidden = onUndo === null;
       root.hidden = false;

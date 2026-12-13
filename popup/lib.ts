@@ -1,7 +1,13 @@
 import type { ClipFailureReason, ClipSelectedTabsResponse, PopupTab } from "../src/background.js";
 import { clipMarkFor, type ClipMemoryEntry, type ClipTarget } from "../src/clip-memory.js";
 import { groupDuplicates, pickKeeper, type SyncedTab } from "../src/dedup.js";
-import { normalizeOptsFrom, type Settings } from "../src/storage.js";
+import {
+  clipsToFile,
+  hasClipDestination,
+  hasVault,
+  normalizeOptsFrom,
+  type Settings,
+} from "../src/storage.js";
 
 /**
  * A duplicate set (several tabs sharing one canonical URL) or a domain bucket.
@@ -254,6 +260,15 @@ export function visibleTabIds(groups: TabGroup[]): number[] {
   return ids;
 }
 
+/**
+ * `text` cut after each "/", "?", "&", "=", "-", "_", "." or "+", so a caller
+ * can put a line-break opportunity between the pieces. Joined back, it is
+ * `text` unchanged.
+ */
+export function breakableSegments(text: string): string[] {
+  return text.match(/[^/?&=._+-]*(?:[/?&=._+-]+|$)/g)?.filter(Boolean) ?? [];
+}
+
 export function escapeMarkdownText(text: string): string {
   return text.replace(/([\\[\]])/g, "\\$1");
 }
@@ -285,25 +300,106 @@ export function computeDedupCount(
   );
 }
 
-/** Both popups render the same failure vocabulary; keep them from drifting. */
+/**
+ * Both surfaces render the same failure vocabulary; keep them from drifting.
+ * Each line says what went wrong and what to do about it — the tooltip keeps
+ * the engine's own detail.
+ */
 export function reasonLabel(reason: ClipFailureReason): string {
   switch (reason) {
     case "extract-failed":
-      return "extract failed";
+      return "Couldn't read the page — open it, then Retry";
     case "thin-content":
-      return "too little content";
+      return "Too little text — clear any bot check, then Retry";
     case "trigger-failed":
-      return "open failed";
+      return "Obsidian didn't open — is it running?";
     case "vault-missing":
-      return "vault missing";
+      return "No vault — set one in Settings";
     case "zotero-failed":
-      return "Zotero failed";
+      return "Zotero didn't take it — is it running?";
     case "download-failed":
-      return "file write failed";
+      return "File not written — check the download";
     case "close-failed":
-      return "close failed";
+      return "Clipped, but the tab didn't close";
     case "never-devour":
-      return "kept by rule";
+      return "Kept open by a site rule";
+  }
+}
+
+/**
+ * Devour's tooltip, from where clips actually go. It used to say "into
+ * Obsidian" whatever the destination was set to.
+ */
+export function devourTitle(settings: Settings | null): string {
+  if (!hasClipDestination(settings)) return "Set a vault in Settings to Devour";
+  const where = clipsToFile(settings)
+    ? "markdown files in your download folder"
+    : hasVault(settings)
+      ? `Obsidian (${settings!.obsidianVault.trim()})`
+      : "Zotero";
+  const papers =
+    settings?.zoteroRoutingEnabled && where !== "Zotero" ? " Papers go to Zotero." : "";
+  return `Clip the selected tabs to ${where} and close them (d).${papers}`;
+}
+
+/** What a key does in a tab list: the popup's and the full view's Tabs pane alike. */
+export type ListCommand =
+  | "next"
+  | "prev"
+  | "next-group"
+  | "prev-group"
+  | "toggle"
+  | "select-all"
+  | "show"
+  | "devour"
+  | "close"
+  | "dedup"
+  | "bookmark"
+  | "clear"
+  | "filter";
+
+/**
+ * One table for both lists, so a key means the same thing in the popup and in
+ * the full view — and agrees with the Digest and Recent panes where they share
+ * a meaning: j/k (and the arrows) move, Shift+J/K jump a group, Enter shows the
+ * tab, `v` switches view (handled by the full view), `u` undoes (the toast).
+ * Modified keys other than Shift belong to the browser.
+ */
+export function listCommand(
+  e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">,
+): ListCommand | null {
+  if (e.metaKey || e.ctrlKey || e.altKey) return null;
+  switch (e.key) {
+    case "j":
+    case "ArrowDown":
+      return "next";
+    case "k":
+    case "ArrowUp":
+      return "prev";
+    case "J":
+      return "next-group";
+    case "K":
+      return "prev-group";
+    case " ":
+      return "toggle";
+    case "a":
+      return "select-all";
+    case "Enter":
+      return "show";
+    case "d":
+      return "devour";
+    case "D":
+      return "dedup";
+    case "x":
+      return "close";
+    case "b":
+      return "bookmark";
+    case "Escape":
+      return "clear";
+    case "/":
+      return "filter";
+    default:
+      return null;
   }
 }
 
@@ -338,7 +434,8 @@ export function ruleMark(disposition: "never-devour" | "auto-close" | "zotero"):
 }
 
 /**
- * "Saved 3 to Zotero, 1 to Obsidian". A destination is named only when it
+ * "Clipped 3 to Zotero, 1 to Obsidian". "Clipped", never "saved": an Obsidian
+ * handoff is launched, not confirmed. A destination is named only when it
  * actually took something, and Obsidian alone is left unnamed because it is
  * the default — so the common single-destination run stays short. Rule-driven
  * outcomes are named apart from failures: a tab a rule kept or closed went
@@ -363,7 +460,7 @@ export function clipSummary(res: ClipSelectedTabsResponse): string {
     named.length === 0 ? "0" : obsidianOnly ? String(res.obsidianSaved) : named.join(", ");
   const kept = res.failures.filter((f) => f.reason === "never-devour").length;
   const failed = res.failed - kept;
-  let out = `Saved ${saved}`;
+  let out = `Clipped ${saved}`;
   if (res.ruleClosed) out += `, closed ${res.ruleClosed} by rule`;
   if (kept) out += `, ${kept} kept by rule`;
   if (failed) out += `, ${failed} failed`;

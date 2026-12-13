@@ -1,4 +1,5 @@
 @import url("./tokens.css");
+@import url("./controls.css");
 
 body.cockpit {
   /* Horizontal inset for every full-bleed row (header, main, footer). Past
@@ -213,18 +214,6 @@ body.chrome-lifted .cockpit-header {
   color: var(--muted-soft);
 }
 
-.search-hint {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  color: var(--ink-soft);
-  padding: 2px 7px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-1);
-  background: var(--bone);
-  user-select: none;
-}
-
 .header-search:focus-within .search-hint {
   opacity: 0;
 }
@@ -282,143 +271,6 @@ button.seg-btn.is-on {
   white-space: nowrap;
 }
 
-/* ---------- buttons ---------- */
-
-button {
-  font: inherit;
-  font-weight: 500;
-  color: var(--ink);
-  background: transparent;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  padding: 6px 14px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition:
-    background var(--duration-fast) var(--easing-soft),
-    border-color var(--duration-fast) var(--easing-soft),
-    color var(--duration-fast) var(--easing-soft),
-    transform var(--duration-fast) var(--easing);
-}
-
-button:hover:not(:disabled) {
-  background: var(--hover);
-  border-color: var(--hairline-strong);
-}
-
-button:active:not(:disabled) {
-  background: var(--hover-strong);
-  transform: scale(0.97);
-}
-
-button:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-button:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-button.primary {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-color: var(--accent);
-}
-
-button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 90%, var(--ink));
-  border-color: color-mix(in srgb, var(--accent) 90%, var(--ink));
-}
-
-button.primary:disabled {
-  background: transparent;
-  color: var(--muted);
-  border-color: var(--hairline);
-}
-
-#clip-current {
-  position: relative;
-  overflow: hidden;
-}
-
-#clip-current::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--devour-progress, 0%);
-  background: color-mix(in srgb, var(--accent-ink) 22%, transparent);
-  transition: width 140ms linear;
-  pointer-events: none;
-}
-
-#clip-current > * {
-  position: relative;
-}
-
-button.icon {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  justify-content: center;
-  color: var(--muted);
-  border-color: transparent;
-}
-
-button.icon:hover:not(:disabled) {
-  color: var(--ink);
-  background: var(--hover);
-  border-color: var(--hairline);
-}
-
-button.danger {
-  color: var(--danger);
-}
-
-button.danger:hover:not(:disabled) {
-  color: var(--danger);
-  background: var(--danger-soft);
-  border-color: var(--danger-ring);
-}
-
-button.quiet {
-  border-color: transparent;
-  color: var(--muted);
-  padding: 5px 11px;
-}
-
-button.quiet:hover:not(:disabled) {
-  color: var(--ink);
-  background: var(--hover);
-}
-
-.count-badge {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--accent-ink) 22%, transparent);
-  color: inherit;
-  min-width: 18px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-button:not(.primary) > .count-badge {
-  background: var(--hover-strong);
-  color: var(--muted);
-}
-
-.count-badge.danger {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
 /* ---------- main two-pane layout ---------- */
 
 /* Queue-only by default; `body.inspecting` (set in devour.ts whenever the pane has
@@ -472,13 +324,16 @@ body.inspecting .cockpit-main {
      sliced by the viewport edge. Detached chrome means content is visible above
      the header and below the actions, and a 12px band of a half-drawn row there
      reads as a rendering fault rather than as depth. */
+  /* The bottom fade spans the whole action bar, not just its outer gap: rows
+     run under the capsules, but their text must be gone by the time it would
+     show between and beneath them. */
   --queue-fade: var(--space-5);
   mask-image: linear-gradient(
     to bottom,
     transparent 0,
     #000 var(--queue-fade),
-    #000 calc(100% - var(--queue-fade)),
-    transparent 100%
+    #000 calc(100% - var(--chrome-bottom) - var(--space-4)),
+    transparent calc(100% - var(--chrome-bottom) + var(--space-4))
   );
 }
 
@@ -509,355 +364,12 @@ body.inspecting .inspector {
 /* ---------- empty ---------- */
 
 .empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
   padding: 96px 24px;
-  gap: 6px;
-}
-
-.empty p {
-  margin: 0;
 }
 
 .empty p:first-child {
   font-size: var(--fs-display);
-  font-weight: 600;
   letter-spacing: var(--track-display);
-  color: var(--ink);
-}
-
-.empty p:last-child {
-  font-size: var(--fs-small);
-  color: var(--muted);
-}
-
-/* ---------- groups ---------- */
-
-#groups {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.group,
-.section-head {
-  --i: 0;
-}
-
-body.initial-load .group,
-body.initial-load .section-head {
-  animation: group-in 260ms var(--easing) both;
-  animation-delay: calc(var(--i) * 24ms);
-}
-
-@keyframes group-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* Section rules. Duplicates are pulled to the top of the queue as their own
-   section, so the list needs to say where that section ends — the group headers
-   below it are hosts, not more duplicate sets. */
-.section-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  padding: 0 10px 0 8px;
-}
-
-.section-head + .group {
-  margin-top: calc(-1 * var(--space-3));
-}
-
-.section-title {
-  font-family: var(--font-ui);
-  font-size: var(--fs-small);
-  font-weight: 600;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--ink-soft);
-}
-
-.section-note {
-  flex: 1;
-  font-size: var(--fs-tiny);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Left padding matches `.tab` so the rule, the host name and the checkboxes
-   below it all share one left edge. */
-.group-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0 10px 6px 8px;
-  border-bottom: 1px solid var(--hairline);
-  margin-bottom: 4px;
-}
-
-.group-host {
-  flex: 1;
-  font-family: var(--font-ui);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* A duplicate set is headed by the canonical URL its copies share, so it reads
-   as the address it is — mono and cased, not an uppercase micro-label. */
-.group-key {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--ink-soft);
-}
-
-.group-count {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  color: var(--muted);
-  padding: 1px 7px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  font-variant-numeric: tabular-nums;
-}
-
-.group-dup .group-count {
-  color: var(--accent);
-  border-color: var(--accent-ring);
-}
-
-.tabs {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-.tab {
-  display: grid;
-  grid-template-columns: auto 22px 1fr auto auto;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 10px 8px 8px;
-  border-radius: var(--radius-2);
-  cursor: default;
-  position: relative;
-  transition: background var(--duration-fast) var(--easing-soft);
-}
-
-.tab::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  background: var(--accent);
-  border-radius: var(--radius-pill);
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--easing-soft);
-}
-
-.tab:hover {
-  background: var(--hover);
-}
-
-.tab:hover::before {
-  opacity: 1;
-}
-
-.tab.focused {
-  background: var(--hover-strong);
-}
-
-.tab.focused::before {
-  opacity: 1;
-}
-
-.tab input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  cursor: pointer;
-}
-
-.favicon {
-  width: 22px;
-  height: 22px;
-  background-size: 18px 18px;
-  background-position: center;
-  background-repeat: no-repeat;
-  border-radius: var(--radius-1);
-  flex-shrink: 0;
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* The letter standing in for a missing favicon: 12px inside a 22px circle. It
-   was set in the display serif, where the serifs are noise at that size and the
-   wordmark's one distinctive voice gets spent on a placeholder. */
-.favicon.fallback {
-  border: 1px solid var(--hairline-strong);
-  border-radius: 50%;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-/* subtle ring so real favicons read as crisp on paper */
-.favicon:not(.fallback) {
-  box-shadow: inset 0 0 0 1px var(--img-ring);
-}
-
-.tab-body {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  cursor: pointer;
-  gap: 2px;
-}
-
-.tab-title {
-  font-size: var(--fs-body);
-  font-weight: 450;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--ink);
-}
-
-/* A truncated title used to unclamp to a full wrap on hover, which grew the row
-   and shoved every row below it out from under the cursor — in a list built for
-   fast keyboard triage, the one place a layout must not move. The inspector
-   already shows the whole title, and the row keeps its tooltip. */
-
-.tab-meta {
-  font-size: var(--fs-tiny);
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Pin and keep share one grid cell — `.tab` has five columns and a sixth child
-   would wrap onto a second row. */
-.tab-marks {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-/* Accent because it is a state indicator: this is the copy Dedup keeps. */
-.keep-pill {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-radius: var(--radius-pill);
-  padding: 4px 8px;
-  white-space: nowrap;
-}
-
-/* Quiet ink, not accent: a rule disposition is a standing decision the user
-   already made, not a state the tool is choosing now. */
-.rule-pill {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--muted);
-  background: var(--hover-strong);
-  border-radius: var(--radius-pill);
-  padding: 4px 8px;
-  white-space: nowrap;
-}
-
-/* Quieter than `.keep-pill`: this one is history, not a claim about what the
-   next click will do. The verified state is the only one that earns the
-   confident colour, and it earns it from a filesystem check. */
-.clip-pill {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--muted);
-  background: var(--well);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  padding: 3px 7px;
-  white-space: nowrap;
-  cursor: help;
-}
-
-.clip-pill.verified {
-  color: var(--success);
-  border-color: transparent;
-  background: var(--success-soft);
-}
-
-.pin-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  color: var(--success);
-  opacity: 0.85;
-}
-
-.pin-icon svg {
-  display: block;
-  width: 14px;
-  height: 14px;
-}
-
-.tab-actions {
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--easing-soft);
-}
-
-.tab:hover .tab-actions,
-.tab.focused .tab-actions,
-.tab:focus-within .tab-actions {
-  opacity: 1;
-}
-
-.tab-actions button.icon {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
 }
 
 /* ---------- inspector ---------- */
@@ -895,21 +407,17 @@ body.initial-load .section-head {
 
 .inspector-section-label {
   display: block;
-  font-family: var(--font-ui);
-  font-size: var(--fs-micro);
+  font-size: var(--fs-small);
   font-weight: 500;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
   color: var(--muted);
-  margin-bottom: var(--space-2);
+  margin-bottom: 6px;
 }
 
 .inspector-head {
   display: grid;
-  grid-template-columns: 28px 1fr;
+  grid-template-columns: 28px minmax(0, 1fr);
   gap: var(--space-3);
-  align-items: center;
-  margin-bottom: var(--space-2);
+  align-items: start;
 }
 
 .inspector-head .favicon {
@@ -925,16 +433,25 @@ body.initial-load .section-head {
   letter-spacing: var(--track-lead);
   line-height: 1.3;
   color: var(--ink);
-  word-break: break-word;
-  text-wrap: balance;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
 }
 
+/* Paths and URLs wrap at the <wbr> devour.ts puts after each separator, and
+   only mid-word when a single segment is wider than the pane. */
 .inspector-url {
   font-size: var(--fs-tiny);
   color: var(--muted);
   font-family: var(--font-mono);
-  word-break: break-all;
+  overflow-wrap: anywhere;
   line-height: 1.45;
+  margin-top: 2px;
+}
+
+.inspector-when {
+  font-size: var(--fs-tiny);
+  color: var(--muted);
+  margin-top: 4px;
 }
 
 .inspector-path {
@@ -946,7 +463,7 @@ body.initial-load .section-head {
   border-radius: var(--radius-2);
   padding: 8px 10px;
   line-height: 1.5;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .inspector-path strong {
@@ -986,17 +503,10 @@ body.initial-load .section-head {
   color: var(--muted);
 }
 
-.inspector-meta dt {
-  font-family: var(--font-ui);
-  font-size: var(--fs-micro);
-  font-weight: 500;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  align-self: center;
-}
-
 .inspector-meta dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
 }
@@ -1012,80 +522,6 @@ body.initial-load .section-head {
   backdrop-filter: var(--glass-blur-dense);
   border: 1px solid var(--danger-ring);
   font-size: var(--fs-small);
-}
-
-.devour-failures-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: 6px;
-}
-
-.devour-failures-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--danger);
-  font-weight: 500;
-}
-
-.devour-failures-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.devour-failures-actions button {
-  font-size: var(--fs-tiny);
-  padding: 4px 10px;
-}
-
-.devour-failures-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 180px;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-
-.devour-failures-row {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 4px 8px;
-  border-radius: var(--radius-1);
-}
-
-.devour-failures-row .devour-failures-title-text {
-  font-size: var(--fs-small);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-.devour-failures-row .reason-pill {
-  font-family: var(--font-ui);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--danger);
-  background: transparent;
-  padding: 1px 10px;
-  border: 1px solid color-mix(in srgb, var(--danger) 36%, transparent);
-  border-radius: var(--radius-pill);
-  line-height: 1.4;
-}
-
-.devour-failures-row .retry {
-  font-size: var(--fs-tiny);
-  padding: 3px 11px;
 }
 
 /* ---------- group preview ---------- */
@@ -1310,97 +746,6 @@ body.initial-load .section-head {
   margin: 0;
 }
 
-/* ---------- toast ---------- */
-
-/* The one element that was already floating over content, so glass costs it
-   nothing structural. It rides above the bottom chrome rather than at a fixed
-   offset, which the Devour-failures panel used to grow up behind. */
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(var(--chrome-bottom) + var(--space-4));
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 6px 6px 16px;
-  background: var(--toast-glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  color: var(--paper);
-  border-radius: var(--radius-pill);
-  box-shadow:
-    inset 0 1px 0 var(--toast-rim),
-    0 12px 32px -8px var(--glass-shade);
-  font-size: var(--fs-small);
-  font-variant-numeric: tabular-nums;
-  height: 36px;
-  z-index: 100;
-  animation: toast-in 200ms var(--easing) both;
-}
-
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 4px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-}
-
-#toast-undo {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: transparent;
-  color: inherit;
-  padding: 5px 14px;
-  font-size: var(--fs-small);
-  font-weight: 500;
-}
-
-#toast-undo:hover {
-  background: rgba(255, 255, 255, 0.22);
-}
-
-/* The time left to Undo: a hairline draining along the bottom edge, so the only
-   number on the toast is the one about the tabs. */
-.toast-timer {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 3px;
-  height: 2px;
-  border-radius: 1px;
-  background: currentColor;
-  opacity: 0.35;
-  transform-origin: left center;
-}
-
-.toast-timer.is-running {
-  animation: toast-drain var(--toast-ms, 10s) linear forwards;
-}
-
-@keyframes toast-drain {
-  from {
-    transform: scaleX(1);
-  }
-  to {
-    transform: scaleX(0);
-  }
-}
-
-#toast-undo kbd {
-  margin-left: 6px;
-  padding: 0 4px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: var(--radius-1);
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  line-height: 14px;
-  opacity: 0.8;
-}
-
 /* narrow viewport — let inspector wrap below */
 
 /* One column, and the scroll moves out to `.cockpit-main` so the queue and the
@@ -1426,6 +771,19 @@ body.initial-load .section-head {
     padding-block: 0;
     max-width: none;
     margin-inline: 0;
+    mask-image: none;
+  }
+
+  /* The scroll moved out here, so the fade moves with it. */
+  .cockpit-main {
+    --queue-fade: var(--space-5);
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 var(--queue-fade),
+      #000 calc(100% - var(--chrome-bottom) - var(--space-4)),
+      transparent calc(100% - var(--chrome-bottom) + var(--space-4))
+    );
   }
 
   .inspector {
@@ -1434,6 +792,12 @@ body.initial-load .section-head {
   }
 
   .kbd-legend {
+    display: none;
+  }
+
+  /* The header has no room for it beside the search here (it ran under the
+     field); Devour's count still says how many are selected. */
+  .selection-summary {
     display: none;
   }
 }
@@ -2491,22 +1855,8 @@ button.group-move-btn {
 /* ---------- X bookmarks ---------- */
 
 /* Success colour, like a verified clip: X itself showed the bookmark as on. */
-.x-bookmark-pill {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--success);
-  background: var(--success-soft);
-  border-radius: var(--radius-pill);
-  padding: 4px 8px;
-  white-space: nowrap;
-}
-
 .x-bookmark-pill.pending {
   color: var(--muted);
-  background: var(--hover-strong);
 }
 
 .tab-actions button.x-bookmark.done {

@@ -1,4 +1,5 @@
 @import url("./tokens.css");
+@import url("./controls.css");
 
 /* Resting heights of the two floating chrome stacks; `trackChromeHeights`
    overwrites both from the real elements once the digest notice and the
@@ -9,6 +10,21 @@
 body {
   --chrome-top: 118px;
   --chrome-bottom: 53px;
+
+  /* The shared controls at popup size (controls.css). */
+  --btn-pad: 5px 11px;
+  --btn-icon: 28px;
+  --row-pad: 4px 8px 4px 6px;
+  --row-gap: 10px;
+  --fav: 18px;
+  --fav-img: 16px;
+  --check: 14px;
+  --row-action: 22px;
+  --row-actions: var(--row-action);
+  --age-col: 34px;
+  --group-gap: var(--space-3);
+  --toast-h: 32px;
+  --toast-lift: var(--space-2);
 
   width: 600px;
   height: 560px;
@@ -121,156 +137,6 @@ kbd.shortcut-hint {
   display: none;
 }
 
-/* ---------- buttons ---------- */
-
-button {
-  font: inherit;
-  font-weight: 500;
-  color: var(--ink);
-  background: transparent;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  padding: 5px 11px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition:
-    background var(--duration-fast) var(--easing-soft),
-    border-color var(--duration-fast) var(--easing-soft),
-    color var(--duration-fast) var(--easing-soft),
-    transform var(--duration-fast) var(--easing);
-}
-
-button:hover:not(:disabled) {
-  background: var(--hover);
-  border-color: var(--hairline-strong);
-}
-
-button:active:not(:disabled) {
-  background: var(--hover-strong);
-  transform: scale(0.97);
-}
-
-button:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-button:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-button.primary {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-color: var(--accent);
-  padding: 5px 13px;
-  font-weight: 500;
-}
-
-button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 90%, var(--ink));
-  border-color: color-mix(in srgb, var(--accent) 90%, var(--ink));
-}
-
-button.primary:disabled {
-  background: transparent;
-  color: var(--muted);
-  border-color: var(--hairline);
-}
-
-#clip-current {
-  position: relative;
-  overflow: hidden;
-}
-
-#clip-current::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--devour-progress, 0%);
-  background: color-mix(in srgb, var(--accent-ink) 22%, transparent);
-  transition: width 140ms linear;
-  pointer-events: none;
-}
-
-#clip-current > * {
-  position: relative;
-}
-
-button.icon {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  justify-content: center;
-  color: var(--muted);
-  border-color: transparent;
-}
-
-button.icon:hover:not(:disabled) {
-  color: var(--ink);
-  background: var(--hover);
-  border-color: var(--hairline);
-}
-
-button.danger {
-  color: var(--danger);
-  border-color: var(--hairline);
-}
-
-button.danger:hover:not(:disabled) {
-  color: var(--danger);
-  background: var(--danger-soft);
-  border-color: var(--danger-ring);
-}
-
-button.icon.danger {
-  color: var(--muted);
-  border-color: transparent;
-}
-
-button.icon.danger:hover:not(:disabled) {
-  color: var(--danger);
-  background: var(--danger-soft);
-}
-
-button.quiet {
-  border-color: transparent;
-  padding: 4px 8px;
-  color: var(--muted);
-}
-
-button.quiet:hover:not(:disabled) {
-  color: var(--ink);
-  background: var(--hover);
-}
-
-/* count badge inside primary */
-.count-badge {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--accent-ink) 22%, transparent);
-  color: inherit;
-  min-width: 18px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-button.primary:disabled .count-badge {
-  background: color-mix(in srgb, var(--ink) 8%, transparent);
-}
-
-.count-badge.danger {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
 /* ---------- search ---------- */
 
 .search-row {
@@ -328,85 +194,42 @@ button.primary:disabled .count-badge {
   appearance: none;
 }
 
-.search-hint {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  color: var(--ink-soft);
-  padding: 2px 6px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-1);
-  background: var(--bone);
-  user-select: none;
-}
-
 .search:focus-within .search-hint {
   opacity: 0;
 }
 
-/* ---------- selection row ---------- */
+/* ---------- headline ---------- */
 
-.selection-row {
-  min-height: 22px;
-  font-size: var(--fs-small);
-  color: var(--muted);
+/* The backlog in one quiet line, and beside it the one next step. Plain text,
+   not tiles: it is read at a glance, not studied. */
+.headline-row {
+  gap: var(--space-3);
 }
 
-.muted {
-  color: var(--muted);
-}
-
-.selection-summary {
-  font-variant-numeric: tabular-nums;
-}
-
-.select-toggle {
-  font-size: var(--fs-small);
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  border-color: transparent;
-  color: var(--muted);
-}
-
-.select-toggle:hover:not(:disabled) {
-  color: var(--ink);
-  background: var(--hover);
-}
-
-.select-toggle.all {
-  color: var(--accent);
-}
-
-/* A digest waiting is news, not a fault, so it is neutral rather than red. */
-.digest-ready {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--fs-small);
-  color: var(--ink-soft);
-  background: var(--hover);
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-2);
-  padding: 4px 4px 4px 10px;
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-}
-
-.digest-ready[hidden] {
-  display: none;
-}
-
-.digest-ready-text {
+.headline {
   flex: 1;
   min-width: 0;
+  margin: 0;
+  padding-left: 2px;
+  font-size: var(--fs-small);
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.digest-ready button {
-  padding: 3px 12px;
+#next-action {
   font-size: var(--fs-small);
+  padding: 3px 4px 3px 12px;
+}
+
+#next-action.quiet {
+  padding-right: 10px;
+}
+
+.muted {
+  color: var(--muted);
 }
 
 /* ---------- main ---------- */
@@ -423,319 +246,16 @@ main {
 }
 
 .empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
   padding: 56px 20px;
-  gap: 6px;
-}
-
-.empty p {
-  margin: 0;
 }
 
 .empty p:first-child {
   font-size: var(--fs-lead);
-  font-weight: 600;
   letter-spacing: var(--track-lead);
-  color: var(--ink);
 }
 
-.empty p:last-child {
-  font-size: var(--fs-small);
-}
-
-/* ---------- groups ---------- */
-
-#groups {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.group,
-.section-head {
-  --i: 0;
-}
-
-body.initial-load .group,
-body.initial-load .section-head {
-  animation: group-in 220ms var(--easing) both;
-  animation-delay: calc(var(--i) * 20ms);
-}
-
-@keyframes group-in {
-  from {
-    opacity: 0;
-    transform: translateY(2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* Section rules. Duplicates are pulled to the top of the queue as their own
-   section, so the list needs to say where that section ends — the group headers
-   below it are hosts, not more duplicate sets. */
-.section-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: 0 8px 0 6px;
-}
-
-.section-head + .group {
-  margin-top: calc(-1 * var(--space-1));
-}
-
-.section-title {
-  font-family: var(--font-ui);
-  font-size: var(--fs-tiny);
-  font-weight: 600;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--ink-soft);
-}
-
-.section-note {
-  flex: 1;
-  font-size: var(--fs-tiny);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Left padding matches `.tab` so header rule and checkboxes share one left edge. */
-.group-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 8px 4px 6px;
-  border-bottom: 1px solid var(--hairline);
-  margin-bottom: 2px;
-}
-
-.group-host {
-  flex: 1;
-  font-family: var(--font-ui);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* A duplicate set is headed by the canonical URL its copies share, so it reads
-   as the address it is — mono and cased, not an uppercase micro-label. */
-.group-key {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--ink-soft);
-}
-
-.group-count {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  color: var(--muted);
-  padding: 1px 6px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  font-variant-numeric: tabular-nums;
-}
-
-.group-dup .group-count {
-  color: var(--accent);
-  border-color: var(--accent-ring);
-}
-
-/* tabs container */
-.tabs {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-/* tab row */
-.tab {
-  display: grid;
-  grid-template-columns: auto 18px 1fr auto auto;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 8px 5px 6px;
-  border-radius: var(--radius-2);
-  cursor: default;
-  position: relative;
-  transition:
-    background var(--duration-fast) var(--easing-soft),
-    box-shadow var(--duration-fast) var(--easing-soft);
-}
-
-.tab::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 2px;
-  background: var(--accent);
-  border-radius: var(--radius-pill);
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--easing-soft);
-}
-
-.tab:hover {
-  background: var(--hover);
-}
-
-.tab:hover::before,
-.tab:focus-within::before {
-  opacity: 1;
-}
-
-.tab input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  cursor: pointer;
-}
-
-.favicon {
-  width: 18px;
-  height: 18px;
-  background-size: 16px 16px;
-  background-position: center;
-  background-repeat: no-repeat;
-  border-radius: var(--radius-1);
-  flex-shrink: 0;
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* The letter standing in for a missing favicon, at 10px. The display serif was
-   pure noise at that size. */
-.favicon.fallback {
-  border: 1px solid var(--hairline-strong);
-  border-radius: 50%;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-/* subtle ring so real favicons read as crisp on paper */
-.favicon:not(.fallback) {
-  box-shadow: inset 0 0 0 1px var(--img-ring);
-}
-
-.tab-body {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  cursor: pointer;
-  gap: 1px;
-}
-
-.tab-title {
-  font-size: var(--fs-body);
-  font-weight: 450;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--ink);
-}
-
-.tab-meta {
-  font-size: var(--fs-tiny);
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Pin and keep share one grid cell — `.tab` has five columns and a sixth child
-   would wrap onto a second row. */
-.tab-marks {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* Accent because it is a state indicator: this is the copy Dedup keeps. */
-.keep-pill {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-radius: var(--radius-pill);
-  padding: 3px 7px;
-  white-space: nowrap;
-}
-
-/* Quiet ink, not accent: a rule disposition is a standing decision the user
-   already made, not a state the tool is choosing now. */
-.rule-pill {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--muted);
-  background: var(--hover-strong);
-  border-radius: var(--radius-pill);
-  padding: 3px 7px;
-  white-space: nowrap;
-}
-
-.pin-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  color: var(--success);
-  opacity: 0.85;
-}
-
-.pin-icon svg {
-  display: block;
-  width: 13px;
-  height: 13px;
-}
-
-.tab-actions {
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--easing-soft);
-}
-
-.tab:hover .tab-actions,
-.tab:focus-within .tab-actions {
-  opacity: 1;
-}
-
-.tab-actions button.icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
+.empty button {
+  margin-top: var(--space-2);
 }
 
 /* ---------- devour failures ---------- */
@@ -749,81 +269,6 @@ body.initial-load .section-head {
   font-size: var(--fs-small);
 }
 
-.devour-failures-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-bottom: 4px;
-}
-
-.devour-failures-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--danger);
-  font-weight: 500;
-}
-
-.devour-failures-actions {
-  display: flex;
-  gap: 4px;
-}
-
-.devour-failures-actions button {
-  font-size: var(--fs-tiny);
-  padding: 3px 9px;
-}
-
-.devour-failures-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 144px;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-
-.devour-failures-row {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 4px 6px;
-  border-radius: var(--radius-1);
-}
-
-.devour-failures-row .devour-failures-title-text {
-  font-size: var(--fs-small);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-.devour-failures-row .reason-pill {
-  font-family: var(--font-ui);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--danger);
-  background: transparent;
-  padding: 1px 9px;
-  border: 1px solid color-mix(in srgb, var(--danger) 36%, transparent);
-  border-radius: var(--radius-pill);
-  line-height: 1.4;
-}
-
-.devour-failures-row .retry {
-  font-size: var(--fs-tiny);
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-}
-
 /* ---------- footer ---------- */
 
 footer {
@@ -833,19 +278,22 @@ footer {
 .bulk-bar {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-}
-
-.bulk-cluster {
-  display: flex;
   gap: 6px;
-  flex: 1;
-  min-width: 0;
-  flex-wrap: wrap;
 }
 
-.bulk-cluster button {
+.bulk-bar button {
   font-size: var(--fs-small);
+}
+
+.bulk-spacer {
+  flex: 1;
+}
+
+.selection-summary {
+  font-size: var(--fs-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .bulk-divider {
@@ -853,98 +301,4 @@ footer {
   height: 18px;
   background: var(--hairline);
   margin: 0 2px;
-}
-
-#close-selected {
-  font-size: var(--fs-small);
-}
-
-/* ---------- toast ---------- */
-
-/* Rides above the bottom chrome rather than at a fixed offset, which the
-   Devour-failures panel used to grow up behind. */
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(var(--chrome-bottom) + var(--space-2));
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 5px 5px 5px 14px;
-  background: var(--toast-glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  color: var(--paper);
-  border-radius: var(--radius-pill);
-  box-shadow:
-    inset 0 1px 0 var(--toast-rim),
-    0 10px 28px -6px var(--glass-shade);
-  font-size: var(--fs-small);
-  font-variant-numeric: tabular-nums;
-  height: 32px;
-  z-index: 100;
-  animation: toast-in 200ms var(--easing) both;
-}
-
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 4px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-}
-
-#toast-undo {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: transparent;
-  color: inherit;
-  padding: 4px 12px;
-  font-size: var(--fs-small);
-  font-weight: 500;
-}
-
-#toast-undo:hover {
-  background: rgba(255, 255, 255, 0.22);
-}
-
-/* The time left to Undo: a hairline draining along the bottom edge, so the only
-   number on the toast is the one about the tabs. */
-.toast-timer {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 3px;
-  height: 2px;
-  border-radius: 1px;
-  background: currentColor;
-  opacity: 0.35;
-  transform-origin: left center;
-}
-
-.toast-timer.is-running {
-  animation: toast-drain var(--toast-ms, 10s) linear forwards;
-}
-
-@keyframes toast-drain {
-  from {
-    transform: scaleX(1);
-  }
-  to {
-    transform: scaleX(0);
-  }
-}
-
-#toast-undo kbd {
-  margin-left: 6px;
-  padding: 0 4px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: var(--radius-1);
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  line-height: 14px;
-  opacity: 0.8;
 }

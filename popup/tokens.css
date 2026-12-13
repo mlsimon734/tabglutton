@@ -26,11 +26,16 @@
   --ink: #1b1614;
   --ink-soft: #3a322d;
   --muted: #6f6155;
-  --muted-soft: #7c6f62;
+  /* 4.6:1 on bone, the darkest paper it sets text on (placeholders, the
+     frontmatter's deferred fields). */
+  --muted-soft: #766a5d;
   --hairline: rgba(27, 22, 20, 0.1);
   --hairline-strong: rgba(27, 22, 20, 0.18);
   --hover: rgba(27, 22, 20, 0.04);
   --hover-strong: rgba(27, 22, 20, 0.07);
+  /* The row the keyboard is on: a step past hover, warmed by the accent, so
+     focus and hover never look alike. */
+  --focus-tint: rgba(122, 74, 44, 0.09);
   /* subtle 1px ring for real images (favicons) — pure black per light theme */
   --img-ring: rgba(0, 0, 0, 0.1);
 
@@ -165,11 +170,12 @@
     --ink: #f0e6d6;
     --ink-soft: #d6c9b6;
     --muted: #a3937f;
-    --muted-soft: #8a7c6b;
+    --muted-soft: #918372;
     --hairline: rgba(240, 230, 214, 0.1);
     --hairline-strong: rgba(240, 230, 214, 0.2);
     --hover: rgba(240, 230, 214, 0.05);
     --hover-strong: rgba(240, 230, 214, 0.09);
+    --focus-tint: rgba(216, 148, 86, 0.1);
     /* pure white per dark theme */
     --img-ring: rgba(255, 255, 255, 0.1);
 
@@ -178,7 +184,8 @@
     --accent-soft: rgba(216, 148, 86, 0.18);
     --accent-ring: rgba(216, 148, 86, 0.4);
 
-    --danger: #d67560;
+    /* 4.7:1 on its own soft tint, where failure reasons sit. */
+    --danger: #da7c67;
     --danger-soft: rgba(214, 117, 96, 0.16);
     --danger-ring: rgba(214, 117, 96, 0.34);
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ClipSelectedTabsResponse, PopupTab } from "../src/background.js";
 import {
+  breakableSegments,
   clipMarkLabel,
   clipMarkTitle,
   clipSummary,
@@ -8,6 +9,9 @@ import {
   clockTime,
   computeDedupCount,
   createPressGate,
+  devourTitle,
+  listCommand,
+  reasonLabel,
   extraTabIds,
   reopenedText,
   selectTabRange,
@@ -288,47 +292,47 @@ describe("clipSummary", () => {
   // Pins the wording the Obsidian and Zotero destinations had before the file
   // destination existed: adding a third destination must not restate the first.
   test("Obsidian alone stays a bare count", () => {
-    expect(clipSummary(summary({ obsidianSaved: 3 }))).toBe("Saved 3");
-    expect(clipSummary(summary({ obsidianSaved: 3, failed: 2 }))).toBe("Saved 3, 2 failed");
+    expect(clipSummary(summary({ obsidianSaved: 3 }))).toBe("Clipped 3");
+    expect(clipSummary(summary({ obsidianSaved: 3, failed: 2 }))).toBe("Clipped 3, 2 failed");
   });
 
   test("Zotero is named, alone or alongside Obsidian", () => {
-    expect(clipSummary(summary({ zoteroSaved: 3 }))).toBe("Saved 3 to Zotero");
+    expect(clipSummary(summary({ zoteroSaved: 3 }))).toBe("Clipped 3 to Zotero");
     expect(clipSummary(summary({ zoteroSaved: 3, obsidianSaved: 1 }))).toBe(
-      "Saved 3 to Zotero, 1 to Obsidian",
+      "Clipped 3 to Zotero, 1 to Obsidian",
     );
   });
 
   test("an item filed without its PDF is said, since its tab is already closed", () => {
     expect(clipSummary(summary({ zoteroSaved: 3, zoteroPdfMissing: 1, obsidianSaved: 1 }))).toBe(
-      "Saved 3 to Zotero (1 without its PDF), 1 to Obsidian",
+      "Clipped 3 to Zotero (1 without its PDF), 1 to Obsidian",
     );
   });
 
   test("a paper already in the library is counted as saved, and said", () => {
     expect(clipSummary(summary({ zoteroSaved: 3, zoteroExisting: 2, zoteroPdfMissing: 1 }))).toBe(
-      "Saved 3 to Zotero (2 already there, 1 without its PDF)",
+      "Clipped 3 to Zotero (2 already there, 1 without its PDF)",
     );
   });
 
   test("nothing saved still reads as a count", () => {
-    expect(clipSummary(summary())).toBe("Saved 0");
+    expect(clipSummary(summary())).toBe("Clipped 0");
   });
 
   test("the file destination is named", () => {
-    expect(clipSummary(summary({ fileSaved: 4 }))).toBe("Saved 4 to files");
+    expect(clipSummary(summary({ fileSaved: 4 }))).toBe("Clipped 4 to files");
     expect(clipSummary(summary({ fileSaved: 4, zoteroSaved: 1 }))).toBe(
-      "Saved 1 to Zotero, 4 to files",
+      "Clipped 1 to Zotero, 4 to files",
     );
   });
 
   test("rule-driven outcomes are named apart from failures", () => {
     expect(clipSummary(summary({ obsidianSaved: 2, ruleClosed: 3 }))).toBe(
-      "Saved 2, closed 3 by rule",
+      "Clipped 2, closed 3 by rule",
     );
     expect(
       clipSummary(summary({ obsidianSaved: 2, failed: 1, failures: [neverDevourFailure(1)] })),
-    ).toBe("Saved 2, 1 kept by rule");
+    ).toBe("Clipped 2, 1 kept by rule");
     expect(
       clipSummary(
         summary({
@@ -341,7 +345,7 @@ describe("clipSummary", () => {
           ],
         }),
       ),
-    ).toBe("Saved 2, closed 1 by rule, 1 kept by rule, 1 failed");
+    ).toBe("Clipped 2, closed 1 by rule, 1 kept by rule, 1 failed");
   });
 });
 
@@ -584,5 +588,68 @@ describe("clock times", () => {
     expect(plain(clockRange(at(11, 30), at(13, 0), "en-US"))).toBe("11:30 AM–1:00 PM");
     expect(plain(clockRange(at(9, 0), at(9, 0), "en-US"))).toBe("9:00 AM");
     expect(clockRange(at(9, 0), at(17, 30), "en-GB")).toBe("9:00–17:30");
+  });
+});
+
+describe("listCommand", () => {
+  const key = (k: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "altKey", boolean>> = {}) =>
+    listCommand({ key: k, metaKey: false, ctrlKey: false, altKey: false, ...mods });
+
+  test("maps the keys both tab lists share", () => {
+    expect(key("j")).toBe("next");
+    expect(key("ArrowUp")).toBe("prev");
+    expect(key("J")).toBe("next-group");
+    expect(key(" ")).toBe("toggle");
+    expect(key("Enter")).toBe("show");
+    expect(key("d")).toBe("devour");
+    expect(key("D")).toBe("dedup");
+    expect(key("x")).toBe("close");
+    expect(key("Escape")).toBe("clear");
+    expect(key("/")).toBe("filter");
+  });
+
+  test("leaves modified keys and unbound keys to the browser", () => {
+    expect(key("d", { metaKey: true })).toBeNull();
+    expect(key("x", { ctrlKey: true })).toBeNull();
+    expect(key("q")).toBeNull();
+  });
+});
+
+describe("devourTitle", () => {
+  test("names the destination the setting chose", () => {
+    expect(devourTitle({ ...settings, obsidianVault: "Notes" })).toBe(
+      "Clip the selected tabs to Obsidian (Notes) and close them (d).",
+    );
+    expect(devourTitle({ ...settings, clipDestination: "file" })).toContain(
+      "markdown files in your download folder",
+    );
+  });
+
+  test("asks for a destination when there is none", () => {
+    expect(devourTitle({ ...settings, obsidianVault: "" })).toBe(
+      "Set a vault in Settings to Devour",
+    );
+    expect(devourTitle(null)).toBe("Set a vault in Settings to Devour");
+  });
+
+  test("never claims the clip reached the vault", () => {
+    expect(devourTitle({ ...settings, obsidianVault: "Notes" })).not.toContain("in your vault");
+  });
+});
+
+describe("reasonLabel", () => {
+  test("every failure names something the user can do", () => {
+    expect(reasonLabel("vault-missing")).toBe("No vault — set one in Settings");
+    expect(reasonLabel("thin-content")).toContain("Retry");
+    expect(reasonLabel("trigger-failed")).toContain("running");
+  });
+});
+
+describe("breakableSegments", () => {
+  test("cuts after separators and joins back to the input", () => {
+    const text = "Vault / Inbox / Confluence.md";
+    expect(breakableSegments(text).join("")).toBe(text);
+    expect(breakableSegments("a/b.c")).toEqual(["a/", "b.", "c"]);
+    expect(breakableSegments("")).toEqual([]);
   });
 });

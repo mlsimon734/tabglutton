@@ -8,35 +8,46 @@ import type {
   PopupTab,
 } from "../src/background.js";
 import type { SyncedTab } from "../src/dedup.js";
-import { freshDigest } from "../src/digest.js";
+import { freshDigest, type DigestSummary } from "../src/digest.js";
 import type { GetDigestsResponse } from "../src/digest-actions.js";
 import { openOptionsUi } from "../src/open-options.js";
 import { CLIP_ORIGINS, DOWNLOADS_GONE, requestOrigins } from "../src/permissions.js";
-import { pickRule } from "../src/site-rules.js";
+import type { RecentDay } from "../src/recent.js";
 import { clipNeedsPageAccess, hasClipDestination, type Settings } from "../src/storage.js";
+import { backlogHeadline, lastCloseFrom, type LastClose, type NextAction } from "./backlog.js";
 import {
   clipSummary,
   computeDedupCount,
   createPressGate,
+  devourTitle,
   dropClosedRows,
-  extraTabIds,
-  hostInitial,
+  listCommand,
   markdownForTabs,
+  mountScrollRail,
   prettifyShortcut,
-  reasonLabel,
   reopenedText,
-  ruleMark,
   selectTabRange,
   selectedTabsInUiOrder,
   sendMessage,
-  type TabGroup,
-  mountScrollRail,
   trackChromeHeights,
   trackPress,
   visibleGroups,
   visibleTabIds,
+  type ListCommand,
+  type TabGroup,
 } from "./lib.js";
-import { mountToast } from "./toast.js";
+import {
+  focusAfterClose,
+  focusRow,
+  renderFailureRows,
+  renderTabList,
+  replaceTabList,
+  setTabStop,
+  stepFocus,
+  stepGroup,
+  type RowHost,
+} from "./tab-rows.js";
+import { announce, mountToast } from "./toast.js";
 
 interface PopupState {
   scopedTabs: PopupTab[];
@@ -46,27 +57,35 @@ interface PopupState {
   filter: string;
   selected: Set<number>;
   selectionAnchor: number | null;
+  /** The row j/k is on. Null until the keyboard (or Tab) reaches the list. */
+  focusedTabId: number | null;
   dedupCount: number;
   clipping: boolean;
   devourFailures: ClipFailure[];
   stickyOrder: string[] | null;
+  /** The newest digest still waiting on the user, for the headline. */
+  digest: DigestSummary | null;
+  lastClose: LastClose | null;
 }
 
 const groupsEl = document.getElementById("groups") as HTMLUListElement;
 const emptyEl = document.getElementById("empty") as HTMLDivElement;
 const emptyTitleEl = document.getElementById("empty-title") as HTMLParagraphElement;
 const emptySubEl = document.getElementById("empty-sub") as HTMLParagraphElement;
+const clearFilterBtn = document.getElementById("clear-filter") as HTMLButtonElement;
 const filterInput = document.getElementById("filter") as HTMLInputElement;
+const headlineEl = document.getElementById("headline") as HTMLParagraphElement;
+const nextActionBtn = document.getElementById("next-action") as HTMLButtonElement;
 const selectAllBtn = document.getElementById("select-all") as HTMLButtonElement;
 const selectionSummaryEl = document.getElementById("selection-summary") as HTMLSpanElement;
-const dedupBtn = document.getElementById("dedup") as HTMLButtonElement;
-const dedupCountEl = document.getElementById("dedup-count") as HTMLSpanElement;
 const optionsBtn = document.getElementById("open-options") as HTMLButtonElement;
 const cockpitBtn = document.getElementById("open-cockpit") as HTMLButtonElement;
 const clipCurrentBtn = document.getElementById("clip-current") as HTMLButtonElement;
+const clipLabelEl = clipCurrentBtn.querySelector(".primary-label") as HTMLSpanElement;
 const copyUrlsBtn = document.getElementById("copy-urls") as HTMLButtonElement;
 const closeSelectedBtn = document.getElementById("close-selected") as HTMLButtonElement;
-const toast = mountToast(document.getElementById("toast") as HTMLDivElement);
+const liveEl = document.getElementById("announce") as HTMLDivElement;
+const toast = mountToast(document.getElementById("toast") as HTMLDivElement, liveEl);
 const shortcutHintEl = document.getElementById("shortcut-hint") as HTMLElement | null;
 const logoMarkEl = document.getElementById("logo-mark") as HTMLElement | null;
 const devourFailuresEl = document.getElementById("devour-failures") as HTMLElement;
@@ -74,12 +93,12 @@ const devourFailuresCountEl = document.getElementById("devour-failures-count") a
 const devourFailuresListEl = document.getElementById("devour-failures-list") as HTMLUListElement;
 const devourRetryAllBtn = document.getElementById("devour-retry-all") as HTMLButtonElement;
 const devourDismissBtn = document.getElementById("devour-dismiss") as HTMLButtonElement;
-const digestReadyEl = document.getElementById("digest-ready") as HTMLDivElement;
-const digestReadyTextEl = document.getElementById("digest-ready-text") as HTMLSpanElement;
-const digestOpenBtn = document.getElementById("digest-open") as HTMLButtonElement;
 
 /** Holds async list rewrites while a pointer is down (lib.ts `createPressGate`). */
 const listGate = createPressGate();
+
+/** What the headline's button does right now. */
+let nextAction: NextAction | null = null;
 
 const state: PopupState = {
   scopedTabs: [],
@@ -88,10 +107,13 @@ const state: PopupState = {
   filter: "",
   selected: new Set(),
   selectionAnchor: null,
+  focusedTabId: null,
   dedupCount: 0,
   clipping: false,
   devourFailures: [],
   stickyOrder: null,
+  digest: null,
+  lastClose: null,
 };
 
 function renderEmpty(groups: TabGroup[]): void {
@@ -100,7 +122,9 @@ function renderEmpty(groups: TabGroup[]): void {
     return;
   }
   emptyEl.hidden = false;
-  if (state.filter.trim()) {
+  const filtered = state.filter.trim() !== "";
+  clearFilterBtn.hidden = !filtered;
+  if (filtered) {
     emptyTitleEl.textContent = "No matches.";
     emptySubEl.textContent = `No tabs match “${state.filter}”.`;
   } else {
@@ -112,262 +136,50 @@ function renderEmpty(groups: TabGroup[]): void {
   }
 }
 
-/**
- * What a group's Select button offers. In a duplicate set that is the extras —
- * the keeper is the tab you are choosing to live with, so offering to select it
- * alongside them would be offering to close the lot.
- */
-function selectableTabs(group: TabGroup): PopupTab[] {
-  if (group.kind !== "duplicate") return group.tabs;
-  return group.tabs.filter((t) => t.id !== group.keeperId);
-}
-
-/**
- * Read against the whole group, not just what Select offers: a keeper ticked by
- * hand is part of the selection, and a button reading "Select extras" over a
- * group with a checked row in it is describing a state that isn't there.
- */
-function groupSelectionState(group: TabGroup): "none" | "partial" | "all" {
-  const anySelected = group.tabs.some((t) => state.selected.has(t.id));
-  if (!anySelected) return "none";
-  return selectableTabs(group).every((t) => state.selected.has(t.id)) ? "all" : "partial";
-}
-
-function setGroupSelection(group: TabGroup, select: boolean): void {
-  // Deselect clears the whole group — including a keeper the user ticked, which
-  // is exactly the selection the button claims to be clearing.
-  for (const t of select ? selectableTabs(group) : group.tabs) {
-    if (select) state.selected.add(t.id);
-    else state.selected.delete(t.id);
-  }
-}
-
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-function makePinIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.8");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  const line = document.createElementNS(SVG_NS, "line");
-  line.setAttribute("x1", "12");
-  line.setAttribute("y1", "17");
-  line.setAttribute("x2", "12");
-  line.setAttribute("y2", "22");
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute(
-    "d",
-    "M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z",
-  );
-  svg.append(line, path);
-  return svg;
-}
-
-/** The "Duplicates" / "Everything else" rules that separate the two sections. */
-function renderSectionHead(title: string, dups: TabGroup[] | null): HTMLLIElement {
-  const li = document.createElement("li");
-  li.className = "section-head";
-
-  const titleEl = document.createElement("span");
-  titleEl.className = "section-title";
-  titleEl.textContent = title;
-  li.append(titleEl);
-
-  if (!dups) return li;
-
-  const extras = extraTabIds(dups);
-  const noteEl = document.createElement("span");
-  noteEl.className = "section-note";
-  noteEl.textContent = `${extras.length} extra ${extras.length === 1 ? "tab" : "tabs"} · ${dups.length} ${dups.length === 1 ? "set" : "sets"}`;
-
-  const allSelected = extras.every((id) => state.selected.has(id));
-  const selectBtn = document.createElement("button");
-  selectBtn.className = "select-toggle quiet";
-  selectBtn.type = "button";
-  selectBtn.textContent = `${allSelected ? "Deselect" : "Select"} all ${extras.length}`;
-  selectBtn.title = "Select every copy Dedup would close, across all sets";
-  selectBtn.addEventListener("click", () => {
-    for (const id of extras) {
-      if (allSelected) state.selected.delete(id);
-      else state.selected.add(id);
-    }
-    render();
-  });
-
-  li.append(noteEl, selectBtn);
-  return li;
-}
-
-function renderGroup(group: TabGroup): HTMLLIElement {
-  const dup = group.kind === "duplicate";
-  const li = document.createElement("li");
-  li.className = dup ? "group group-dup" : "group";
-
-  const header = document.createElement("div");
-  header.className = "group-header";
-
-  const hostEl = document.createElement("span");
-  hostEl.className = dup ? "group-host group-key" : "group-host";
-  hostEl.textContent = group.label;
-  if (dup) hostEl.title = group.label;
-
-  const countEl = document.createElement("span");
-  countEl.className = "group-count";
-  countEl.textContent = dup ? `×${group.tabs.length}` : `${group.tabs.length}`;
-
-  const sel = groupSelectionState(group);
-  const selectBtn = document.createElement("button");
-  selectBtn.className = `select-toggle quiet ${sel}`;
-  selectBtn.type = "button";
-  selectBtn.textContent =
-    sel === "all"
-      ? "Deselect"
-      : sel === "partial"
-        ? "Select rest"
-        : dup
-          ? "Select extras"
-          : "Select";
-  selectBtn.title =
-    sel === "all"
-      ? "Deselect these tabs"
-      : dup
-        ? "Select every copy but the one Dedup keeps"
-        : "Select all tabs in this group";
-  selectBtn.addEventListener("click", () => {
-    setGroupSelection(group, sel !== "all");
-    render();
-  });
-
-  header.append(hostEl, countEl, selectBtn);
-  li.append(header);
-
-  const tabsEl = document.createElement("div");
-  tabsEl.className = "tabs";
-  for (const tab of group.tabs) {
-    tabsEl.append(renderTab(tab, group));
-  }
-  li.append(tabsEl);
-  return li;
-}
-
-/**
- * The trailing markers share one cell. `.tab` is a five-column grid and a sixth
- * child wraps onto a second row, which a duplicate keeper that is also pinned
- * would otherwise do.
- */
-function renderMarks(tab: PopupTab, group: TabGroup): HTMLSpanElement | null {
-  const marks: HTMLElement[] = [];
-
-  // Disposition pills come first: a rule about to keep, close, or reroute a
-  // tab has to be readable before Devour runs, not discovered in its report.
-  const rule = state.settings && tab.url ? pickRule(tab.url, state.settings.siteRules) : null;
-  if (rule && rule.disposition !== "devour") {
-    const mark = ruleMark(rule.disposition);
-    const pill = document.createElement("span");
-    pill.className = `rule-pill rule-${rule.disposition}`;
-    pill.textContent = mark.label;
-    pill.title = mark.title;
-    marks.push(pill);
-  }
-
-  if (group.kind === "duplicate" && tab.id === group.keeperId) {
-    const keep = document.createElement("span");
-    keep.className = "keep-pill";
-    keep.textContent = "keep";
-    keep.title = "Dedup keeps this copy — the most recently used one";
-    marks.push(keep);
-  }
-
-  if (tab.pinned) {
-    const pin = document.createElement("span");
-    pin.className = "pin-icon";
-    pin.title = "Pinned tab";
-    pin.setAttribute("aria-label", "Pinned");
-    pin.append(makePinIcon());
-    marks.push(pin);
-  }
-
-  if (!marks.length) return null;
-  const wrap = document.createElement("span");
-  wrap.className = "tab-marks";
-  wrap.append(...marks);
-  return wrap;
-}
-
-function renderTab(tab: PopupTab, group: TabGroup): HTMLDivElement {
-  const row = document.createElement("div");
-  row.className = "tab";
-  row.dataset.tabId = String(tab.id);
-
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.checked = state.selected.has(tab.id);
-  checkbox.title = "Select this tab (Shift-click to select a range)";
-  checkbox.addEventListener("click", (e) => {
-    const groups = currentGroups();
+const rowHost = (): RowHost => ({
+  settings: state.settings,
+  selected: state.selected,
+  focusedTabId: state.focusedTabId,
+  now: Date.now(),
+  activate: (tab) => void focusTab(tab.id),
+  activateTitle: "Click to switch to this tab (↵)",
+  toggle: (tab, checked, shift) => {
     state.selectionAnchor = selectTabRange(
       state.selected,
-      visibleTabIds(groups),
-      e.shiftKey ? state.selectionAnchor : null,
+      visibleTabIds(currentGroups()),
+      shift ? state.selectionAnchor : null,
       tab.id,
-      checkbox.checked,
+      checked,
     );
+    state.focusedTabId = tab.id;
     render();
-  });
+  },
+  setSelection: (ids, select) => {
+    for (const id of ids) {
+      if (select) state.selected.add(id);
+      else state.selected.delete(id);
+    }
+    render();
+  },
+  close: (tab) => void closeTabs([tab.id]),
+});
 
-  const fav = document.createElement("span");
-  fav.className = "favicon";
-  if (tab.favIconUrl) {
-    fav.style.backgroundImage = `url("${tab.favIconUrl}")`;
-  } else {
-    fav.classList.add("fallback");
-    fav.textContent = hostInitial(group.host);
-  }
-
-  const body = document.createElement("div");
-  body.className = "tab-body";
-  const title = document.createElement("span");
-  title.className = "tab-title";
-  title.textContent = tab.title ?? tab.url ?? "(untitled)";
-  const meta = document.createElement("span");
-  meta.className = "tab-meta";
-  meta.textContent = tab.url ?? "";
-  body.append(title, meta);
-  body.title = "Click to focus this tab";
-  body.addEventListener("click", () => {
-    void focusTab(tab.id);
-  });
-
-  row.append(checkbox, fav, body);
-
-  const marks = renderMarks(tab, group);
-  if (marks) row.append(marks);
-
-  const actions = document.createElement("div");
-  actions.className = "tab-actions";
-  const closeBtn = document.createElement("button");
-  closeBtn.className = "icon danger";
-  closeBtn.textContent = "✕";
-  closeBtn.title = "Close this tab";
-  closeBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    void closeTabs([tab.id]);
-  });
-  actions.append(closeBtn);
-  row.append(actions);
-
-  return row;
-}
-
+/**
+ * The bottom bar's count appears only once something is selected — at rest the
+ * headline already says how many tabs there are. A selection the filter hides
+ * is said outright, because Devour and Close act on it all the same.
+ */
 function renderSelectionSummary(visibleIds: number[]): void {
-  const total = state.scopedTabs.length;
   const selected = state.selected.size;
-  selectionSummaryEl.textContent =
-    selected === 0 ? `0 of ${total} chosen` : `${selected} of ${total} chosen`;
+  const visible = new Set(visibleIds);
+  const hidden = [...state.selected].filter((id) => !visible.has(id)).length;
+  const text =
+    selected === 0
+      ? ""
+      : hidden > 0
+        ? `${selected} selected · ${hidden} hidden by filter`
+        : `${selected} selected`;
+  if (selectionSummaryEl.textContent !== text) selectionSummaryEl.textContent = text;
 
   const allVisibleSelected =
     visibleIds.length > 0 && visibleIds.every((id) => state.selected.has(id));
@@ -378,47 +190,49 @@ function renderSelectionSummary(visibleIds: number[]): void {
   copyUrlsBtn.disabled = !hasSelection;
   clipCurrentBtn.disabled = !hasSelection || state.clipping;
   closeSelectedBtn.disabled = !hasSelection;
+  if (!state.clipping) clipCurrentBtn.title = devourTitle(state.settings);
 }
 
-function renderDedupBadge(): void {
+/** The backlog line and its one action; the action yields the fill to Devour once anything is selected. */
+function renderHeadline(): void {
   state.dedupCount = computeDedupCount(state.scopedTabs, state.settings, state.syncedWindows);
-  dedupBtn.disabled = state.dedupCount === 0;
-  if (state.dedupCount > 0) {
-    dedupCountEl.hidden = false;
-    dedupCountEl.textContent = String(state.dedupCount);
-  } else {
-    dedupCountEl.hidden = true;
+  const { counts, next } = backlogHeadline(
+    state.scopedTabs,
+    state.digest,
+    state.dedupCount,
+    state.lastClose,
+    Date.now(),
+  );
+  headlineEl.textContent = counts;
+  nextActionBtn.hidden = false;
+  nextActionBtn.dataset.kind = next.kind;
+  (nextActionBtn.querySelector(".next-label") as HTMLElement).textContent = next.label;
+  const badge = nextActionBtn.querySelector(".count-badge") as HTMLElement;
+  badge.hidden = next.kind === "full-view";
+  badge.textContent = next.kind === "full-view" ? "" : String(next.count);
+  nextActionBtn.title = next.kind === "dedup" ? `${next.title} (⇧D)` : next.title;
+  const leads = state.selected.size === 0 && (next.kind === "digest" || next.kind === "dedup");
+  nextActionBtn.className = leads ? "primary" : next.kind === "full-view" ? "quiet" : "";
+  nextAction = next;
+}
+
+function runNextAction(): void {
+  const next = nextAction;
+  if (!next) return;
+  switch (next.kind) {
+    case "digest":
+      void openCockpit("digest");
+      return;
+    case "dedup":
+      void runDedup();
+      return;
+    case "undo":
+      void undoBatches([next.batchId]);
+      return;
+    case "full-view":
+      void openCockpit();
+      return;
   }
-}
-
-function reasonTooltip(f: ClipFailure): string {
-  return f.detail?.trim() ?? "";
-}
-
-function renderFailureRow(f: ClipFailure): HTMLLIElement {
-  const li = document.createElement("li");
-  li.className = "devour-failures-row";
-
-  const title = document.createElement("span");
-  title.className = "devour-failures-title-text";
-  title.textContent = f.title.trim() || f.url.trim() || `Tab ${f.tabId}`;
-  if (f.url) title.title = f.url;
-
-  const pill = document.createElement("span");
-  pill.className = "reason-pill";
-  pill.textContent = reasonLabel(f.reason);
-  const tooltip = reasonTooltip(f);
-  if (tooltip) pill.title = tooltip;
-
-  const retry = document.createElement("button");
-  retry.type = "button";
-  retry.className = "retry";
-  retry.textContent = "Retry";
-  retry.disabled = state.clipping;
-  retry.addEventListener("click", () => void retryFailures([f.tabId]));
-
-  li.append(title, pill, retry);
-  return li;
 }
 
 function renderDevourFailures(): void {
@@ -432,22 +246,9 @@ function renderDevourFailures(): void {
   devourFailuresCountEl.textContent = String(failures.length);
   devourRetryAllBtn.disabled = state.clipping;
   devourDismissBtn.disabled = state.clipping;
-  devourFailuresListEl.replaceChildren(...failures.map(renderFailureRow));
-}
-
-/** Duplicates first under their own rule, then the domain groups under theirs. */
-function renderList(groups: TabGroup[]): HTMLLIElement[] {
-  const dups = groups.filter((g) => g.kind === "duplicate");
-  const rest = groups.filter((g) => g.kind !== "duplicate");
-  const items: HTMLLIElement[] = [];
-  if (dups.length) {
-    items.push(renderSectionHead("Duplicates", dups));
-    for (const g of dups) items.push(renderGroup(g));
-    if (rest.length) items.push(renderSectionHead("Everything else", null));
-  }
-  for (const g of rest) items.push(renderGroup(g));
-  items.forEach((li, idx) => li.style.setProperty("--i", String(Math.min(idx, 10))));
-  return items;
+  devourFailuresListEl.replaceChildren(
+    ...renderFailureRows(failures, state.clipping, (ids) => void retryFailures(ids)),
+  );
 }
 
 /** The one place the list model is built, so every reader sees the same duplicate sets. */
@@ -467,10 +268,13 @@ function render(): void {
   if (state.stickyOrder === null) {
     state.stickyOrder = groups.map((g) => g.key);
   }
+  const ids = visibleTabIds(groups);
+  if (state.focusedTabId !== null && !ids.includes(state.focusedTabId)) state.focusedTabId = null;
   renderEmpty(groups);
-  groupsEl.replaceChildren(...renderList(groups));
-  renderSelectionSummary(visibleTabIds(groups));
-  renderDedupBadge();
+  replaceTabList(groupsEl, renderTabList(groups, rowHost()), state.focusedTabId);
+  setTabStop(groupsEl, ids, state.focusedTabId);
+  renderSelectionSummary(ids);
+  renderHeadline();
   renderDevourFailures();
 }
 
@@ -486,6 +290,8 @@ async function refresh(): Promise<void> {
   }
   // The rebuild lands whenever the round trip does; never under a pressed button.
   listGate.run(render);
+  // A close, an undo or a digest action changes what the headline should offer.
+  void loadAnnouncements();
 }
 
 async function focusTab(tabId: number): Promise<void> {
@@ -495,12 +301,15 @@ async function focusTab(tabId: number): Promise<void> {
 
 async function closeTabs(tabIds: number[]): Promise<void> {
   if (!tabIds.length) return;
+  state.focusedTabId = focusAfterClose(visibleTabIds(currentGroups()), state.focusedTabId, tabIds);
   const res = await sendMessage<CloseTabsResponse>({ type: "close-tabs", tabIds });
   if (res) {
     const open = new Set(res.open);
     const gone = tabIds.filter((id) => !open.has(id));
     listGate.run(() => {
+      const hadFocus = groupsEl.contains(document.activeElement);
       state.scopedTabs = dropClosedRows(state.scopedTabs, groupsEl, gone);
+      if (hadFocus && state.focusedTabId !== null) focusRow(groupsEl, state.focusedTabId, true);
     });
     if (res.batchId) showUndoToast(`Closed ${res.closed}`, [res.batchId]);
   }
@@ -509,8 +318,7 @@ async function closeTabs(tabIds: number[]): Promise<void> {
 }
 
 function selectedForOps(): PopupTab[] {
-  const groups = currentGroups();
-  return selectedTabsInUiOrder(groups, state.selected);
+  return selectedTabsInUiOrder(currentGroups(), state.selected);
 }
 
 async function copyUrls(): Promise<void> {
@@ -519,20 +327,20 @@ async function copyUrls(): Promise<void> {
   const original = copyUrlsBtn.textContent;
   copyUrlsBtn.disabled = true;
   copyUrlsBtn.textContent = "Copying…";
+  const settle = (text: string, ms: number) => {
+    copyUrlsBtn.textContent = text;
+    announce(liveEl, text);
+    setTimeout(() => {
+      copyUrlsBtn.textContent = original;
+      copyUrlsBtn.disabled = state.selected.size === 0;
+    }, ms);
+  };
   try {
     await navigator.clipboard.writeText(markdownForTabs(tabs));
-    copyUrlsBtn.textContent = `Copied ${tabs.length}`;
-    setTimeout(() => {
-      copyUrlsBtn.textContent = original;
-      copyUrlsBtn.disabled = state.selected.size === 0;
-    }, 1200);
+    settle(`Copied ${tabs.length}`, 1200);
   } catch (err) {
     console.warn("[tabglutton] clipboard failed", err);
-    copyUrlsBtn.textContent = "Copy failed";
-    setTimeout(() => {
-      copyUrlsBtn.textContent = original;
-      copyUrlsBtn.disabled = state.selected.size === 0;
-    }, 1500);
+    settle("Copy failed", 1500);
   }
 }
 
@@ -545,7 +353,7 @@ function mergeClipFailures(retriedTabIds: number[], newFailures: ClipFailure[]):
 function setDevourProgress(completed: number, total: number): void {
   const pct = total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
   clipCurrentBtn.style.setProperty("--devour-progress", `${pct}%`);
-  clipCurrentBtn.textContent = total > 1 ? `Clipping ${completed}/${total}…` : "Clipping…";
+  clipLabelEl.textContent = total > 1 ? `Devouring ${completed}/${total}…` : "Devouring…";
 }
 
 function clearDevourProgress(): void {
@@ -555,24 +363,26 @@ function clearDevourProgress(): void {
 async function clipSelected(): Promise<void> {
   const queue = selectedForOps();
   if (!queue.length) return;
-  const original = clipCurrentBtn.textContent;
-  const originalTitle = clipCurrentBtn.title;
-  const restore = (text: string, ms: number) => {
-    clipCurrentBtn.textContent = text;
+  const restore = (text: string, title: string, ms: number) => {
+    clipLabelEl.textContent = text;
+    clipCurrentBtn.title = title;
     setTimeout(() => {
-      clipCurrentBtn.textContent = original;
-      clipCurrentBtn.title = originalTitle;
+      clipLabelEl.textContent = "Devour";
       clearDevourProgress();
       state.clipping = false;
       render();
     }, ms);
   };
-
-  if (!hasClipDestination(state.settings)) {
-    clipCurrentBtn.title = "Set Obsidian vault in Options first.";
+  // Refusals are said on the button and to a screen reader, which cannot see it.
+  const refuse = (text: string, title: string, ms: number) => {
     state.clipping = true;
     clipCurrentBtn.disabled = true;
-    restore("Set vault", 2200);
+    announce(liveEl, `${text}. ${title}`);
+    restore(text, title, ms);
+  };
+
+  if (!hasClipDestination(state.settings)) {
+    refuse("Set a vault in Settings", "Devour needs somewhere to put the clips.", 2200);
     return;
   }
 
@@ -583,10 +393,7 @@ async function clipSelected(): Promise<void> {
   // `clipNeedsPageAccess` guards it because a Zotero-only run never injects
   // Defuddle — it has to stay synchronous for the same reason.
   if (clipNeedsPageAccess(state.settings) && !(await requestOrigins(CLIP_ORIGINS))) {
-    clipCurrentBtn.title = "Tabglutton needs access to the pages it clips.";
-    state.clipping = true;
-    clipCurrentBtn.disabled = true;
-    restore("Needs site access", 2600);
+    refuse("Needs site access", "Tabglutton needs access to the pages it clips.", 2600);
     return;
   }
 
@@ -594,6 +401,7 @@ async function clipSelected(): Promise<void> {
   clipCurrentBtn.disabled = true;
   clipCurrentBtn.title = "";
   setDevourProgress(0, queue.length);
+  announce(liveEl, `Devouring ${queue.length} ${queue.length === 1 ? "tab" : "tabs"}`);
 
   const tabIds = queue.map((t) => t.id);
   const res = await sendMessage<ClipSelectedTabsResponse>({
@@ -602,42 +410,23 @@ async function clipSelected(): Promise<void> {
   });
 
   if (!res) {
-    restore("Clip failed", 1800);
+    refuse("Devour failed", "Tabglutton didn't answer. Try again.", 2200);
     return;
   }
   if (res.blocked === "downloads-revoked") {
-    clipCurrentBtn.title = DOWNLOADS_GONE;
-    restore("Needs downloads", 2600);
+    refuse("Needs downloads", DOWNLOADS_GONE, 2600);
     return;
   }
   if (res.blocked) {
-    restore("Set vault", 2200);
+    refuse("Set a vault in Settings", "Devour needs somewhere to put the clips.", 2200);
     return;
   }
   mergeClipFailures(tabIds, res.failures);
   await refresh();
-  // Rule-driven closes get the same undo the dedup button offers — a rule the
-  // user wrote is still a close they may want back.
   // The run's result, said where it stays to be read (and is announced) rather
   // than only on the button for a moment, with one Undo for everything it closed.
   showUndoToast(clipSummary(res), res.closedBatchIds);
-  restore(clipSummary(res), res.failed === 0 ? 1400 : 2200);
-}
-
-/**
- * Say something on the primary button without owning the clipping state the way
- * `clipSelected`'s own `restore` does. Nothing else writes that label, so the
- * flash survives the re-render `refresh()` triggers underneath it.
- */
-function flashPrimary(text: string, title: string, ms: number): void {
-  const originalLabel = clipCurrentBtn.textContent;
-  const originalTitle = clipCurrentBtn.title;
-  clipCurrentBtn.textContent = text;
-  clipCurrentBtn.title = title;
-  setTimeout(() => {
-    clipCurrentBtn.textContent = originalLabel;
-    clipCurrentBtn.title = originalTitle;
-  }, ms);
+  restore("Devour", "", 0);
 }
 
 async function retryFailures(tabIds: number[]): Promise<void> {
@@ -653,9 +442,10 @@ async function retryFailures(tabIds: number[]): Promise<void> {
   // nothing would leave the old failures on screen looking retried. Reachable
   // only since `downloads-revoked`: with no destination at all there are no
   // failures to retry in the first place.
-  if (res?.blocked === "downloads-revoked") flashPrimary("Needs downloads", DOWNLOADS_GONE, 2600);
+  if (res?.blocked === "downloads-revoked") toast.show(`Needs downloads. ${DOWNLOADS_GONE}`);
   else if (res && !res.blocked) {
     mergeClipFailures(tabIds, res.failures);
+    toast.show(clipSummary(res));
   }
   clearDevourProgress();
   state.clipping = false;
@@ -668,9 +458,13 @@ function dismissDevourFailures(): void {
   render();
 }
 
+/** `x` and Close: the selection, or with nothing selected, the focused row. */
 async function closeSelected(): Promise<void> {
-  const ids = [...state.selected];
-  if (!ids.length) return;
+  const ids = state.selected.size
+    ? [...state.selected]
+    : state.focusedTabId !== null
+      ? [state.focusedTabId]
+      : [];
   await closeTabs(ids);
 }
 
@@ -686,10 +480,8 @@ async function undoBatches(batchIds: string[]): Promise<void> {
 }
 
 async function runDedup(): Promise<void> {
-  dedupBtn.disabled = true;
-  const original = dedupBtn.querySelector(".primary-label")?.textContent ?? "Dedup";
-  const labelEl = dedupBtn.querySelector(".primary-label") as HTMLElement | null;
-  if (labelEl) labelEl.textContent = "Closing…";
+  if (state.dedupCount === 0) return;
+  nextActionBtn.disabled = true;
   try {
     const res = await sendMessage<CloseDuplicatesResponse>({ type: "close-duplicates" });
     await refresh();
@@ -698,8 +490,7 @@ async function runDedup(): Promise<void> {
         res.batchId,
       ]);
   } finally {
-    if (labelEl) labelEl.textContent = original;
-    renderDedupBadge();
+    nextActionBtn.disabled = false;
   }
 }
 
@@ -708,27 +499,135 @@ async function openCockpit(view?: "digest"): Promise<void> {
   window.close();
 }
 
-/**
- * The newest digest, under a week old, until something has been closed or
- * moved from it: "Digest ready" before it is opened, and after that the plain
- * fact that nothing has come of it yet. The
- * badge stays the duplicate count: it already means one thing, and the
- * duplicate notice keys on it.
- */
-async function renderDigestReady(): Promise<void> {
-  const res = await sendMessage<GetDigestsResponse>({ type: "get-digests" });
-  const digest = res ? freshDigest(res.list, Date.now()) : null;
-  digestReadyEl.hidden = digest === null;
-  if (!digest) return;
-  const tabs = `${digest.items} ${digest.items === 1 ? "tab" : "tabs"}`;
-  const parts =
-    digest.openedAt === undefined
-      ? ["Digest ready", tabs, ...(digest.track > 0 ? [`${digest.track} to track`] : [])]
-      : ["Digest", tabs, "nothing closed or moved yet"];
-  digestReadyTextEl.textContent = parts.join(" · ");
+/** What the headline needs beyond the tabs: a waiting digest and the last close. */
+async function loadAnnouncements(): Promise<void> {
+  const [digests, recent] = await Promise.all([
+    sendMessage<GetDigestsResponse>({ type: "get-digests" }),
+    sendMessage<RecentDay[]>({ type: "get-recent" }),
+  ]);
+  const now = Date.now();
+  state.digest = digests ? freshDigest(digests.list, now) : null;
+  state.lastClose = Array.isArray(recent) ? lastCloseFrom(recent) : null;
+  listGate.run(renderHeadline);
 }
 
-dedupBtn.addEventListener("click", () => void runDedup());
+/* ---------- keyboard ---------- */
+
+function moveFocus(target: number | null): void {
+  if (target === null) return;
+  state.focusedTabId = target;
+  focusRow(groupsEl, target, true);
+}
+
+function toggleAllVisible(): void {
+  const ids = visibleTabIds(currentGroups());
+  const allSelected = ids.length > 0 && ids.every((id) => state.selected.has(id));
+  for (const id of ids) {
+    if (allSelected) state.selected.delete(id);
+    else state.selected.add(id);
+  }
+  render();
+}
+
+/** Runs a list key; false when it does nothing here, so the browser keeps it. */
+function runCommand(cmd: ListCommand): boolean {
+  const groups = currentGroups();
+  const ids = visibleTabIds(groups);
+  switch (cmd) {
+    case "next":
+    case "prev":
+      moveFocus(stepFocus(ids, state.focusedTabId, cmd === "next" ? 1 : -1));
+      return true;
+    case "next-group":
+    case "prev-group":
+      moveFocus(
+        stepGroup(
+          groups.map((g) => g.tabs.map((t) => t.id)),
+          state.focusedTabId,
+          cmd === "next-group" ? 1 : -1,
+        ),
+      );
+      return true;
+    case "toggle": {
+      const id = state.focusedTabId;
+      if (id === null) return false;
+      if (state.selected.has(id)) state.selected.delete(id);
+      else state.selected.add(id);
+      state.selectionAnchor = id;
+      render();
+      return true;
+    }
+    case "select-all":
+      toggleAllVisible();
+      return true;
+    case "show":
+      if (state.focusedTabId === null) return false;
+      void focusTab(state.focusedTabId);
+      return true;
+    case "devour":
+      if (clipCurrentBtn.disabled) return false;
+      void clipSelected();
+      return true;
+    case "close":
+      if (!state.selected.size && state.focusedTabId === null) return false;
+      void closeSelected();
+      return true;
+    case "dedup":
+      if (state.dedupCount === 0) return false;
+      void runDedup();
+      return true;
+    case "clear":
+      // With nothing selected, Escape is the browser's: it closes the popup.
+      if (!state.selected.size) return false;
+      state.selected.clear();
+      render();
+      return true;
+    case "filter":
+      filterInput.focus();
+      filterInput.select();
+      return true;
+    case "bookmark":
+      return false;
+  }
+}
+
+document.addEventListener("keydown", (e) => {
+  const target = e.target as HTMLElement | null;
+  const tag = target?.tagName;
+  // A row checkbox keeps focus after a click but holds no text, so it must not
+  // swallow the list's keys; Space there is its own toggle.
+  const checkbox = tag === "INPUT" && (target as HTMLInputElement).type === "checkbox";
+  if (checkbox && e.key === " ") return;
+  const inField =
+    (tag === "INPUT" && !checkbox) || tag === "TEXTAREA" || target?.isContentEditable === true;
+  if (toast.handleKey(e, inField)) return;
+  if (inField) {
+    // Escape hands the keys back to the list, where they were before `/`.
+    if (target === filterInput && e.key === "Escape" && filterInput.value === "") {
+      e.preventDefault();
+      filterInput.blur();
+      const id = state.focusedTabId ?? visibleTabIds(currentGroups())[0];
+      if (id !== undefined) moveFocus(id);
+    }
+    return;
+  }
+  // A focused button answers Enter and Space itself.
+  if (tag === "BUTTON" && (e.key === "Enter" || e.key === " ")) return;
+  const cmd = listCommand(e);
+  if (cmd && runCommand(cmd)) e.preventDefault();
+});
+
+// Tab into the list lands on a row; that row is the one the keys act on.
+groupsEl.addEventListener("focusin", (e) => {
+  const row = (e.target as HTMLElement).closest<HTMLElement>(".tab");
+  if (!row || e.target !== row) return;
+  const id = Number(row.dataset.tabId);
+  if (id === state.focusedTabId) return;
+  state.focusedTabId = id;
+  focusRow(groupsEl, id, false);
+});
+
+nextActionBtn.addEventListener("click", runNextAction);
 optionsBtn.addEventListener("click", () => {
   // Awaited, not fired-and-forgotten: closing the popup tears down this script,
   // and openOptionsUi has to read a setting before it can open anything.
@@ -738,29 +637,24 @@ optionsBtn.addEventListener("click", () => {
   })();
 });
 cockpitBtn.addEventListener("click", () => void openCockpit());
-digestOpenBtn.addEventListener("click", () => void openCockpit("digest"));
 filterInput.addEventListener("input", () => {
   state.filter = filterInput.value;
   state.stickyOrder = null;
   render();
 });
-selectAllBtn.addEventListener("click", () => {
-  const groups = currentGroups();
-  const ids = visibleTabIds(groups);
-  const allSelected = ids.length > 0 && ids.every((id) => state.selected.has(id));
-  if (allSelected) {
-    for (const id of ids) state.selected.delete(id);
-  } else {
-    for (const id of ids) state.selected.add(id);
-  }
+clearFilterBtn.addEventListener("click", () => {
+  filterInput.value = "";
+  state.filter = "";
+  state.stickyOrder = null;
   render();
+  filterInput.focus();
 });
+selectAllBtn.addEventListener("click", toggleAllVisible);
 clipCurrentBtn.addEventListener("click", () => void clipSelected());
 copyUrlsBtn.addEventListener("click", () => void copyUrls());
 closeSelectedBtn.addEventListener("click", () => void closeSelected());
 devourRetryAllBtn.addEventListener("click", () => {
-  const ids = state.devourFailures.map((f) => f.tabId);
-  void retryFailures(ids);
+  void retryFailures(state.devourFailures.map((f) => f.tabId));
 });
 devourDismissBtn.addEventListener("click", () => dismissDevourFailures());
 
@@ -774,17 +668,6 @@ browser.runtime.onMessage.addListener((raw: unknown) => {
   ) {
     setDevourProgress(msg.completed, msg.total);
   }
-});
-
-document.addEventListener("keydown", (e) => {
-  const target = e.target as HTMLElement | null;
-  const tag = target?.tagName;
-  const inField = tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable === true;
-  if (toast.handleKey(e, inField)) return;
-  if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || inField) return;
-  e.preventDefault();
-  filterInput.focus();
-  filterInput.select();
 });
 
 async function renderShortcutHint(): Promise<void> {
@@ -828,7 +711,6 @@ mountScrollRail(document.getElementById("scroll-rail"), [
   document.querySelector<HTMLElement>("main"),
 ]);
 document.body.classList.add("initial-load");
-void renderDigestReady();
 void refresh().then(() => {
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {

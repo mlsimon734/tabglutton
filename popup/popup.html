@@ -57,9 +57,14 @@
                 <circle cx="5" cy="12" r="1.5" fill="currentColor" />
               </svg>
             </button>
-            <button id="dedup" type="button" class="primary" disabled title="Close duplicate tabs">
-              <span class="primary-label">Dedup</span>
-              <span id="dedup-count" class="count-badge" hidden>0</span>
+          </div>
+
+          <!-- The backlog in one line, and the one thing worth doing next. -->
+          <div class="row headline-row">
+            <p id="headline" class="headline"></p>
+            <button id="next-action" type="button" hidden>
+              <span class="next-label"></span>
+              <span class="count-badge" hidden></span>
             </button>
           </div>
 
@@ -96,18 +101,6 @@
               <kbd class="search-hint" aria-hidden="true">/</kbd>
             </div>
           </div>
-
-          <div class="row selection-row">
-            <button id="select-all" type="button" class="select-toggle quiet">Select all</button>
-            <span id="selection-summary" class="selection-summary">0 of 0 chosen</span>
-          </div>
-
-          <!-- An agent's digest waiting to be read. Neutral, not red: news,
-               not a fault. -->
-          <div id="digest-ready" class="digest-ready" hidden>
-            <span id="digest-ready-text" class="digest-ready-text"></span>
-            <button id="digest-open" type="button">Open</button>
-          </div>
         </header>
       </div>
 
@@ -115,8 +108,9 @@
         <div id="empty" class="empty" hidden>
           <p id="empty-title">No tabs in scope.</p>
           <p id="empty-sub" class="muted"></p>
+          <button id="clear-filter" type="button" class="quiet" hidden>Clear filter</button>
         </div>
-        <ul id="groups"></ul>
+        <ul id="groups" aria-label="Tabs"></ul>
       </main>
 
       <!-- Decorative and aria-hidden; the list stays natively scrollable. See
@@ -126,7 +120,7 @@
       </div>
 
       <div id="chrome-bottom" class="chrome chrome-bottom u-glass u-glass-bottom">
-        <section id="devour-failures" class="devour-failures" hidden aria-live="polite">
+        <section id="devour-failures" class="devour-failures" hidden aria-label="Devour failures">
           <header class="devour-failures-header">
             <span class="devour-failures-title">
               Devour failures
@@ -142,26 +136,27 @@
 
         <footer>
           <div id="bulk-bar" class="bulk-bar">
-            <div class="bulk-cluster">
-              <button
-                id="clip-current"
-                type="button"
-                class="primary"
-                disabled
-                title="Devour selected tabs into Obsidian (Defuddle parse) and close them."
-              >
-                Devour
-              </button>
-              <button id="copy-urls" type="button" disabled>Copy URLs</button>
-            </div>
+            <button id="clip-current" type="button" class="primary" disabled aria-keyshortcuts="d">
+              <span class="primary-label">Devour</span>
+            </button>
+            <button id="copy-urls" type="button" disabled>Copy URLs</button>
+            <span class="bulk-spacer"></span>
+            <span id="selection-summary" class="selection-summary"></span>
+            <button id="select-all" type="button" class="quiet" aria-keyshortcuts="a">
+              Select all
+            </button>
             <span class="bulk-divider" aria-hidden="true"></span>
-            <button id="close-selected" type="button" class="danger" disabled>Close</button>
+            <button id="close-selected" type="button" class="danger" disabled aria-keyshortcuts="x">
+              Close
+            </button>
           </div>
         </footer>
       </div>
     </div>
 
-    <div id="toast" class="toast" hidden role="status" aria-live="polite">
+    <!-- Always rendered, so its first message is heard: see toast.ts. -->
+    <div id="announce" class="sr-only" role="status" aria-live="polite"></div>
+    <div id="toast" class="toast" hidden>
       <span id="toast-text" class="toast-text"></span>
       <span class="toast-timer" aria-hidden="true"></span>
       <button id="toast-undo" class="toast-undo" type="button" aria-keyshortcuts="u">
