@@ -680,7 +680,10 @@ export function trackChromeHeights(
  * the queue's padding means there is genuinely nothing behind the header, and a
  * bar tinted over nothing is the vibrant-toolbar look this is trying not to be.
  * Two scrollers are passed because the cockpit moves its scroll from `.queue`
- * out to `.cockpit-main` below 980px; whichever is live answers.
+ * out to `.cockpit-main` below 980px; whichever is live answers. Crossing that
+ * width hands the scroll over without a scroll event (the queue gets back its
+ * old offset silently), so a change in either scroller's size asks again;
+ * otherwise rows sat under a bare header until the next scroll.
  */
 export function trackScrollLift(root: HTMLElement, scrollers: (HTMLElement | null)[]): void {
   const live = scrollers.filter((el): el is HTMLElement => el !== null);
@@ -697,7 +700,11 @@ export function trackScrollLift(root: HTMLElement, scrollers: (HTMLElement | nul
     if (frame) return;
     frame = requestAnimationFrame(update);
   };
-  for (const el of live) el.addEventListener("scroll", onScroll, { passive: true });
+  const resized = new ResizeObserver(onScroll);
+  for (const el of live) {
+    el.addEventListener("scroll", onScroll, { passive: true });
+    resized.observe(el);
+  }
   update();
 }
 
