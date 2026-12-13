@@ -148,6 +148,25 @@ at all, which is the way to keep digests when clips go to the download folder:
 }
 ```
 
+A digest's routes are written the same way. For every `note` item Gullet appends one line to
+the topic note the agent named (`Routes/<topic>.md`, created if it is new), and for every
+`track` item one line to the tracker note (`Routes/Tracker.md`): a link to the page and the
+agent's one-line reason, a checkbox for "to try" and for tracked items (with the due date),
+and a block id such as `^tg-0123456789ab-4` that lets a re-sent report find its own line and
+append nothing. Lines are built from the report's checked fields with every markup character
+escaped, never from markdown the agent wrote, and a topic that is not a bare note name is
+refused. Gullet tells the extension which lines it wrote, and a Note row in the Digest panel
+closes only once its line is written. `routes` follows `digestMirror`: `enabled` and `folder`
+mean the same, in the same vault, and `tracker` names the tracker note:
+
+```jsonc
+{
+  "routes": { "enabled": true, "folder": "Routes", "tracker": "Tracker" },
+}
+```
+
+With `routes.enabled: false` nothing is appended, and Note rows stay open with the reason.
+
 Diagnostics go to **stderr**; stdout is the MCP transport and carries nothing else.
 
 ### The background hub

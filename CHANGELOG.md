@@ -6,6 +6,33 @@ All notable changes to Tabglutton are documented here.
 
 ### Features
 
+- **Every tab in a digest leaves with a route, not just a verdict.** An agent's digest now
+  sorts tabs into five sections, and each says where the tab goes:
+  - **Track**: a deadline, or something in progress. It stays open, Move to top still brings
+    these tabs to the front of their window, and Gullet adds a line to a tracker note in your
+    vault, with the due date when there is one.
+  - **Readwise**: something you will read or watch start to finish. The agent saves it to
+    Readwise with its own Readwise tools, and the row closes only if the agent says it did.
+    The panel shows this as "agent says saved — not checked", because Tabglutton never sees
+    your Readwise account.
+  - **Note**: something you might need again for what you already do. Gullet appends one line
+    to a running note for that topic (one note per topic, never one per tab), with a checkbox
+    when it is something to try. The row closes only once Gullet has written the line, and it
+    shows which file the line is in.
+  - **Close** and **Could not read** work as before.
+
+  Moving a row into Note or Readwise yourself leaves it open, since no line was written and
+  nothing was saved, and the panel says so; moving a row out of Note leaves its line where it
+  is and tells you which note it is in. Lines go to `Routes/` beside your `Digests/` folder,
+  and Gullet's `config.json` takes a `routes` key to move or switch them off. An agent can now
+  send a big sitting as several reports, each one honest group of at most 150 tabs. Keys `1`
+  to `5` move the focused row between the sections.
+
+  Digests you already have are kept: Worth your time becomes Track and File becomes Note. Those
+  Note rows have no line in any note, so they stay open until you move them to Close. Both the
+  extension and Gullet need updating; a current Gullet refuses to send a digest to an older
+  extension, and says how to fix it.
+
 - **Every close can be undone, not just an agent's.** Closing a row, Close on a selection
   (`x` in the full view), Dedup, Devour and an auto-close site rule now record what they close
   in the same undo log an agent's closes go to, and each says so in a toast with an Undo:
