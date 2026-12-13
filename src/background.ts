@@ -120,6 +120,7 @@ import {
 } from "./zotero-pdf-address.js";
 import type { LibraryItemData } from "./zotero-match.js";
 import {
+  loadPageLedger,
   pruneLedgerIfDue,
   recordTabCreated,
   recordTabRemoved,
@@ -127,6 +128,7 @@ import {
   recordTabUrl,
   recordWake,
 } from "./page-ledger-store.js";
+import { lookupPage, type PageLedger } from "./page-ledger.js";
 import {
   citationFromSnapshot,
   parseCitationSnapshot,
@@ -297,8 +299,14 @@ export interface PopupTab {
   lastAccessed: number;
   active: boolean;
   pinned: boolean;
+  /** Unloaded: the browser holds the entry but not the page. */
+  discarded: boolean;
   windowId: number | undefined;
   index: number;
+  /** When the page ledger first saw this page opened. Absent when unknown. */
+  openedAt?: number;
+  /** The host of the page that opened it, when the ledger knows. Page-derived. */
+  openerHost?: string;
   /**
    * Present when this page has been clipped before, from any tab and in any
    * earlier session. A record of the past, never a claim about the vault or the
@@ -792,7 +800,12 @@ function safeFavIconUrl(raw: string | undefined): string | undefined {
   }
 }
 
-function tabToPopupTab(t: Tab, memory: ClipMemory, opts: NormalizeOpts): PopupTab {
+function tabToPopupTab(
+  t: Tab,
+  memory: ClipMemory,
+  ledger: PageLedger,
+  opts: NormalizeOpts,
+): PopupTab {
   const tab: PopupTab = {
     id: t.id ?? -1,
     title: t.title,
@@ -801,11 +814,17 @@ function tabToPopupTab(t: Tab, memory: ClipMemory, opts: NormalizeOpts): PopupTa
     lastAccessed: t.lastAccessed ?? 0,
     active: t.active,
     pinned: t.pinned,
+    discarded: t.discarded === true,
     windowId: t.windowId,
     index: t.index,
   };
   const clipped = lookupClip(memory, t.url, opts);
   if (clipped) tab.clipped = clipped;
+  const opened = lookupPage(ledger, t.url, opts);
+  if (opened) {
+    tab.openedAt = opened.firstSeen;
+    if (opened.openerHost !== undefined) tab.openerHost = opened.openerHost;
+  }
   return tab;
 }
 
@@ -2418,6 +2437,7 @@ browser.runtime.onMessage.addListener(
         const scoped = (await queryScopedTabs()).filter(tabInScope);
         // Both read once for the whole listing, not once per tab.
         const memory = await loadClipMemory();
+        const ledger = await loadPageLedger();
         const opts = normalizeOptsFrom(settings);
         const synced = await syncedWindowTabs(scoped);
         // A Zen stand-in is never offered: closing it would close the page it
@@ -2428,7 +2448,7 @@ browser.runtime.onMessage.addListener(
           : scoped;
         const response: GetScopedTabsResponse = {
           tabs: tabs
-            .map((t) => tabToPopupTab(t, memory, opts))
+            .map((t) => tabToPopupTab(t, memory, ledger, opts))
             .sort((a, b) => (a.windowId ?? 0) - (b.windowId ?? 0) || a.index - b.index),
           settings,
         };

@@ -31,6 +31,7 @@ function tab(id: number, host: string, overrides: Partial<PopupTab> = {}): Popup
     lastAccessed: 0,
     active: false,
     pinned: false,
+    discarded: false,
     windowId: 1,
     index: id,
     ...overrides,
