@@ -372,8 +372,8 @@ session once one frees, with no client restart.
 
 One JSON object per WebSocket frame (the frame is the delimiter), versioned:
 
-- Sidecar → extension on connect: `{ type: "challenge", proto: 2, server, nonce }`.
-- Extension → sidecar: `{ type: "hello", proto: 2, browser: "firefox" | "chrome",
+- Sidecar → extension on connect: `{ type: "challenge", proto: 3, server, nonce }`.
+- Extension → sidecar: `{ type: "hello", proto: 3, browser: "firefox" | "chrome",
   extVersion, label, capabilities?, nonce, proof }`. `capabilities` lists what the extension
   honours that an older one would silently ignore (today `tab_clip.collection`); absent means
   none.

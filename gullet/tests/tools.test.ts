@@ -6,7 +6,12 @@ import {
 } from "../../src/bridge-protocol.js";
 import type { ObsidianVaultLookup } from "../src/obsidian-vaults.js";
 import type { ConnectionSummary } from "../src/select.js";
-import { createToolCaller, GULLET_TOOLS, type ToolContext } from "../src/tools.js";
+import {
+  closeSkippedReason,
+  createToolCaller,
+  GULLET_TOOLS,
+  type ToolContext,
+} from "../src/tools.js";
 import { chrome, zen } from "./fixtures.js";
 
 interface Sent {
@@ -488,9 +493,20 @@ describe("tab-scoped tools", () => {
     expect(payload(result)).toMatchObject({
       confirmedBy: "gullet",
       closed: false,
-      closeSkipped: "None of the given tab ids exist.",
+      closeSkipped:
+        "The clip is filed, but its tab was left open: None of the given tab ids exist.",
     });
     expect(sent.map((s) => s.method)).toEqual(["tab_clip", "tabs_close"]);
+  });
+
+  // It used to be an error string, an id array or a bare `true` depending on
+  // how the close failed; an agent reads it as the explanation.
+  test("closeSkipped is always a sentence", () => {
+    for (const closed of [{ closed: 0, missing: [7] }, { closed: 0, skipped: [7] }, {}, null]) {
+      const reason = closeSkippedReason(undefined, closed);
+      expect(typeof reason).toBe("string");
+      expect(reason).toMatch(/^The clip is filed, but its tab was left open: .+\.$/);
+    }
   });
 
   // The MCP transport does not enforce the advertised schema, and rewriting

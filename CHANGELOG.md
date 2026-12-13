@@ -67,6 +67,12 @@ All notable changes to Tabglutton are documented here.
   loaded or not. Any other PDF fails with a message saying the browser's PDF viewer cannot be
   read, instead of one that suggested a missing permission.
   ([#95](https://github.com/mlsimon734/tabglutton/issues/95))
+- **An agent's tool descriptions say what the tools do.** `tab_read` told agents a discarded
+  tab needed the user, while its error said to wake it with `tabs_load`; `includeHidden`
+  promised other Zen workspaces' tabs, which are absent rather than hidden; `digest_report`
+  still said the user groups the shortlist; and `tabs_close` explained `skipped` only as "still
+  loading". A clip whose close did not happen now always says why in a sentence under
+  `closeSkipped`, where it used to be a sentence, a list of ids or a bare `true`.
 
 ## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
 

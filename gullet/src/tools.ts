@@ -136,7 +136,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
     name: "tabs_list",
     title: "List open tabs",
     description:
-      `List the user's open tabs with metadata only — id, title, url, lastAccessed, and the flags discarded, pinned, active and (Firefox/Zen) hidden. **Flags appear only when true**: no \`discarded\` key means the tab is loaded. \`discarded: true\` means the tab is unloaded and cannot be read until tabs_load wakes it. \`windowId\` appears at the top level when every tab shares one window, and per tab otherwise.\n\n` +
+      `List the user's open tabs with metadata only — id, title, url, lastAccessed, and the flags discarded, pinned, active and (Firefox) hidden. **Flags appear only when true**: no \`discarded\` key means the tab is loaded. \`discarded: true\` means the tab is unloaded and cannot be read until tabs_load wakes it. \`windowId\` appears at the top level when every tab shares one window, and per tab otherwise.\n\n` +
       `**On Zen, a listing covers the active workspace only.** Tabs in other workspaces are not returned at all — not flagged, absent — so \`matched\` counts that workspace, not the browser. Never tell the user how many tabs they have "in total" from this; say which workspace you looked at. Switching workspace changes the answer completely. With two Zen windows, a page is listed under the window showing it; its blank stand-in copy in the other window is left out.\n\n` +
       `Titles longer than ${TAB_TITLE_MAX} characters are clipped with a trailing "…", and URLs are shortened (tracking parameters and \`www.\` dropped). \`query\` always matches against the **full** title and URL, so a term that was clipped away still finds its tab. Use tab_read for a tab's real content.\n\n` +
       `Already-filed pages carry \`clipped\`, from Tabglutton's own memory of what it has clipped — keyed by normalized URL, so it marks a page reached from a different link too. \`"launched"\` means the note was handed over without error; \`"verified"\` means something that can see the filesystem saw it land. **Neither says a note is on disk now** — notes get moved and deleted, and pages filed before this memory existed carry nothing at all. Treat it as a reason to skip tab_read, not as licence to close: ask the user first, as with any close.\n\n` +
@@ -177,7 +177,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
         includeHidden: {
           type: "boolean",
           description:
-            "Include tabs hidden by another Zen workspace (Firefox only). Defaults to true.",
+            "Include tabs another extension has hidden with tabs.hide (Firefox only). Defaults to true. It does not reach Zen's other workspaces: their tabs are absent from every listing, not hidden.",
         },
       },
       additionalProperties: false,
@@ -218,7 +218,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
     name: "tab_read",
     title: "Read a tab's content",
     description:
-      "Extract one open tab as clean markdown via Defuddle, with title, author, published date, description, site, and word count. Only works on loaded http(s) tabs: a discarded tab fails with tab-discarded and needs the user to open it manually. Does not navigate, click, or change the page.\n\nA PDF's text cannot be read. For a PDF on arXiv, OpenReview, ACL Anthology or PMLR (loaded or not) you get the paper's title, authors, date and abstract from its abstract page instead, marked by an `abstractPage` field holding that page's address: it is the abstract, never the paper's text, so do not summarize the paper from it as if you had read it.\n\nA `thin` field means the page carried too little to be worth filing — with `challengeSuspect: true` it matched a bot-check signature, so what you are reading is most likely a Cloudflare or CAPTCHA interstitial standing where the real page was, not the page itself. You still get the text; judge it rather than trusting it, and note that tab_clip refuses the same page outright.",
+      "Extract one open tab as clean markdown via Defuddle, with title, author, published date, description, site, and word count. Only works on loaded http(s) tabs: a discarded tab fails with tab-discarded, so wake it with tabs_load first (it needs the user only when tabs_load reports not-enabled). Does not navigate, click, or change the page.\n\nA PDF's text cannot be read. For a PDF on arXiv, OpenReview, ACL Anthology or PMLR (loaded or not) you get the paper's title, authors, date and abstract from its abstract page instead, marked by an `abstractPage` field holding that page's address: it is the abstract, never the paper's text, so do not summarize the paper from it as if you had read it.\n\nA `thin` field means the page carried too little to be worth filing — with `challengeSuspect: true` it matched a bot-check signature, so what you are reading is most likely a Cloudflare or CAPTCHA interstitial standing where the real page was, not the page itself. You still get the text; judge it rather than trusting it, and note that tab_clip refuses the same page outright.",
     inputSchema: {
       type: "object",
       properties: {
@@ -268,7 +268,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
     name: "tabs_close",
     title: "Close tabs",
     description:
-      "Close one or more tabs. Every batch is recorded first and returns a batchId that undo_close reverses, so this is reversible — but it still removes tabs from the user's browser. Get approval before closing anything the user did not explicitly ask you to close. `closed` counts what was actually closed; ids that no longer resolve come back under `missing` (usually a stale listing — Chrome renumbers a tab when it discards it — so re-run tabs_list rather than assuming they were already closed), and ids left open come back under `skipped`: the tab had not finished loading, or, listed again under `standIns`, it is Zen's synced copy of a page another window shows (closing it would close that page; close the page's own id instead).",
+      "Close one or more tabs. Every batch is recorded first and returns a batchId that undo_close reverses, so this is reversible — but it still removes tabs from the user's browser. Get approval before closing anything the user did not explicitly ask you to close. `closed` counts what was actually closed; ids that no longer resolve come back under `missing` (usually a stale listing — Chrome renumbers a tab when it discards it — so re-run tabs_list rather than assuming they were already closed), and ids left open come back under `skipped`: the tab had not committed a URL yet (still loading, so its close could not be undone), the browser refused to remove it, or, listed again under `standIns`, it is Zen's synced copy of a page another window shows (closing it would close that page; close the page's own id instead).",
     inputSchema: {
       type: "object",
       properties: {
@@ -308,7 +308,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
     name: "digest_report",
     title: "Report a digest of tabs",
     description:
-      `Hand the user your verdict on every tab of a sitting, once, as one report. **The extension closes nothing on receipt** — it stores the digest and shows it in Tabglutton's full view (Digest), where the user groups the shortlist and closes the rest with one click they can undo. Nothing you send here is executed or acted on; it is shown as text, labelled as an agent's reading of web pages.\n\n` +
+      `Hand the user your verdict on every tab of a sitting, once, as one report. **The extension closes nothing on receipt** — it stores the digest and shows it in Tabglutton's full view (Digest), where the user moves what is worth it to the top of its window and closes the rest with one click they can undo. Nothing you send here is executed or acted on; it is shown as text, labelled as an agent's reading of web pages.\n\n` +
       `Every item gets one fate: \`worth-it\` (the user would reopen it or act on it — a paragraph for \`reason\` and a one-line \`quote\` from the page), \`file\` (reference he would search for later but not reopen; rare), \`close\` (read and judged; one line), or \`could-not-read\` (the reading never reached the content; one line, plus \`unreadable\`). Limits are refused, never truncated: \`reason\` ≤ ${DIGEST_LIMITS.reasonWorthIt} characters for worth-it and ≤ ${DIGEST_LIMITS.reason} for every other fate, \`title\` ≤ ${DIGEST_LIMITS.title}, \`quote\` ≤ ${DIGEST_LIMITS.quote}, at most ${DIGEST_LIMITS.items} items and ${DIGEST_LIMITS.paramsBytes / 1000} KB in all. On \`bad-request\`, fix the field it names and send the report again; do not split it.\n\n` +
       `Each item names the tab you read by \`tabId\` and \`url\` from tabs_list; both must still agree when the user acts, or the item is left alone. Account for each tab exactly once. \`unmatched\` in the result lists items whose tab had changed by the time the report arrived. Re-sending an identical report is safe: it answers \`stored: "duplicate"\`.\n\n` +
       `Gullet also writes the digest as a markdown note (\`mirror\`), into the user's vault unless they switched that off. Relay \`next\` to the user.`,
@@ -590,8 +590,28 @@ async function clipAndVerify(
     ...upgrade,
     closed: didClose,
     ...(didClose && typeof closed?.batchId === "string" ? { batchId: closed.batchId } : {}),
-    ...(didClose ? {} : { closeSkipped: closeError ?? closed?.skipped ?? closed?.missing ?? true }),
+    ...(didClose ? {} : { closeSkipped: closeSkippedReason(closeError, closed) }),
   };
+}
+
+/**
+ * Why a filed clip's tab is still open, always as a sentence: an agent reads
+ * `closeSkipped` as the explanation, and a bare id list or `true` explained
+ * nothing.
+ */
+export function closeSkippedReason(
+  closeError: string | undefined,
+  closed: Record<string, unknown> | null,
+): string {
+  const filed = "The clip is filed, but its tab was left open";
+  if (closeError !== undefined) return `${filed}: ${closeError}`;
+  if (Array.isArray(closed?.missing) && closed.missing.length > 0) {
+    return `${filed}: its id no longer resolves (closed, or renumbered on discard). Re-run tabs_list before closing it with tabs_close.`;
+  }
+  if (Array.isArray(closed?.skipped) && closed.skipped.length > 0) {
+    return `${filed}: the browser kept it (still loading, refused the removal, or a Zen stand-in). Close it with tabs_close once tabs_list shows it settled.`;
+  }
+  return `${filed}: the close was not confirmed. Re-run tabs_list before closing it with tabs_close.`;
 }
 
 /**

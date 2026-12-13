@@ -650,7 +650,10 @@ export interface BridgeTab {
   active?: boolean;
   windowId: number;
   index: number;
-  /** Firefox only. On Zen this approximates "belongs to another workspace". */
+  /**
+   * Firefox only: hidden with `tabs.hide`, by another extension. Not a Zen
+   * workspace — other workspaces' tabs are absent from `tabs.query` entirely.
+   */
   hidden?: boolean;
   /**
    * Present only when this page has been clipped before, from any tab and in any
@@ -700,7 +703,7 @@ export const TABS_LIST_DEFAULT_GROUP_LIMIT = 50;
 export interface TabsListParams {
   /** Default "all": every window. "current-window" narrows to the focused one. */
   scope?: "all" | "current-window";
-  /** Firefox: include tabs hidden by another Zen workspace. Default true. */
+  /** Firefox: include tabs hidden with `tabs.hide`. Default true. Zen's other workspaces are absent, not hidden. */
   includeHidden?: boolean;
   /**
    * Case-insensitive filter over title and URL. Whitespace splits it into terms
@@ -1199,9 +1202,9 @@ export interface TabsCloseResult {
    */
   missing?: number[];
   /**
-   * Requested ids whose tabs are still open: either they had not committed a URL
-   * yet, so closing them could not have been undone, or the browser refused the
-   * removal. Omitted when empty.
+   * Requested ids whose tabs are still open: they had not committed a URL yet,
+   * so closing them could not have been undone; the browser refused the
+   * removal; or they are Zen stand-ins (also in `standIns`). Omitted when empty.
    */
   skipped?: number[];
   /**
