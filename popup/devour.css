@@ -264,6 +264,38 @@ button.seg-btn.is-on {
   gap: var(--space-3);
 }
 
+/* Below 860px one row has no room for the brand, the filters and the controls,
+   and they ran into each other (at 500px Settings sat on the view switch). The
+   filters take a row of their own under the brand and the controls, and wrap
+   there if they must; `trackChromeHeights` makes room for the taller header. */
+@media (max-width: 860px) {
+  .cockpit-header {
+    grid-template-areas:
+      "brand . controls"
+      "filters filters filters";
+    row-gap: var(--space-3);
+  }
+
+  .brand {
+    grid-area: brand;
+  }
+
+  .header-controls {
+    grid-area: controls;
+  }
+
+  .header-filters {
+    grid-area: filters;
+    flex-wrap: wrap;
+    max-width: none;
+    margin-inline: 0;
+  }
+
+  .header-search {
+    min-width: 160px;
+  }
+}
+
 .selection-summary {
   font-size: var(--fs-small);
   color: var(--muted);
