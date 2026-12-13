@@ -38,6 +38,10 @@ All notable changes to Tabglutton are documented here.
   answer. Before, one request that never got an answer held up every paper filed after it until
   Tabglutton was reloaded. Connecting to Zotero still waits as long as you take to answer its
   dialog.
+- **Zen is called Zen.** An agent's connection list and Copy diagnostics now name Zen, with its
+  version, instead of Firefox. The popup's "workspace heuristic looks broken" warning is gone:
+  it never appeared on current Zen, and on Zen it would have appeared for everyone.
+  ([#123](https://github.com/mlsimon734/tabglutton/issues/123))
 
 ## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
 

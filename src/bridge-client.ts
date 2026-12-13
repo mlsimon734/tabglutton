@@ -31,7 +31,7 @@ import {
   type HelloMessage,
   type ResponseMessage,
 } from "./bridge-protocol.js";
-import { getBrowserInfoOnce } from "./browser-info.js";
+import { browserName, getBrowserInfoOnce } from "./browser-info.js";
 import { BridgeErrorLog, type BridgeErrorEntry } from "./diagnostics.js";
 import { BRIDGE_ORIGINS, hasOrigins } from "./permissions.js";
 import { loadBridgeLastPort, saveBridgeLastPort, type Settings } from "./storage.js";
@@ -1115,10 +1115,8 @@ async function probeBodyHead(res: Response): Promise<string> {
 }
 
 // The label is how the connection shows up in the agent's tab listing, so we
-// prefer whatever name the browser reports over our own build target. Note that
-// Zen does *not* rebrand `getBrowserInfo()` — it answers "Firefox", so a Zen
-// connection lists as Firefox until Zen exposes something better.
+// prefer whatever name the browser reports over our own build target.
 async function resolveLabel(): Promise<string> {
   if (IS_CHROME) return "Chrome";
-  return (await getBrowserInfoOnce())?.name ?? "Firefox";
+  return browserName(await getBrowserInfoOnce()) ?? "Firefox";
 }

@@ -320,7 +320,7 @@ body {
 
 /* Fixed, so it holds its band while the list scrolls under the chrome; the
    vertical inset is the chrome's own measured height, so it follows the
-   warning banner and the failures panel without being told. `right` is set
+   failures panel without being told. `right` is set
    from the live scroller in `mountScrollRail` — the queue is a centred measure
    on a wide display and the window edge is not where the list ends. */
 .scroll-rail {

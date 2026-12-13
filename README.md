@@ -157,9 +157,10 @@ bun run check              # typecheck + format + lint + test — run before com
 ## Scope
 
 Zen has no workspace API for extensions, so "active workspace" is a heuristic:
-`tab.hidden === false`. If it looks broken (every tab in the window reads as visible) the
-popup warns you and you can fall back to "current window only" in settings. Regular Firefox
-and Chrome have no workspaces, so they use current-window scope directly.
+`tab.hidden === false`. Current Zen leaves other workspaces' tabs out of the tab list
+altogether, so in practice the scope is the active workspace. If it ever spans more than you
+expect, switch to "current window only" in settings. Regular Firefox and Chrome have no
+workspaces, so they use current-window scope directly.
 
 ## Privacy
 

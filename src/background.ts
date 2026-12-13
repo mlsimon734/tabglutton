@@ -20,7 +20,7 @@ import {
   type ZoteroAttachPdfParams,
   type ZoteroAttachPdfResult,
 } from "./bridge-protocol.js";
-import { getBrowserInfoOnce, isZen } from "./browser-info.js";
+import { browserVersionLabel, getBrowserInfoOnce, isZen } from "./browser-info.js";
 import { clipDownloadPath, saveClipFile, type SavedClipFile } from "./clip-file.js";
 import { thinClipVerdict, type ClipGuardReason, type ThinClipVerdict } from "./clip-guard.js";
 import type { DiagnosticsBackgroundFacts } from "./diagnostics.js";
@@ -98,7 +98,6 @@ import {
   hasClipDestination,
   loadSettings,
   normalizeOptsFrom,
-  saveSettings,
   type Settings,
 } from "./storage.js";
 import { IS_CHROME } from "./target.js";
@@ -647,40 +646,6 @@ async function showDupNotice(dupCount: number): Promise<boolean> {
   }
 }
 
-async function probeHeuristic(): Promise<void> {
-  // Zen-specific heuristic; Chrome has no workspaces and no getBrowserInfo.
-  if (IS_CHROME) return;
-  try {
-    const info = await getBrowserInfoOnce();
-    const isZen = info?.name?.toLowerCase().includes("zen") ?? false;
-    if (!isZen) {
-      if (settings.heuristicWarning) {
-        await saveSettings({ heuristicWarning: false });
-        settings.heuristicWarning = false;
-      }
-      return;
-    }
-    const [allInWindow, visibleInWindow] = await Promise.all([
-      browser.tabs.query({ currentWindow: true }),
-      browser.tabs.query({ currentWindow: true, hidden: false }),
-    ]);
-    const heuristicLooksBroken =
-      allInWindow.length === visibleInWindow.length && allInWindow.length > 0;
-    console.log(
-      "[tabglutton] zen probe: total=%d visible=%d broken=%s",
-      allInWindow.length,
-      visibleInWindow.length,
-      heuristicLooksBroken,
-    );
-    if (heuristicLooksBroken !== settings.heuristicWarning) {
-      await saveSettings({ heuristicWarning: heuristicLooksBroken });
-      settings.heuristicWarning = heuristicLooksBroken;
-    }
-  } catch (err) {
-    console.warn("[tabglutton] probe failed", err);
-  }
-}
-
 type TabUpdatedListener = Parameters<typeof browser.tabs.onUpdated.addListener>[0];
 type TabUpdatedProperty = NonNullable<
   NonNullable<Parameters<typeof browser.tabs.onUpdated.addListener>[1]>["properties"]
@@ -741,7 +706,6 @@ const BADGE_SETTING_KEYS = [
   "stripFragment",
   "extraStripParams",
   "scope",
-  "heuristicWarning",
   "dupNoticeEnabled",
   "dupNoticeThreshold",
 ];
@@ -2700,9 +2664,7 @@ interface UserAgentData {
  */
 async function engineLabel(): Promise<string> {
   if (!IS_CHROME) {
-    const info = await getBrowserInfoOnce();
-    if (info?.name) return info.version ? `${info.name} ${info.version}` : info.name;
-    return "Firefox (version unknown)";
+    return browserVersionLabel(await getBrowserInfoOnce()) ?? "Firefox (version unknown)";
   }
   const uaData = (navigator as Navigator & { userAgentData?: UserAgentData }).userAgentData;
   try {
@@ -2766,14 +2728,13 @@ void (async function init() {
   // Dial before the tab-heavy work below, not after. This is an event page: the
   // browser re-runs init on every wake, including the wakes the reconnect alarm
   // causes, so anything ahead of `start()` is paid again on every single
-  // reconnect attempt. `probeHeuristic` costs two `tabs.query` calls and
-  // `refreshBadge` a third plus a full duplicate-grouping pass — cheap on a
+  // reconnect attempt. `refreshBadge` costs a `tabs.query` plus a full
+  // duplicate-grouping pass — cheap on a
   // normal window, seconds on the thousand-tab backlogs the bridge exists for,
   // and every one of those seconds is time an agent is told no browser is
   // connected. `start()` only *initiates* the dial, so the handshake completes
   // while the badge work runs.
   await bridge.start();
-  await probeHeuristic();
   await refreshBadge();
   console.log("[tabglutton] ready", loggableSettings(settings), "bridge:", bridge.status);
 })();

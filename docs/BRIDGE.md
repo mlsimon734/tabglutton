@@ -858,8 +858,11 @@ Measured live on the 874-tab browser: `groupBy: "domain"` answered `matched: 874
 domains: 298`; after a workspace switch the same call answered `matched: 160, domains: 66`
 with a disjoint set of domains, and `includeHidden: false` changed neither number. So tabs
 in a non-active workspace are **absent from `tabs.query`, not flagged `hidden`** — the
-condition `probeHeuristic` in `background.ts` was written to detect (`allInWindow.length
-=== visibleInWindow.length`) is simply true here. Both readings hoisted the same
+condition the old `probeHeuristic` was written to warn about (`allInWindow.length
+=== visibleInWindow.length`) is simply true here. That is why the probe and its popup warning
+were removed ([#123](https://github.com/mlsimon734/tabglutton/issues/123)): it never ran,
+because it looked for "zen" in a name Zen reports as "Firefox", and run on Zen it would have
+warned on every install. Both readings hoisted the same
 `windowId`, so this is one window enumerating differently, not a second window appearing.
 
 This is accepted behaviour, not a bug to fix: Zen exposes no workspace API (see `docs/LAUNCH.md`),
@@ -871,9 +874,8 @@ scoping outright.
 
 The honest remaining gap is that **nothing in the result says which workspace it is**, so
 two listings taken minutes apart are not comparable and nothing in the payload reveals it.
-Naming the workspace is impossible without an API Zen does not have; the available half-
-measure is for the extension to surface `probeHeuristic`'s verdict on the listing itself,
-which is a wire change and is not made here. It only became visible at all because the
+Naming the workspace is impossible without an API Zen does not have, and no signal in
+`tabs.query` tells a workspace-scoped listing from a whole one. It only became visible at all because the
 payload work made two listings small enough to compare at a glance.
 
 ▸ **This may also settle the first-`tabs_list` timeout** in the open questions below.
@@ -1065,7 +1067,7 @@ _proved_. Anything still unproven has moved to Open questions, where it gets rea
     magnitude.** Measured in the extension's own context at **1000 tabs in one window**
     (`scratch-chrome/repro-first-list-timeout.ts`, Firefox 134.0.2 on a dedicated profile;
     `time-list-at-scale.ts`, Chrome 151). _Startup contention_: `queryAllTabs()` **10ms**,
-    `probeHeuristic()`'s two queries **14ms**, `refreshBadge()`'s query **6ms**, mapping every
+    `probeHeuristic()`'s two queries (since removed, #123) **14ms**, `refreshBadge()`'s query **6ms**, mapping every
     tab to a `BridgeTab` **1ms** — the whole of what `init()` runs ahead of serving is **20ms**
     on Gecko, and 41ms on Chrome, where `probeHeuristic` short-circuits and only the badge
     query remains. _Response size_: the reported ~253 KB listing is **248.7 KB**

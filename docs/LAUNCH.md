@@ -67,9 +67,8 @@ worth keeping and close the rest. Loopback only, token-authenticated, and nothin
 closed that Undo can't reverse.
 
 **One Zen-specific note**, because it'll come up: Zen exposes no workspace API to
-extensions, so "current workspace" is a heuristic — `tab.hidden === false`. It works, but
-if it ever misreads (every tab in the window reading as visible) the popup warns you and
-you can fall back to plain current-window scope in settings. If anyone knows a better
+extensions, so "current workspace" is a heuristic — `tab.hidden === false`. It works, and
+if it ever misreads you can fall back to plain current-window scope in settings. If anyone knows a better
 signal, I would genuinely like to hear it.
 
 MIT, no telemetry, no account, no server. Source:

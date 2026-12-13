@@ -1,7 +1,7 @@
 @import url("./tokens.css");
 
 /* Resting heights of the two floating chrome stacks; `trackChromeHeights`
-   overwrites both from the real elements once the warning banner and the
+   overwrites both from the real elements once the digest notice and the
    failures panel start appearing and disappearing inside them. They live on
    `body`, not on `.surface`, because the toast is a sibling of `.surface` and
    would otherwise resolve `--chrome-bottom` to nothing and drop off the
@@ -377,20 +377,7 @@ button.primary:disabled .count-badge {
   color: var(--accent);
 }
 
-/* ---------- warning ---------- */
-
-.warning {
-  font-size: var(--fs-small);
-  color: var(--danger);
-  background: var(--danger-soft);
-  border: 1px solid var(--danger-ring);
-  border-radius: var(--radius-2);
-  padding: 6px 10px;
-  line-height: 1.4;
-}
-
-/* The warning's slot and shape, not its colour: a digest waiting is news, not a
-   fault. */
+/* A digest waiting is news, not a fault, so it is neutral rather than red. */
 .digest-ready {
   display: flex;
   align-items: center;

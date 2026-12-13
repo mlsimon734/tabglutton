@@ -160,8 +160,8 @@ The full source is public: https://github.com/mlsimon734/tabglutton
 ZEN BROWSER
 
 Zen gives extensions no workspace API, so "active workspace" scope is a heuristic
-(tab.hidden === false). If it misreads, the popup tells you and you can switch to
-current-window scope in settings.
+(tab.hidden === false). If it misreads, you can switch to current-window scope in
+settings.
 ```
 
 ---

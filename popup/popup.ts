@@ -13,7 +13,6 @@ import { openOptionsUi } from "../src/open-options.js";
 import { CLIP_ORIGINS, DOWNLOADS_GONE, requestOrigins } from "../src/permissions.js";
 import { pickRule } from "../src/site-rules.js";
 import { clipNeedsPageAccess, hasClipDestination, type Settings } from "../src/storage.js";
-import { IS_CHROME } from "../src/target.js";
 import {
   clipSummary,
   computeDedupCount,
@@ -64,7 +63,6 @@ const groupsEl = document.getElementById("groups") as HTMLUListElement;
 const emptyEl = document.getElementById("empty") as HTMLDivElement;
 const emptyTitleEl = document.getElementById("empty-title") as HTMLParagraphElement;
 const emptySubEl = document.getElementById("empty-sub") as HTMLParagraphElement;
-const warningEl = document.getElementById("warning") as HTMLDivElement;
 const filterInput = document.getElementById("filter") as HTMLInputElement;
 const selectAllBtn = document.getElementById("select-all") as HTMLButtonElement;
 const selectionSummaryEl = document.getElementById("selection-summary") as HTMLSpanElement;
@@ -105,22 +103,6 @@ const state: PopupState = {
   devourFailures: [],
   stickyOrder: null,
 };
-
-function renderWarning(): void {
-  // Chrome has no workspaces, so the heuristic warning never applies.
-  if (IS_CHROME) {
-    warningEl.hidden = true;
-    return;
-  }
-  const s = state.settings;
-  if (s?.heuristicWarning && s.scope === "hidden-false") {
-    warningEl.hidden = false;
-    warningEl.textContent =
-      "Workspace heuristic looks broken — Zen reports no hidden tabs. Switch scope to ‘Current window only’ in Options if dedup spans workspaces.";
-  } else {
-    warningEl.hidden = true;
-  }
-}
 
 function renderEmpty(groups: TabGroup[]): void {
   if (groups.length > 0) {
@@ -500,7 +482,6 @@ function currentGroups(): TabGroup[] {
 }
 
 function render(): void {
-  renderWarning();
   const groups = currentGroups();
   if (state.stickyOrder === null) {
     state.stickyOrder = groups.map((g) => g.key);

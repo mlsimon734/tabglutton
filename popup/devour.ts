@@ -96,7 +96,6 @@ const groupsEl = document.getElementById("groups") as HTMLUListElement;
 const emptyEl = document.getElementById("empty") as HTMLDivElement;
 const emptyTitleEl = document.getElementById("empty-title") as HTMLParagraphElement;
 const emptySubEl = document.getElementById("empty-sub") as HTMLParagraphElement;
-const warningEl = document.getElementById("warning") as HTMLDivElement;
 const filterInput = document.getElementById("filter") as HTMLInputElement;
 const clipFilterEl = document.getElementById("clip-filter") as HTMLDivElement;
 const selectAllBtn = document.getElementById("select-all") as HTMLButtonElement;
@@ -189,17 +188,6 @@ function setView(view: "tabs" | "digest"): void {
   digestPanel.setActive(digest);
   renderViewSwitch();
   render();
-}
-
-function renderWarning(): void {
-  const s = state.settings;
-  if (s?.heuristicWarning && s.scope === "hidden-false") {
-    warningEl.hidden = false;
-    warningEl.textContent =
-      "Workspace heuristic looks broken — Zen reports no hidden tabs. Switch scope to ‘Current window only’ in Options if dedup spans workspaces.";
-  } else {
-    warningEl.hidden = true;
-  }
 }
 
 /** Buttons carry the state; `aria-pressed` is what a screen reader reads off. */
@@ -1054,7 +1042,6 @@ function currentGroups(): TabGroup[] {
 }
 
 function render(): void {
-  renderWarning();
   renderToast();
   if (state.view === "digest") {
     // The queue's controls act on a selection the digest does not have.

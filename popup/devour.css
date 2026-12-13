@@ -71,7 +71,6 @@ body.cockpit {
 
 .action-cluster,
 .kbd-legend,
-.warning,
 .devour-failures,
 .group-preview {
   box-shadow:
@@ -418,23 +417,6 @@ button:not(.primary) > .count-badge {
 .count-badge.danger {
   background: var(--danger-soft);
   color: var(--danger);
-}
-
-/* ---------- warning ---------- */
-
-/* Two stacked backgrounds: the danger tint is translucent, and over a scrolling
-   list with nothing behind it the text turned to mud. */
-.warning {
-  margin: var(--space-3) 0 0;
-  font-size: var(--fs-small);
-  color: var(--danger);
-  background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--glass-dense);
-  -webkit-backdrop-filter: var(--glass-blur-dense);
-  backdrop-filter: var(--glass-blur-dense);
-  border: 1px solid var(--danger-ring);
-  border-radius: var(--radius-3);
-  padding: 8px 12px;
-  line-height: 1.4;
 }
 
 /* ---------- main two-pane layout ---------- */
