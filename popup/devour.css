@@ -1557,11 +1557,14 @@ body.doc-mode .kbd-legend {
 }
 
 /* The sitting at a glance: one bar per fate, sized by count. Colour here is a
-   state indicator (the shortlist in accent, Close in danger), not decoration. */
-.f-worth-it {
+   state indicator (what stays open in accent, Close in danger), not decoration. */
+.f-track {
   --f: var(--accent);
 }
-.f-file {
+.f-readwise {
+  --f: var(--success);
+}
+.f-note {
   --f: var(--muted-soft);
 }
 .f-close {
@@ -2055,6 +2058,23 @@ body.doc-mode .kbd-legend {
 
 .dk-rt .dk-dest {
   align-self: flex-end;
+}
+
+/* A route that holds its row open, or a line Gullet could not write. */
+.dk-dest.is-held {
+  color: var(--danger);
+  border-color: var(--danger-ring);
+}
+
+.dk-tx .dk-dest,
+.dk-rt .dk-dest {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dk-tx .dk-dest {
+  margin-top: 2px;
 }
 
 /* ---- state ---- */

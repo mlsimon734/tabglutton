@@ -11,6 +11,7 @@ import {
   buildDigestView,
   planDigestAction,
   recheckTarget,
+  sectionAction,
   summarizeDigest,
   withClose,
   withMove,
@@ -21,7 +22,6 @@ import {
   type DigestSummary,
   type DigestTarget,
   type DigestView,
-  type FileDestination,
   type LiveTab,
 } from "./digest.js";
 import { digestReceipt } from "./digest-receipt.js";
@@ -41,7 +41,8 @@ export type DigestSetFateMessage = {
   /** null returns the row to the agent's fate. */
   fate: DigestFate | null;
 };
-export type DigestActMessage = { type: "digest-act"; digestId: string; action: DigestAction };
+/** Run a section's button: the section is named by its fate, and the fate decides the action. */
+export type DigestActMessage = { type: "digest-act"; digestId: string; fate: DigestFate };
 export type DigestUndoMessage = { type: "digest-undo"; digestId: string };
 /** Put the latest Move to top's tabs back where they were. */
 export type DigestUndoMoveMessage = { type: "digest-undo-move"; digestId: string };
@@ -66,6 +67,7 @@ export interface GetDigestsResponse {
 export type DigestActResponse =
   | {
       ok: true;
+      fate: DigestFate;
       action: DigestAction;
       /** Items moved or closed. */
       done: number;
@@ -95,7 +97,6 @@ export interface DigestActionDeps {
   /** Put moved tabs back at their recorded indexes. */
   restoreOrder: (from: TabPosition[]) => Promise<{ restored: number; skipped: number }>;
   pageFacts: () => Promise<PageFacts[]>;
-  fileTo: () => FileDestination;
   focusTab: (tabId: number) => Promise<void>;
   openUrl: (url: string) => Promise<void>;
 }
@@ -120,7 +121,7 @@ export class DigestActions {
       case "digest-set-fate":
         return this.setFate(msg);
       case "digest-act":
-        return this.act(msg.digestId, msg.action);
+        return this.act(msg.digestId, msg.fate);
       case "digest-undo":
         return this.undo(msg.digestId);
       case "digest-undo-move":
@@ -141,10 +142,7 @@ export class DigestActions {
       this.deps.readUndoLog(),
       this.deps.pageFacts().catch(() => []),
     ]);
-    const view = buildDigestView(record, live, log, this.deps.opts(), {
-      facts,
-      fileTo: this.deps.fileTo(),
-    });
+    const view = buildDigestView(record, live, log, this.deps.opts(), { facts });
     const receipt = digestReceipt(record, Date.now());
     return receipt ? { ...view, receipt } : view;
   }
@@ -191,12 +189,13 @@ export class DigestActions {
     return { ok: updated !== null };
   }
 
-  async act(id: string, action: DigestAction): Promise<DigestActResponse> {
-    if (action !== "top" && action !== "close") return { ok: false, error: "Unknown action." };
+  async act(id: string, fate: DigestFate): Promise<DigestActResponse> {
+    const action = (DIGEST_FATES as readonly string[]).includes(fate) ? sectionAction(fate) : null;
+    if (action === null) return { ok: false, error: "That section has no action." };
     const record = await this.find(id);
     if (!record) return { ok: false, error: "That digest is no longer stored." };
     const opts = this.deps.opts();
-    const plan = planDigestAction(record, action, await this.deps.liveTabs(), opts);
+    const plan = planDigestAction(record, fate, await this.deps.liveTabs(), opts);
 
     // The last look, immediately before acting: anything that navigated, got
     // pinned, or became active since the plan is left alone and says why.
@@ -222,13 +221,13 @@ export class DigestActions {
         console.warn("[tabglutton] digest: could not record a move", String(err?.name ?? "")),
       );
       announceDigestsChanged();
-      return { ok: true, action, done, outcomes };
+      return { ok: true, fate, action, done, outcomes };
     } else if (targets.length > 0) {
       // Intent first. If the write after the close is lost, the panel finds the
       // batch again from this `startedAt` and the undo log (`findCloseBatch`);
       // if this write fails, nothing has been closed yet.
       const intent = await updateDigest(record.id, (current) =>
-        withClose(current, { startedAt, outcomes: [] }),
+        withClose(current, { startedAt, fate, outcomes: [] }),
       );
       if (!intent) return { ok: false, error: "That digest is no longer stored." };
       const ids = targets.map((t) => t.tabId);
@@ -246,6 +245,7 @@ export class DigestActions {
     outcomes.sort((a, b) => a.index - b.index);
     const entry: DigestActionRecord = {
       startedAt,
+      fate,
       at: Date.now(),
       ...(batchId ? { batchId } : {}),
       outcomes,
@@ -255,7 +255,7 @@ export class DigestActions {
       console.warn("[tabglutton] digest: could not record an action", String(err?.name ?? "")),
     );
     announceDigestsChanged();
-    return { ok: true, action, done, outcomes, ...(batchId ? { batchId } : {}) };
+    return { ok: true, fate, action, done, outcomes, ...(batchId ? { batchId } : {}) };
   }
 
   /**

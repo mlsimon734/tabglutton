@@ -14,7 +14,7 @@
 
 import { randomBytes } from "node:crypto";
 import { link, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import {
   asRecord,
   DIGEST_FATES,
@@ -172,7 +172,12 @@ export function unreadableLabel(value: DigestUnreadable | undefined): string {
   return value ? UNREADABLE_LABELS[value] : "could not read";
 }
 
-/** Characters no filename on any of the three desktop platforms may hold, plus Obsidian's link syntax. */
+/**
+ * Characters no filename on any of the three desktop platforms may hold, plus
+ * Obsidian's link syntax. A digest's name is built from feed hosts and a label,
+ * so these are replaced; a route's topic is refused instead
+ * (`digestTopicProblem`), because it names a note the agent meant.
+ */
 // oxlint-disable-next-line no-control-regex
 const FILENAME_UNSAFE = /[\\/:*?"<>|#^[\]\u0000-\u001f\u007f]/g;
 
@@ -231,8 +236,9 @@ export function markdownForDigest(note: DigestNoteSource): string {
   if (note.sitting.label) lines.push(`label: ${yamlText(note.sitting.label)}`);
   lines.push(
     `items: ${note.items.length}`,
-    `worth_it: ${counts["worth-it"]}`,
-    `file: ${counts.file}`,
+    `track: ${counts.track}`,
+    `readwise: ${counts.readwise}`,
+    `note: ${counts.note}`,
     `close: ${counts.close}`,
     `could_not_read: ${counts["could-not-read"]}`,
     `reported_by_client: ${yamlText(client ? `${client} (self-reported)` : "unknown")}`,
@@ -252,16 +258,20 @@ export function markdownForDigest(note: DigestNoteSource): string {
   };
   const byFate = (fate: DigestNoteItem["fate"]) => note.items.filter((i) => i.fate === fate);
 
-  section("Worth your time ({n}) · kept open", byFate("worth-it"), (item) => {
+  section("Track ({n}) · kept open", byFate("track"), (item) => {
     const detail = [`matches: ${interestOrNone(item)}`];
+    if (item.due) detail.push(`due ${item.due}`);
     if (item.quote) detail.push(`"${escapeMarkdownInline(item.quote)}"`);
     return [
       `- ${linkFor(item)} — ${escapeMarkdownInline(item.reason)}${outbound(item)}`,
       `  ${detail.join(" · ")}`,
     ];
   });
-  section("File for reference ({n})", byFate("file"), (item) => [
-    `- ${linkFor(item)} — ${escapeMarkdownInline(item.reason)} · ${interestOrNone(item)}${outbound(item)}`,
+  section("Readwise ({n})", byFate("readwise"), (item) => [
+    `- ${linkFor(item)} — ${escapeMarkdownInline(item.reason)} · ${item.readwise === "saved" ? "agent says saved, not checked" : "not saved"}${outbound(item)}`,
+  ]);
+  section("Note ({n})", byFate("note"), (item) => [
+    `- ${linkFor(item)} — ${escapeMarkdownInline(item.reason)} · topic: ${escapeMarkdownInline(item.topic ?? "none")}${item.try ? " · to try" : ""}${outbound(item)}`,
   ]);
   section("Close ({n})", byFate("close"), (item) => [
     `- ${linkFor(item)} — ${escapeMarkdownInline(item.reason)} · ${interestOrNone(item)}${outbound(item)}`,
@@ -291,7 +301,7 @@ export interface DigestMirrorFs {
   unlink: (path: string) => Promise<void>;
 }
 
-const nodeFs: DigestMirrorFs = {
+export const nodeFs: DigestMirrorFs = {
   mkdir: async (dir) => {
     await mkdir(dir, { recursive: true });
   },
@@ -315,15 +325,40 @@ const NO_HARD_LINKS = new Set(["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDE
 const NAME_ATTEMPTS = 20;
 
 /**
+ * Create `file` holding `content`, atomically and only if it does not exist:
+ * the text goes to a dotfile first (Obsidian ignores those) and is hard-linked
+ * into place, which fails with `EEXIST` rather than overwrite if the name was
+ * taken in between. A reader never sees a half-written note.
+ */
+export async function createExclusive(
+  dir: string,
+  file: string,
+  content: string,
+  fs: Pick<DigestMirrorFs, "write" | "link" | "unlink">,
+): Promise<void> {
+  const temp = join(dir, `.${basename(file)}.${randomBytes(6).toString("hex")}.tmp`);
+  await fs.write(temp, content);
+  try {
+    try {
+      await fs.link(temp, file);
+    } catch (err) {
+      if (!NO_HARD_LINKS.has(String((err as { code?: unknown }).code))) throw err;
+      // exFAT, some SMB shares, FUSE mounts: no hard links. An exclusive
+      // create still never overwrites; it only gives up the atomicity.
+      await fs.write(file, content);
+    }
+  } finally {
+    await fs.unlink(temp).catch(() => {});
+  }
+}
+
+/**
  * Write `content` as `<dir>/<base>.md` atomically and only if that file does
- * not exist. A note already there carrying this digest's id **is** this
- * digest's note — the retry that finds it reports it and writes nothing, which
- * is what makes a re-sent report land exactly once. A same-named note for a
- * different digest (two sittings of one feed on one day) moves to `base 2.md`.
- *
- * Atomic by construction: the text goes to a dotfile first (Obsidian ignores
- * those) and is hard-linked into place, which fails rather than overwrites if
- * the name was taken in between. A reader never sees a half-written note.
+ * not exist (`createExclusive`). A note already there carrying this digest's
+ * id **is** this digest's note — the retry that finds it reports it and writes
+ * nothing, which is what makes a re-sent report land exactly once. A
+ * same-named note for a different digest (two sittings of one feed on one
+ * day) moves to `base 2.md`.
  */
 export async function writeDigestNote(
   dir: string,
@@ -340,17 +375,8 @@ export async function writeDigestNote(
       if (noteDigestId(existing) === digestId) return { file, existed: true };
       continue;
     }
-    const temp = join(dir, `.${base}.${randomBytes(6).toString("hex")}.tmp`);
-    await fs.write(temp, content);
     try {
-      try {
-        await fs.link(temp, file);
-      } catch (err) {
-        if (!NO_HARD_LINKS.has(String((err as { code?: unknown }).code))) throw err;
-        // exFAT, some SMB shares, FUSE mounts: no hard links. An exclusive
-        // create still never overwrites; it only gives up the atomicity.
-        await fs.write(file, content);
-      }
+      await createExclusive(dir, file, content, fs);
       return { file, existed: false };
     } catch (err) {
       if ((err as { code?: unknown }).code !== "EEXIST") throw err;
@@ -358,24 +384,31 @@ export async function writeDigestNote(
       // same digest took it, that is our note.
       const raced = await fs.read(file);
       if (raced !== null && noteDigestId(raced) === digestId) return { file, existed: true };
-    } finally {
-      await fs.unlink(temp).catch(() => {});
     }
   }
   throw new Error(`${NAME_ATTEMPTS} notes named "${base}" already exist in ${dir}.`);
 }
 
-/** Where the note goes, or why it cannot go anywhere. */
-export async function mirrorDirectory(
-  config: DigestMirrorConfig,
+/** Why a folder setting names no directory Gullet can write into. */
+export type FolderFailure = "no-vault" | "outside-folder";
+
+/**
+ * Where a configured folder is on disk, or why it cannot be found. Relative
+ * folders live in the vault the extension offered (`root` is then its
+ * directory); an absolute one is used as given. `setting` names the config key
+ * in the reason.
+ */
+export async function vaultFolder(
+  folder: string,
+  setting: string,
   vault: string | undefined,
   vaultPaths: ObsidianVaultPaths,
-): Promise<{ dir: string } | { reason: string }> {
-  if (isAbsolute(config.folder)) return { dir: config.folder };
+): Promise<{ dir: string; root?: string } | { reason: string; failure: FolderFailure }> {
+  if (isAbsolute(folder)) return { dir: folder };
   if (!vault) {
     return {
-      reason:
-        "No Obsidian vault to write into: Tabglutton is not filing clips to an Obsidian vault. Set digestMirror.folder in Gullet's config.json to an absolute path to mirror digests elsewhere.",
+      failure: "no-vault",
+      reason: `No Obsidian vault to write into: Tabglutton is not filing clips to an Obsidian vault. Set ${setting} in Gullet's config.json to an absolute path to write elsewhere.`,
     };
   }
   let paths: ReadonlyMap<string, string> | null;
@@ -387,16 +420,22 @@ export async function mirrorDirectory(
   const root = paths?.get(vault);
   if (!root) {
     return {
+      failure: "no-vault",
       reason: `Obsidian's vault registry could not be read or has no vault named ${JSON.stringify(vault)}, so Gullet does not know where it is on disk.`,
     };
   }
   const base = resolve(root);
-  const dir = resolve(base, config.folder);
-  const prefix = base.endsWith(sep) ? base : base + sep;
-  if (dir !== base && !dir.startsWith(prefix)) {
-    return { reason: "digestMirror.folder leads outside the vault." };
+  const dir = resolve(base, folder);
+  if (!isInside(base, dir) && dir !== base) {
+    return { failure: "outside-folder", reason: `${setting} leads outside the vault.` };
   }
-  return { dir };
+  return { dir, root: base };
+}
+
+/** `path` is strictly inside `dir`. */
+export function isInside(dir: string, path: string): boolean {
+  const prefix = dir.endsWith(sep) ? dir : dir + sep;
+  return path.startsWith(prefix);
 }
 
 export function createDigestMirror(
@@ -406,7 +445,7 @@ export function createDigestMirror(
 ): DigestMirror {
   return async (note, vault) => {
     if (!config.enabled) return { state: "off" };
-    const target = await mirrorDirectory(config, vault, vaultPaths);
+    const target = await vaultFolder(config.folder, "digestMirror.folder", vault, vaultPaths);
     if ("reason" in target) return { state: "failed", reason: target.reason };
     try {
       const written = await writeDigestNote(

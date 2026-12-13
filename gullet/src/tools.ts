@@ -8,6 +8,7 @@ import {
   BridgeRequestError,
   DIGEST_FATES,
   DIGEST_LIMITS,
+  DIGEST_ROUTES_CAPABILITY,
   DIGEST_UNREADABLE,
   errorMessage,
   filterTabs,
@@ -40,6 +41,7 @@ import {
 import type { McpTool, McpToolResult } from "./mcp.js";
 import type { ClipVerifier } from "./clip-verify.js";
 import { isDigestNoteSource, type DigestMirror } from "./digest-mirror.js";
+import type { DigestRouter } from "./digest-routes.js";
 import { GULLET_VERSION } from "./version.js";
 import type { ObsidianVaultLookup } from "./obsidian-vaults.js";
 import { selectAll, selectOne, type ConnectionSummary } from "./select.js";
@@ -90,6 +92,11 @@ export interface ToolContext {
    * stored and shown, and its mirror stays `pending`.
    */
   mirrorDigest?: DigestMirror;
+  /**
+   * Append a digest's note and track lines to disk. Optional like the mirror:
+   * without it the lines are never attempted, so note rows stay open.
+   */
+  routeDigest?: DigestRouter;
 }
 
 export interface McpClientInfo {
@@ -130,8 +137,9 @@ Closing is the only destructive act, and it happens in two places: tabs_close, a
 with close: true. Both return a batchId that undo_close reverses. Get the user's approval
 before closing tabs they did not ask you to close.
 
-digest_report hands the user your verdicts on a batch of tabs. It stores them for the
-user to act on in Tabglutton's full view and closes nothing.
+digest_report hands the user a route for every tab of a sitting: track, readwise, note,
+close or could-not-read. It stores them for the user to approve in Tabglutton's full view
+and closes nothing; Gullet writes the note and track lines into the vault.
 
 zotero_attach_pdf attaches the PDF a Zotero item lacks, from a known paper host its own URL
 or DOI leads to. It opens and wakes no tab; use it after a tab_clip result says the PDF failed
@@ -331,10 +339,16 @@ export const GULLET_TOOLS: readonly McpTool[] = [
     name: "digest_report",
     title: "Report a digest of tabs",
     description:
-      `Hand the user your verdict on every tab of a sitting, once, as one report. **The extension closes nothing on receipt** — it stores the digest and shows it in Tabglutton's full view (Digest), where the user moves what is worth it to the top of its window and closes the rest with one click they can undo. Nothing you send here is executed or acted on; it is shown as text, labelled as an agent's reading of web pages.\n\n` +
-      `Every item gets one fate: \`worth-it\` (the user would reopen it or act on it — a paragraph for \`reason\` and a one-line \`quote\` from the page), \`file\` (reference he would search for later but not reopen; rare), \`close\` (read and judged; one line), or \`could-not-read\` (the reading never reached the content; one line, plus \`unreadable\`). Limits are refused, never truncated: \`reason\` ≤ ${DIGEST_LIMITS.reasonWorthIt} characters for worth-it and ≤ ${DIGEST_LIMITS.reason} for every other fate, \`title\` ≤ ${DIGEST_LIMITS.title}, \`quote\` ≤ ${DIGEST_LIMITS.quote}, at most ${DIGEST_LIMITS.items} items and ${DIGEST_LIMITS.paramsBytes / 1000} KB in all. On \`bad-request\`, fix the field it names and send the report again; do not split it.\n\n` +
-      `Each item names the tab you read by \`tabId\` and \`url\` from tabs_list; both must still agree when the user acts, or the item is left alone. Account for each tab exactly once. \`unmatched\` in the result lists items whose tab had changed by the time the report arrived. Re-sending an identical report is safe: it answers \`stored: "duplicate"\`.\n\n` +
-      `Gullet also writes the digest as a markdown note (\`mirror\`), into the user's vault unless they switched that off. Relay \`next\` to the user.`,
+      `Hand the user a route for every tab of a sitting, as one report — or, for a sitting of more than ${DIGEST_LIMITS.items} tabs, as one report per honest group of it (one site, or one topic) of at most ${DIGEST_LIMITS.items}. **The extension closes nothing on receipt** — it stores the digest and shows it in Tabglutton's full view (Digest), one section per fate, and the user approves each section with one click they can undo. Nothing you send here is executed; it is shown as text, labelled as an agent's reading of web pages.\n\n` +
+      `Every item gets one fate. Pinned and active tabs are never offered, so there is no "keep".\n` +
+      `- \`track\` — a deadline, or in progress. Stays open (the user can move it to the top of its window), and Gullet adds a line to the tracker note; \`due\` (YYYY-MM-DD) when there is a date.\n` +
+      `- \`readwise\` — the user will read or watch it start to finish. Save it to Readwise yourself with your own Readwise tools, then report \`readwise: "saved"\`. The row closes only with that claim, and the user sees it as your claim, never as checked. Without Readwise tools, or if the save failed, leave \`readwise\` out and the row stays open.\n` +
+      `- \`note\` — the user might need it again for something they already do. \`topic\` is required: the running note Gullet appends one line to (one note per topic, never per tab). \`try: true\` makes the line a checkbox, "to try". The row closes only once Gullet has written the line.\n` +
+      `- \`close\` — read and judged.\n` +
+      `- \`could-not-read\` — the reading never reached the content; add \`unreadable\`. Left open.\n\n` +
+      `\`topic\` may be set on any item (the panel will group by it) and is a bare note name: at most ${DIGEST_LIMITS.topic} characters, none of / \\ : * ? " < > | # ^ [ ], no leading dot and no trailing dot or space. Reuse the user's existing topic names. Limits are refused, never truncated: \`reason\` is one line of at most ${DIGEST_LIMITS.reason} characters for every fate (it becomes the note line), \`title\` ≤ ${DIGEST_LIMITS.title}, \`quote\` ≤ ${DIGEST_LIMITS.quote}, at most ${DIGEST_LIMITS.items} items and ${DIGEST_LIMITS.paramsBytes / 1000} KB in all. On \`bad-request\`, fix the field it names and send the report again.\n\n` +
+      `Each item names the tab you read by \`tabId\` and \`url\` from tabs_list; both must still agree when the user acts, or the item is left alone. Account for each tab exactly once. \`unmatched\` in the result lists items whose tab had changed by the time the report arrived. Re-sending an identical report is safe: it answers \`stored: "duplicate"\`, and writes no line twice.\n\n` +
+      `Gullet writes the digest as a markdown note (\`mirror\`) and, in \`lines\`, says per note and track item whether its line was written (\`file\`, and \`created: true\` for a new note) or why not. Relay \`next\` to the user, and any failed line.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -365,7 +379,8 @@ export const GULLET_TOOLS: readonly McpTool[] = [
               fate: { type: "string", enum: [...DIGEST_FATES] },
               reason: {
                 type: "string",
-                description: `A paragraph for worth-it (≤ ${DIGEST_LIMITS.reasonWorthIt}); one line for the rest (≤ ${DIGEST_LIMITS.reason}).`,
+                maxLength: DIGEST_LIMITS.reason,
+                description: "One line. For note and track it is the line Gullet writes.",
               },
               quote: { type: "string", maxLength: DIGEST_LIMITS.quote },
               interest: { type: "string", maxLength: DIGEST_LIMITS.interest },
@@ -378,6 +393,26 @@ export const GULLET_TOOLS: readonly McpTool[] = [
                 enum: [...DIGEST_UNREADABLE],
                 description: "Required for could-not-read; not allowed otherwise.",
               },
+              topic: {
+                type: "string",
+                maxLength: DIGEST_LIMITS.topic,
+                description:
+                  "A bare note name. Required for note (the note its line goes to); optional on any other fate.",
+              },
+              try: {
+                type: "boolean",
+                description: "note only: make the line a checkbox, to try.",
+              },
+              due: {
+                type: "string",
+                description: "track only: the deadline, YYYY-MM-DD.",
+              },
+              readwise: {
+                type: "string",
+                enum: ["saved"],
+                description:
+                  "readwise only, and only once you have saved the page to Readwise with your own tools.",
+              },
             },
             required: ["tabId", "url", "title", "fate", "reason"],
             additionalProperties: false,
@@ -387,8 +422,9 @@ export const GULLET_TOOLS: readonly McpTool[] = [
       required: ["items"],
       additionalProperties: false,
     },
-    // Stores a digest and writes one note; removes nothing. Idempotent by
-    // content: an identical report is recognised and stored once.
+    // Stores a digest, writes one note and appends route lines; removes
+    // nothing. Idempotent by content: an identical report is recognised and
+    // stored once, and a line already in its note is not appended again.
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,
@@ -473,6 +509,7 @@ async function route(
   // Everything else is tab-scoped: ids only mean something inside one browser.
   const conn = selectOne(summaries, target);
   if (name === "tab_clip") requireCollectionSupport(conn, params.collection);
+  if (name === "digest_report") requireRoutesSupport(conn);
   const result =
     name === "tab_clip"
       ? await clipAndVerify(ctx, conn.connectionId, params)
@@ -659,18 +696,20 @@ export function closeSkippedReason(
 }
 
 /**
- * Forward a digest, then write its note.
+ * Forward a digest, then write its note and its lines.
  *
  * `reporter` is Gullet's to write: whatever the model put there is dropped and
  * replaced with the MCP client's own `initialize` self-description, so a model
  * cannot name itself as some other harness through tool arguments.
  *
- * The note is written only once the extension has accepted the report — an old
- * extension that does not know the method refuses it, and then nothing lands
- * on disk — and only when the stored digest's mirror is `pending` or `failed`,
- * so a re-sent report re-attempts a note that never landed and leaves a written
- * one alone. The outcome goes back to the extension through `digest_mirror`
- * (sidecar-only), unawaited like `clip_confirm` and for the same reason.
+ * Nothing lands on disk until the extension has accepted the report. The note
+ * is written only when the stored digest's mirror is `pending` or `failed`, and
+ * lines only for the items the extension lists in `routesDue` (note and track
+ * items with no written line), so a re-sent report re-attempts what never
+ * landed and leaves what did alone; a line already in its note is found by its
+ * marker and not appended twice either way. The outcomes go back to the
+ * extension in one `digest_mirror` (sidecar-only), unawaited like
+ * `clip_confirm` and for the same reason.
  */
 async function reportDigest(
   ctx: ToolContext,
@@ -688,24 +727,40 @@ async function reportDigest(
   const result = asRecord(raw);
   if (!result) return raw;
   // What only Gullet needs never reaches the model's context.
-  const { note, vault, mirror, ...visible } = result;
+  const { note, vault, mirror, routesDue, ...visible } = result;
+  if (!isDigestNoteSource(note)) return { ...visible, mirror };
+  const where = typeof vault === "string" ? vault : undefined;
+
   const state = asRecord(mirror)?.state;
-  if (
-    !ctx.mirrorDigest ||
-    !isDigestNoteSource(note) ||
-    (state !== "pending" && state !== "failed")
-  ) {
-    return { ...visible, mirror };
+  let written:
+    | { state: "written"; file: string }
+    | { state: "failed"; reason: string }
+    | { state: "off" }
+    | undefined;
+  if (ctx.mirrorDigest && (state === "pending" || state === "failed")) {
+    const outcome = await ctx.mirrorDigest(note, where);
+    written =
+      outcome.state === "written"
+        ? { state: "written", file: outcome.file }
+        : outcome.state === "failed"
+          ? { state: "failed", reason: outcome.reason }
+          : { state: "off" };
   }
-  const outcome = await ctx.mirrorDigest(note, typeof vault === "string" ? vault : undefined);
-  const report =
-    outcome.state === "written"
-      ? { state: "written" as const, file: outcome.file }
-      : outcome.state === "failed"
-        ? { state: "failed" as const, reason: outcome.reason }
-        : { state: "off" as const };
-  void ctx.request(connectionId, "digest_mirror", { digestId: note.id, ...report }).catch(() => {});
-  return { ...visible, mirror: report };
+  const due = Array.isArray(routesDue)
+    ? routesDue.filter((i): i is number => Number.isInteger(i))
+    : [];
+  const lines = ctx.routeDigest && due.length > 0 ? await ctx.routeDigest(note, due, where) : [];
+
+  if (written || lines.length > 0) {
+    void ctx
+      .request(connectionId, "digest_mirror", {
+        digestId: note.id,
+        ...(written ?? {}),
+        ...(lines.length > 0 ? { lines } : {}),
+      })
+      .catch(() => {});
+  }
+  return { ...visible, mirror: written ?? mirror, ...(lines.length > 0 ? { lines } : {}) };
 }
 
 /**
@@ -814,6 +869,24 @@ async function attachZoteroPdf(
     }
     throw err;
   }
+}
+
+/**
+ * Refuse a digest against an extension that does not advertise the route
+ * fates, before anything is sent. An older one would refuse `track`, `note`
+ * and `readwise` by name — but store a close-only report as if nothing had
+ * changed, with no route for anything — so the capability, not the fates, is
+ * what decides. No BRIDGE_PROTO bump (docs/BRIDGE.md §Wire protocol).
+ */
+function requireRoutesSupport(conn: ConnectionSummary): void {
+  if (conn.capabilities?.includes(DIGEST_ROUTES_CAPABILITY)) return;
+  throw new BridgeRequestError(
+    "unsupported",
+    `${conn.label} did not report support for digest routes (track, readwise, note), so ` +
+      "nothing was stored. Either its Tabglutton extension is too old, and updating it fixes " +
+      "this, or the extension is current and an older Gullet hub is still running, which " +
+      '`pkill -f "gullet.*--detached-hub"` stops.',
+  );
 }
 
 /**

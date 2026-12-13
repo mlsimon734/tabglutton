@@ -2174,10 +2174,6 @@ const digestActions = new DigestActions({
   moveToTop: moveTabsToTop,
   restoreOrder: restoreTabOrder,
   pageFacts: readPageFacts,
-  fileTo: () => ({
-    kind: settings.clipDestination === "file" ? "file" : "obsidian",
-    zotero: settings.zoteroRoutingEnabled,
-  }),
   focusTab,
   openUrl: async (url) => {
     await browser.tabs.create({ url, active: true });
@@ -2647,6 +2643,10 @@ async function collectDiagnostics(): Promise<GetDiagnosticsResponse> {
     return {
       receivedAt: record.receivedAt,
       fates: digestCounts(record.items),
+      lines: {
+        written: record.items.filter((i) => i.route?.state === "written").length,
+        failed: record.items.filter((i) => i.route?.state === "failed").length,
+      },
       ...(receipt ? { receipt } : {}),
     };
   });

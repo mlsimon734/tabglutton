@@ -56,7 +56,14 @@ import {
   type ClipMemory,
   type ClipTarget,
 } from "./clip-memory.js";
-import { digestCounts, digestId, noteSourceFor, observeReport } from "./digest.js";
+import {
+  digestCounts,
+  digestId,
+  noteSourceFor,
+  observeReport,
+  routesDue,
+  withRoutes,
+} from "./digest.js";
 import { announceDigestsChanged, insertDigest, toLiveTab, updateDigest } from "./digest-store.js";
 import type { NormalizeOpts } from "./normalize.js";
 import { isPdfUrl, tabExportSource, urlPaperSource } from "./paper-source.js";
@@ -429,6 +436,7 @@ export class BridgeMethodRunner {
       counts: digestCounts(record.items),
       ...(unmatched.length > 0 ? { unmatched } : {}),
       mirror: record.mirror,
+      routesDue: routesDue(record),
       // The note follows the user's own choice of destination: a vault is
       // offered only when clips go to Obsidian. Gullet's config can name an
       // absolute folder instead, which needs no vault at all.
@@ -439,22 +447,27 @@ export class BridgeMethodRunner {
   }
 
   /**
-   * Gullet wrote the digest's note, or could not. Sidecar-only (see
-   * `BRIDGE_SIDECAR_METHODS`): the one party that can see the disk is the one
-   * that says so. An unknown digest is not an error — it may have been pruned.
+   * Gullet wrote the digest's note and its items' lines, or could not.
+   * Sidecar-only (see `BRIDGE_SIDECAR_METHODS`): the one party that can see the
+   * disk is the one that says so, and a line's `written` is what lets a Note
+   * row close. An unknown digest is not an error — it may have been pruned.
    */
   private async digestMirror(raw: unknown): Promise<{ recorded: boolean }> {
     const params = parseDigestMirrorParams(raw);
     const at = Date.now();
-    const updated = await updateDigest(params.digestId, (record) => ({
-      ...record,
-      mirror:
-        params.state === "written"
-          ? { state: "written", file: params.file ?? "", at }
-          : params.state === "failed"
-            ? { state: "failed", reason: params.reason ?? "unknown", at }
-            : { state: "off", at },
-    }));
+    const updated = await updateDigest(params.digestId, (record) => {
+      const routed = params.lines ? withRoutes(record, params.lines, at) : record;
+      switch (params.state) {
+        case undefined:
+          return routed;
+        case "written":
+          return { ...routed, mirror: { state: "written", file: params.file ?? "", at } };
+        case "failed":
+          return { ...routed, mirror: { state: "failed", reason: params.reason ?? "unknown", at } };
+        case "off":
+          return { ...routed, mirror: { state: "off", at } };
+      }
+    });
     if (updated) announceDigestsChanged();
     return { recorded: updated !== null };
   }

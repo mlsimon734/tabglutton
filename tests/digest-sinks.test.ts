@@ -42,6 +42,16 @@ describe("pages that render digests use no HTML sinks", () => {
     expect(panel).not.toMatch(/\.style\.cssText|\.style\s*=/);
   });
 
+  // A written line's file is Gullet's report of a path built from an agent's
+  // topic: shown as the chip's text and tooltip, never a link or a markup.
+  test("a route chip is text and a tooltip, nothing else", () => {
+    const panel = code("popup/digest-panel.ts");
+    const body = /function renderRoute\([\s\S]*?\n\}/.exec(panel)?.[0] ?? "";
+    expect(body).toContain('el("span"');
+    const assigned = [...body.matchAll(/\.(\w+)\s*=(?!=)/g)].map((m) => m[1]);
+    expect(assigned).toEqual(["title"]);
+  });
+
   test("no link is built from agent text", () => {
     expect(code("popup/digest-panel.ts")).not.toMatch(
       /\.href\s*=|createElement\(\s*"a"|el\(\s*"a"/,

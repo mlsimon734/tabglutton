@@ -9,6 +9,7 @@
 // The one import, and it stays pure by the rule above: shared so an agent's
 // vault override is rejected for exactly the reasons the options page warns
 // about, rather than by a second, drifting copy of the same rules.
+import { sanitizePathSegment } from "./path-segment.js";
 import { vaultWarningFor } from "./vault-warning.js";
 
 // Protocol 3 binds the token proof to the endpoint and the role it is presented
@@ -283,9 +284,18 @@ export const TAB_CLIP_COLLECTION_CAPABILITY = "tab_clip.collection";
  * a page cut from the wrong set, with a `matched` count Gullet cannot redo.
  */
 export const TABS_LIST_DOMAIN_CAPABILITY = "tabs_list.domain";
+/**
+ * `digest_report.routes`: `digest_report` takes the five route fates (`track`,
+ * `readwise`, `note`, `close`, `could-not-read`) with `topic`, `try`, `due` and
+ * `readwise`, answers `routesDue`, and `digest_mirror` records each line's
+ * outcome. An older extension knows four other fates and would store a
+ * close-only report with no route at all.
+ */
+export const DIGEST_ROUTES_CAPABILITY = "digest_report.routes";
 export const EXTENSION_CAPABILITIES: readonly string[] = [
   TAB_CLIP_COLLECTION_CAPABILITY,
   TABS_LIST_DOMAIN_CAPABILITY,
+  DIGEST_ROUTES_CAPABILITY,
 ];
 
 export interface ChallengeMessage {
@@ -1281,17 +1291,28 @@ export interface UndoCloseResult {
 // renders it as anything but text.
 
 /**
- * What the agent thinks should happen to one item.
+ * Where the agent thinks one item should go: a route per tab, so a tab leaves
+ * with a fate and a place it went (docs/ROADMAP.md §The triage model). Keep is
+ * not a fate: pinned and active tabs are never offered as a decision.
  *
- * - `worth-it` — the user would reopen it or act on it; kept, and offered a
- *   Move to top of its window's tab list.
- * - `file` — reference material to keep but not reopen. Display only in this
- *   slice: there is no bulk File action (deferred with its own design).
+ * - `track` — a deadline, or in progress. Stays open, offered a Move to top,
+ *   and gets a line in the tracker note (with `due` when there is one).
+ * - `readwise` — the user will read or watch it start to finish. The agent saves
+ *   it with its own Readwise tools and says so with `readwise: "saved"`; the
+ *   row closes only on that claim, which nothing here checks.
+ * - `note` — might be needed again for something the user already does. One
+ *   line in the running note named by `topic`, then closed once Gullet has
+ *   written the line. `try` makes the line a checkbox.
  * - `close` — read, judged, and offered for one undoable close.
  * - `could-not-read` — the reading never reached the content; left open.
  */
-export const DIGEST_FATES = ["worth-it", "file", "close", "could-not-read"] as const;
+export const DIGEST_FATES = ["track", "readwise", "note", "close", "could-not-read"] as const;
 export type DigestFate = (typeof DIGEST_FATES)[number];
+
+/** The fates that get a line on disk: `note` in its topic note, `track` in the tracker. */
+export function fateHasLine(fate: DigestFate): fate is "note" | "track" {
+  return fate === "note" || fate === "track";
+}
 
 /** Why a `could-not-read` item could not be read. Required for that fate, refused for the others. */
 export const DIGEST_UNREADABLE = [
@@ -1316,7 +1337,7 @@ export interface DigestReportItem {
   url: string;
   title: string;
   fate: DigestFate;
-  /** worth-it: a paragraph. Every other fate: one line. */
+  /** One line. */
   reason: string;
   /** One line quoted from the page. */
   quote?: string;
@@ -1325,7 +1346,45 @@ export interface DigestReportItem {
   /** http(s): a link post's outbound target (reddit), when it differs from `url`. */
   link?: string;
   unreadable?: DigestUnreadable;
+  /**
+   * A bare note name: the topic note a `note` line goes to (required there),
+   * and on any fate the key a row is grouped by. See `digestTopicProblem`.
+   */
+  topic?: string;
+  /** `note` only: the line is a checkbox, "to try". */
+  try?: true;
+  /** `track` only: an ISO date, `YYYY-MM-DD`. */
+  due?: string;
+  /** `readwise` only: the agent says it saved the page to Readwise. Its claim; never checked. */
+  readwise?: "saved";
 }
+
+/** Why Gullet could not write an item's line. A closed set: it is stored and shown. */
+export const DIGEST_ROUTE_FAILURES = [
+  /** `routes.enabled` is false in Gullet's config. */
+  "off",
+  /** No vault to write into, or Obsidian's registry does not know it. */
+  "no-vault",
+  /** The configured folder or the topic would lead outside the vault. */
+  "outside-folder",
+  /** The file system refused the write. */
+  "write-error",
+] as const;
+export type DigestRouteFailure = (typeof DIGEST_ROUTE_FAILURES)[number];
+
+/**
+ * What became of an item's line. `file` is vault-relative when the routes
+ * folder is in the vault, else the absolute path. `created`: Gullet made the
+ * note for this line — a new topic. Absent on an item: never attempted.
+ */
+export type DigestRoute =
+  | { state: "written"; file: string; created?: true; at: number }
+  | { state: "failed"; reason: DigestRouteFailure; at: number };
+
+/** One line's outcome, as Gullet reports it over `digest_mirror`. */
+export type DigestLineOutcome =
+  | { index: number; state: "written"; file: string; created?: true }
+  | { index: number; state: "failed"; reason: DigestRouteFailure };
 
 /**
  * Who wrote the report, as Gullet heard it from the MCP client's own
@@ -1387,6 +1446,11 @@ export interface DigestReportResult {
   unmatched?: number[];
   mirror: DigestMirrorState;
   /**
+   * Indices of the `note` and `track` items whose line is not yet written, so
+   * a re-sent report retries only those. Gullet strips it with `note`.
+   */
+  routesDue: number[];
+  /**
    * Where the note goes when Gullet's config names no absolute folder: the
    * user's configured Obsidian vault, present only when clips go to Obsidian and
    * one is set. Gullet strips it (and `note`) before the agent sees the result.
@@ -1401,7 +1465,7 @@ export interface DigestReportResult {
 export function digestCounts(
   items: ReadonlyArray<{ fate: DigestFate }>,
 ): Record<DigestFate, number> {
-  const counts = { "worth-it": 0, file: 0, close: 0, "could-not-read": 0 };
+  const counts = { track: 0, readwise: 0, note: 0, close: 0, "could-not-read": 0 };
   for (const item of items) counts[item.fate] += 1;
   return counts;
 }
@@ -1410,12 +1474,17 @@ export function digestCounts(
 export const DIGEST_REPORT_NEXT =
   "The digest is in Tabglutton's full view, under Digest (the popup shows a Digest ready line). Nothing was moved or closed: the user decides from there.";
 
-/** Gullet → extension: what became of the note. See `DigestMirrorState`. */
+/**
+ * Gullet → extension: what became of the note (`state`, see
+ * `DigestMirrorState`) and of each line (`lines`, see `DigestRoute`). Either
+ * may be absent when Gullet did not attempt it this time, but not both.
+ */
 export interface DigestMirrorParams {
   digestId: string;
-  state: "written" | "failed" | "off";
+  state?: "written" | "failed" | "off";
   file?: string;
   reason?: string;
+  lines?: DigestLineOutcome[];
 }
 
 // --- Parsing ---------------------------------------------------------------
@@ -1678,9 +1747,13 @@ export function parseUndoCloseParams(raw: unknown): UndoCloseParams {
 
 /**
  * Every limit `digest_report` enforces. Over-long fields are **refused**, never
- * truncated: the agent re-sends, and nothing it wrote is silently cut. The
- * per-fate reason caps turn "a paragraph for the shortlist, one line for the
- * rest" into a structural rule rather than a prompt hope.
+ * truncated: the agent re-sends, and nothing it wrote is silently cut. A
+ * reason is one line for every fate, because a route's reason becomes the
+ * line Gullet writes into a note.
+ *
+ * `items` is a ceiling on one report, not on a sitting: a sitting bigger than
+ * that goes in as several reports, each one honest group (one site, one topic)
+ * of at most this many.
  */
 export const DIGEST_LIMITS = {
   items: 150,
@@ -1688,10 +1761,10 @@ export const DIGEST_LIMITS = {
   paramsBytes: 200_000,
   url: 2048,
   title: 300,
-  reasonWorthIt: 800,
   reason: 240,
   quote: 300,
   interest: 80,
+  topic: 60,
   label: 80,
   sources: 8,
   reporterField: 60,
@@ -1758,6 +1831,36 @@ function digestUrl(
   return value;
 }
 
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A real calendar date written `YYYY-MM-DD`. */
+function isIsoDate(value: string): boolean {
+  const m = ISO_DATE.exec(value);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
+}
+
+/**
+ * Why `topic` is not a bare note name, or null when it is. The name becomes a
+ * file in Gullet's routes folder, so it is held to the strictest of the
+ * platform rules notes are already named by (`sanitizePathSegment`'s Windows
+ * branch, which a vault synced anywhere must satisfy): a name those rules would
+ * change is refused, never rewritten, so the note the agent named is the note
+ * that gets the line. No path separators, so it cannot leave the folder.
+ */
+export function digestTopicProblem(topic: string): string | null {
+  if (!topic) return "must not be empty";
+  if (topic.length > DIGEST_LIMITS.topic) {
+    return `is ${topic.length} characters; the limit is ${DIGEST_LIMITS.topic}`;
+  }
+  if (sanitizeDigestText(topic) !== topic || sanitizePathSegment(topic, "win") !== topic) {
+    return 'must be a bare note name: no / \\ : * ? " < > | # ^ [ ], no leading dot, no trailing dot or space';
+  }
+  return null;
+}
+
 function parseDigestItem(raw: unknown, index: number): DigestReportItem {
   const where = `items[${index}]`;
   const obj = asRecord(raw);
@@ -1784,12 +1887,41 @@ function parseDigestItem(raw: unknown, index: number): DigestReportItem {
   } else if (unreadable !== undefined) {
     badRequest(`${where}.unreadable is only for fate could-not-read`);
   }
-  const reasonMax = itemFate === "worth-it" ? DIGEST_LIMITS.reasonWorthIt : DIGEST_LIMITS.reason;
-  const reason = digestString(obj, "reason", where, reasonMax, true) as string;
+  const reason = digestString(obj, "reason", where, DIGEST_LIMITS.reason, true) as string;
   if (!reason) badRequest(`${where}.reason must not be empty`);
   const quote = digestString(obj, "quote", where, DIGEST_LIMITS.quote, false);
   const interest = digestString(obj, "interest", where, DIGEST_LIMITS.interest, false);
   const link = digestUrl(obj, "link", where, false);
+
+  // Checked raw, before any normalization: a topic is a file name, and one
+  // that needed rewriting is not the name the agent meant.
+  const topic = obj.topic;
+  if (topic !== undefined) {
+    if (typeof topic !== "string") badRequest(`${where}.topic must be a string`);
+    const problem = digestTopicProblem(topic);
+    if (problem) badRequest(`${where}.topic ${problem}`);
+  } else if (itemFate === "note") {
+    badRequest(`${where}.topic is required for note: the name of the note the line goes to`);
+  }
+  const tryIt = obj.try;
+  if (tryIt !== undefined) {
+    if (typeof tryIt !== "boolean") badRequest(`${where}.try must be true or false`);
+    if (tryIt && itemFate !== "note") badRequest(`${where}.try is only for fate note`);
+  }
+  const due = obj.due;
+  if (due !== undefined) {
+    if (itemFate !== "track") badRequest(`${where}.due is only for fate track`);
+    if (typeof due !== "string" || !isIsoDate(due)) {
+      badRequest(`${where}.due must be a date written YYYY-MM-DD`);
+    }
+  }
+  const readwise = obj.readwise;
+  if (readwise !== undefined) {
+    if (itemFate !== "readwise") badRequest(`${where}.readwise is only for fate readwise`);
+    if (readwise !== "saved") {
+      badRequest(`${where}.readwise must be "saved", and only once you have saved it to Readwise`);
+    }
+  }
   return {
     tabId,
     url: digestUrl(obj, "url", where, true) as string,
@@ -1800,6 +1932,10 @@ function parseDigestItem(raw: unknown, index: number): DigestReportItem {
     ...(interest ? { interest } : {}),
     ...(link ? { link } : {}),
     ...(itemFate === "could-not-read" ? { unreadable: unreadable as DigestUnreadable } : {}),
+    ...(typeof topic === "string" ? { topic } : {}),
+    ...(tryIt === true ? { try: true as const } : {}),
+    ...(typeof due === "string" ? { due } : {}),
+    ...(readwise === "saved" ? { readwise: "saved" as const } : {}),
   };
 }
 
@@ -1821,7 +1957,7 @@ export function parseDigestReportParams(raw: unknown): DigestReportParams {
   const bytes = new TextEncoder().encode(JSON.stringify(obj)).length;
   if (bytes > DIGEST_LIMITS.paramsBytes) {
     badRequest(
-      `The report is ${bytes} bytes; the limit is ${DIGEST_LIMITS.paramsBytes}. Shorten the reasons rather than splitting the report — one sitting is one report.`,
+      `The report is ${bytes} bytes; the limit is ${DIGEST_LIMITS.paramsBytes}. Shorten the reasons, or send the sitting as several reports, each one honest group (one site, one topic).`,
     );
   }
   const rawItems = obj.items;
@@ -1829,7 +1965,9 @@ export function parseDigestReportParams(raw: unknown): DigestReportParams {
     badRequest("items must be a non-empty array");
   }
   if (rawItems.length > DIGEST_LIMITS.items) {
-    badRequest(`items has ${rawItems.length} entries; the limit is ${DIGEST_LIMITS.items}`);
+    badRequest(
+      `items has ${rawItems.length} entries; the limit is ${DIGEST_LIMITS.items}. A report is one sitting, or one honest group of it (one site, one topic) of at most ${DIGEST_LIMITS.items}: send a bigger sitting as several such reports.`,
+    );
   }
   const items = rawItems.map(parseDigestItem);
   const seen = new Map<number, number>();
@@ -1890,6 +2028,32 @@ export function parseDigestReportParams(raw: unknown): DigestReportParams {
   return params;
 }
 
+function parseLineOutcome(raw: unknown, i: number): DigestLineOutcome {
+  const where = `lines[${i}]`;
+  const obj = asRecord(raw);
+  if (!obj) badRequest(`${where} must be an object`);
+  const index = obj.index;
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0) {
+    badRequest(`${where}.index must be an item index`);
+  }
+  if (obj.state === "written") {
+    const file = typeof obj.file === "string" ? sanitizeDigestText(obj.file).slice(0, 400) : "";
+    if (!file) badRequest(`${where}.file is required when state is written`);
+    return { index, state: "written", file, ...(obj.created === true ? { created: true } : {}) };
+  }
+  if (obj.state === "failed") {
+    const reason = obj.reason;
+    if (
+      typeof reason !== "string" ||
+      !(DIGEST_ROUTE_FAILURES as readonly string[]).includes(reason)
+    ) {
+      badRequest(`${where}.reason must be one of ${DIGEST_ROUTE_FAILURES.join(", ")}`);
+    }
+    return { index, state: "failed", reason: reason as DigestRouteFailure };
+  }
+  badRequest(`${where}.state must be "written" or "failed"`);
+}
+
 export function parseDigestMirrorParams(raw: unknown): DigestMirrorParams {
   const obj = asRecord(raw) ?? {};
   const digestId = obj.digestId;
@@ -1897,9 +2061,17 @@ export function parseDigestMirrorParams(raw: unknown): DigestMirrorParams {
     badRequest("digestId must be a digest id");
   }
   const state = obj.state;
-  if (state !== "written" && state !== "failed" && state !== "off") {
+  if (state !== undefined && state !== "written" && state !== "failed" && state !== "off") {
     badRequest(`state must be "written", "failed", or "off"`);
   }
+  let lines: DigestLineOutcome[] | undefined;
+  if (obj.lines !== undefined) {
+    if (!Array.isArray(obj.lines) || obj.lines.length > DIGEST_LIMITS.items) {
+      badRequest(`lines must be an array of at most ${DIGEST_LIMITS.items} outcomes`);
+    }
+    lines = obj.lines.map(parseLineOutcome);
+  }
+  if (state === undefined && lines === undefined) badRequest("state or lines is required");
   const text = (key: "file" | "reason"): string | undefined => {
     const value = obj[key];
     if (value === undefined) return undefined;
@@ -1911,8 +2083,9 @@ export function parseDigestMirrorParams(raw: unknown): DigestMirrorParams {
   if (state === "written" && !file) badRequest("file is required when state is written");
   return {
     digestId,
-    state,
+    ...(state !== undefined ? { state } : {}),
     ...(file ? { file } : {}),
     ...(reason ? { reason } : {}),
+    ...(lines ? { lines } : {}),
   };
 }

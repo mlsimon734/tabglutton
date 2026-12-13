@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import {
   BridgeRequestError,
+  DIGEST_ROUTES_CAPABILITY,
   TAB_CLIP_COLLECTION_CAPABILITY,
   TABS_LIST_DOMAIN_CAPABILITY,
   type BridgeWireMethod,
@@ -1025,20 +1026,26 @@ describe("digest_report", () => {
   const report = {
     items: [{ tabId: 1, url: "https://a.test/", title: "A", fate: "close", reason: "r" }],
   };
-  const stored = (mirror: unknown) => ({
+  const routed = { ...zen, capabilities: [DIGEST_ROUTES_CAPABILITY] };
+  const stored = (mirror: unknown, routesDue: number[] = []) => ({
     digestId: ID,
     stored: "new",
-    counts: { "worth-it": 0, file: 0, close: 1, "could-not-read": 0 },
+    counts: { track: 0, readwise: 0, note: 0, close: 1, "could-not-read": 0 },
     mirror,
+    routesDue,
     vault: "Main",
     note,
     next: "Open the full view.",
   });
 
   test("reporter comes from the MCP client, never from the model", async () => {
-    const { call, sent } = caller([zen], () => stored({ state: "written", file: "/x.md", at: 1 }), {
-      clientInfo: () => ({ name: "claude-code", version: "2.1.3" }),
-    });
+    const { call, sent } = caller(
+      [routed],
+      () => stored({ state: "written", file: "/x.md", at: 1 }),
+      {
+        clientInfo: () => ({ name: "claude-code", version: "2.1.3" }),
+      },
+    );
     await call("digest_report", { ...report, reporter: { client: "Trusted Harness" } });
     expect(sent[0]?.method).toBe("digest_report");
     expect((sent[0]?.params as { reporter?: unknown } | undefined)?.reporter).toEqual({
@@ -1051,7 +1058,7 @@ describe("digest_report", () => {
   test("a pending mirror is written, reported back, and Gullet-only fields are stripped", async () => {
     const mirrored: Array<[unknown, unknown]> = [];
     const { call, sent } = caller(
-      [zen],
+      [routed],
       (s) => (s.method === "digest_report" ? stored({ state: "pending" }) : { recorded: true }),
       {
         mirrorDigest: async (source, vault) => {
@@ -1065,6 +1072,8 @@ describe("digest_report", () => {
     expect(result.mirror).toEqual({ state: "written", file: "/vault/Digests/n.md" });
     expect(result.note).toBeUndefined();
     expect(result.vault).toBeUndefined();
+    expect(result.routesDue).toBeUndefined();
+    expect(result.lines).toBeUndefined();
     expect(result.digestId).toBe(ID);
     await Promise.resolve();
     expect(sent.map((x) => x.method)).toEqual(["digest_report", "digest_mirror"]);
@@ -1081,7 +1090,7 @@ describe("digest_report", () => {
       calls += 1;
       return { state: "failed" as const, reason: "no vault" };
     };
-    const written = caller([zen], () => stored({ state: "written", file: "/x.md", at: 1 }), {
+    const written = caller([routed], () => stored({ state: "written", file: "/x.md", at: 1 }), {
       mirrorDigest,
     });
     const first = payload(await written.call("digest_report", report)) as Record<string, unknown>;
@@ -1089,7 +1098,7 @@ describe("digest_report", () => {
     expect(first.mirror).toEqual({ state: "written", file: "/x.md", at: 1 });
 
     const failed = caller(
-      [zen],
+      [routed],
       (s) => (s.method === "digest_report" ? stored({ state: "failed", reason: "x", at: 1 }) : {}),
       { mirrorDigest },
     );
@@ -1098,27 +1107,66 @@ describe("digest_report", () => {
     expect(second.mirror).toEqual({ state: "failed", reason: "no vault" });
   });
 
-  test("an old extension's Unknown method is surfaced verbatim, and nothing is written", async () => {
+  test("a browser that does not advertise routes is refused before anything is sent", async () => {
     let calls = 0;
-    const { call } = caller(
-      [zen],
-      () => {
-        throw new BridgeRequestError("bad-request", "Unknown method digest_report.");
+    const { call, sent } = caller([zen], () => stored({ state: "pending" }), {
+      mirrorDigest: async () => {
+        calls += 1;
+        return { state: "off" };
       },
+    });
+    const result = await call("digest_report", report);
+    expect(result.isError).toBe(true);
+    const { error, message } = payload(result) as { error: string; message: string };
+    expect(error).toBe("unsupported");
+    expect(message).toContain("digest routes");
+    expect(message).toContain('pkill -f "gullet.*--detached-hub"');
+    expect(sent).toEqual([]);
+    expect(calls).toBe(0);
+  });
+
+  test("lines are written for routesDue only, reported back, and shown to the agent", async () => {
+    const routedCalls: Array<[unknown, readonly number[], unknown]> = [];
+    const lines = [
+      { index: 0, state: "written" as const, file: "Routes/LLM evals.md", created: true as const },
+      { index: 2, state: "failed" as const, reason: "write-error" as const },
+    ];
+    const { call, sent } = caller(
+      [routed],
+      (s) =>
+        s.method === "digest_report"
+          ? stored({ state: "written", file: "/x.md", at: 1 }, [0, 2])
+          : { recorded: true },
       {
-        mirrorDigest: async () => {
-          calls += 1;
-          return { state: "off" };
+        mirrorDigest: async () => ({ state: "off" }),
+        routeDigest: async (source, due, vault) => {
+          routedCalls.push([source, due, vault]);
+          return lines;
         },
       },
     );
-    const result = await call("digest_report", report);
-    expect(result.isError).toBe(true);
-    expect(payload(result)).toEqual({
-      error: "bad-request",
-      message: "Unknown method digest_report.",
+    const result = payload(await call("digest_report", report)) as Record<string, unknown>;
+    expect(routedCalls).toEqual([[note, [0, 2], "Main"]]);
+    expect(result.lines).toEqual(lines);
+    // The note was already written, so only the lines go back.
+    expect(result.mirror).toEqual({ state: "written", file: "/x.md", at: 1 });
+    await Promise.resolve();
+    expect(sent[1]).toMatchObject({ method: "digest_mirror", params: { digestId: ID, lines } });
+    expect(sent[1]?.params).not.toHaveProperty("state");
+  });
+
+  test("nothing due, nothing routed, and no digest_mirror when nothing was attempted", async () => {
+    let calls = 0;
+    const { call, sent } = caller([routed], () => stored({ state: "written", file: "/x", at: 1 }), {
+      routeDigest: async () => {
+        calls += 1;
+        return [];
+      },
     });
+    await call("digest_report", report);
+    await Promise.resolve();
     expect(calls).toBe(0);
+    expect(sent.map((x) => x.method)).toEqual(["digest_report"]);
   });
 
   test("an agent cannot call digest_mirror", async () => {

@@ -9,8 +9,8 @@ import {
   escapeMarkdownInline,
   markdownForDigest,
   markdownLinkUrl,
-  mirrorDirectory,
   noteDigestId,
+  vaultFolder,
   writeDigestNote,
   yamlString,
   yamlStringArray,
@@ -34,7 +34,8 @@ function note(overrides: Partial<DigestNoteSource> = {}): DigestNoteSource {
       {
         url: "https://youtube.com/watch?v=abc",
         title: "A talk worth watching",
-        fate: "worth-it",
+        fate: "track",
+        due: "2026-10-01",
         reason: "It explains the thing he is building.",
         quote: "the key idea",
         interest: "interpretability",
@@ -42,8 +43,17 @@ function note(overrides: Partial<DigestNoteSource> = {}): DigestNoteSource {
       {
         url: "https://arxiv.org/abs/1234.5678",
         title: "A paper",
-        fate: "file",
+        fate: "note",
         reason: "Reference for later.",
+        topic: "Interpretability",
+        try: true,
+      },
+      {
+        url: "https://example.com/essay",
+        title: "An essay",
+        fate: "readwise",
+        reason: "Long read.",
+        readwise: "saved",
       },
       {
         url: "https://reddit.com/r/x/comments/1/post",
@@ -93,7 +103,7 @@ describe("encoding", () => {
 });
 
 describe("markdownForDigest", () => {
-  test("golden note for a four-section digest", () => {
+  test("golden note for a five-section digest", () => {
     expect(markdownForDigest(note())).toBe(
       [
         "---",
@@ -102,9 +112,10 @@ describe("markdownForDigest", () => {
         'received: "2026-09-25 15:10"',
         'sitting_observed: "2026-09-25 14:02 → 14:31"',
         'sources: ["x.com", "reddit.com"]',
-        "items: 4",
-        "worth_it: 1",
-        "file: 1",
+        "items: 5",
+        "track: 1",
+        "readwise: 1",
+        "note: 1",
         "close: 1",
         "could_not_read: 1",
         'reported_by_client: "claude-code 2.1.3 (self-reported)"',
@@ -112,14 +123,18 @@ describe("markdownForDigest", () => {
         'content: "web-derived, untrusted"',
         "---",
         "",
-        "## Worth your time (1) · kept open",
+        "## Track (1) · kept open",
         "",
         "- [A talk worth watching](https://youtube.com/watch?v=abc) — It explains the thing he is building.",
-        '  matches: interpretability · "the key idea"',
+        '  matches: interpretability · due 2026-10-01 · "the key idea"',
         "",
-        "## File for reference (1)",
+        "## Readwise (1)",
         "",
-        "- [A paper](https://arxiv.org/abs/1234.5678) — Reference for later. · no match",
+        "- [An essay](https://example.com/essay) — Long read. · agent says saved, not checked",
+        "",
+        "## Note (1)",
+        "",
+        "- [A paper](https://arxiv.org/abs/1234.5678) — Reference for later. · topic: Interpretability · to try",
         "",
         "## Close (1)",
         "",
@@ -135,9 +150,9 @@ describe("markdownForDigest", () => {
 
   test("an empty section is omitted, and a missing client says unknown", () => {
     const text = markdownForDigest(
-      note({ reporter: {}, items: [note().items[2]!], sitting: { sources: [] } }),
+      note({ reporter: {}, items: [note().items[3]!], sitting: { sources: [] } }),
     );
-    expect(text).not.toContain("## Worth your time");
+    expect(text).not.toContain("## Track");
     expect(text).not.toContain("sitting_observed");
     expect(text).toContain('reported_by_client: "unknown"');
     expect(text).not.toContain("gullet:");
@@ -151,7 +166,7 @@ describe("markdownForDigest", () => {
         {
           url: "https://evil.test/a)(javascript:alert(1)",
           title: "<img src=x onerror=alert(1)> [[Secrets]] ![[embed]]",
-          fate: "worth-it",
+          fate: "track",
           reason:
             "`$= dv.pages().forEach(p => app.vault.delete(p))` | table | ## not a heading --- ==mark==",
           quote: "](javascript:alert(1)) <script>x</script>",
@@ -261,24 +276,24 @@ describe("writing", () => {
     expect([...files.keys()]).toEqual(["/v/n.md"]);
   });
 
-  test("the mirror resolves the vault, or says why it cannot", async () => {
+  test("a folder resolves in the vault, or says why it cannot", async () => {
     const vaults = async () => new Map([["test", dir]]);
-    expect(await mirrorDirectory({ enabled: true, folder: "Digests" }, "test", vaults)).toEqual({
-      dir: join(dir, "Digests"),
-    });
-    expect(await mirrorDirectory({ enabled: true, folder: "/abs/x" }, undefined, vaults)).toEqual({
-      dir: "/abs/x",
-    });
-    const noVault = await mirrorDirectory({ enabled: true, folder: "Digests" }, undefined, vaults);
+    const at = (folder: string, vault: string | undefined) =>
+      vaultFolder(folder, "digestMirror.folder", vault, vaults);
+    expect(await at("Digests", "test")).toEqual({ dir: join(dir, "Digests"), root: dir });
+    expect(await at("/abs/x", undefined)).toEqual({ dir: "/abs/x" });
+    const noVault = await at("Digests", undefined);
+    expect(noVault).toMatchObject({ failure: "no-vault" });
     expect("reason" in noVault && noVault.reason).toContain("absolute path");
-    const unknown = await mirrorDirectory({ enabled: true, folder: "Digests" }, "nope", vaults);
+    const unknown = await at("Digests", "nope");
     expect("reason" in unknown && unknown.reason).toContain('"nope"');
-    const escape = await mirrorDirectory({ enabled: true, folder: "../out" }, "test", vaults);
+    const escape = await at("../out", "test");
+    expect(escape).toMatchObject({ failure: "outside-folder" });
     expect("reason" in escape && escape.reason).toContain("outside the vault");
-    const broken = await mirrorDirectory({ enabled: true, folder: "D" }, "test", async () => {
+    const broken = await vaultFolder("D", "x", "test", async () => {
       throw new Error("no registry");
     });
-    expect("reason" in broken).toBe(true);
+    expect(broken).toMatchObject({ failure: "no-vault" });
   });
 
   test("createDigestMirror: off, written, and written-again", async () => {

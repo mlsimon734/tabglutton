@@ -9,16 +9,23 @@ import {
   findCloseBatch,
   freshDigest,
   isSenderPage,
+  lineLeftBehind,
+  migrateV1Fate,
+  noteSourceFor,
   observeReport,
   parseDigestStore,
   planDigestAction,
   recheckTarget,
   resolveDigestItems,
   retainDigests,
+  routeGate,
+  routesDue,
+  sectionAction,
   summarizeDigest,
   moveUndoState,
   withClose,
   withMove,
+  withRoutes,
   DIGEST_FRESH_MS,
   DIGEST_STORE_VERSION,
   type DigestItemRecord,
@@ -174,7 +181,7 @@ describe("resolveDigestItems", () => {
 describe("observeReport", () => {
   const items: DigestReportParams["items"] = [
     { tabId: 1, url: "https://a.test/", title: "A", fate: "close", reason: "r" },
-    { tabId: 2, url: "https://b.test/", title: "B", fate: "worth-it", reason: "r" },
+    { tabId: 2, url: "https://b.test/", title: "B", fate: "track", reason: "r" },
     { tabId: 3, url: "https://c.test/", title: "C", fate: "close", reason: "r" },
   ];
   test("records exact matches, their anchor, and the sitting's span", () => {
@@ -231,8 +238,8 @@ describe("planDigestAction and recheck", () => {
   test("plans only the section's rows, counting moved rows in their new section", () => {
     const r = record([
       rec(1, "https://a.test/"),
-      rec(2, "https://b.test/", { fate: "worth-it", userFate: "close" }),
-      rec(3, "https://c.test/", { userFate: "worth-it" }),
+      rec(2, "https://b.test/", { fate: "track", userFate: "close" }),
+      rec(3, "https://c.test/", { userFate: "track" }),
       rec(4, "https://d.test/"),
       rec(5, "https://e.test/"),
       rec(6, "https://f.test/"),
@@ -251,7 +258,7 @@ describe("planDigestAction and recheck", () => {
       { index: 4, outcome: "active" },
       { index: 5, outcome: "gone" },
     ]);
-    const top = planDigestAction(r, "top", live, opts);
+    const top = planDigestAction(r, "track", live, opts);
     expect(top.targets.map((t) => t.index)).toEqual([2]);
   });
 
@@ -289,7 +296,12 @@ describe("close and undo state come from the undo log", () => {
       outcomes: [],
     });
     const log = [batch("b1", ["https://a.test/", "https://b.test/"])];
-    expect(digestUndoState(r, log)).toEqual({ batchId: "b1", restorable: 2, closedAt: 2000 });
+    expect(digestUndoState(r, log)).toEqual({
+      batchId: "b1",
+      fate: "close",
+      restorable: 2,
+      closedAt: 2000,
+    });
     // Undone (or evicted): the batch has left the log, so Undo goes away.
     expect(digestUndoState(r, [])).toBeNull();
   });
@@ -364,7 +376,7 @@ describe("store parsing and retention", () => {
   });
 
   test("an unknown version yields nothing and names the version", () => {
-    expect(parseDigestStore({ v: 2, digests: [] })).toEqual({ digests: [], unknownVersion: 2 });
+    expect(parseDigestStore({ v: 3, digests: [] })).toEqual({ digests: [], unknownVersion: 3 });
     expect(parseDigestStore("junk")).toEqual({ digests: [], unknownVersion: "string" });
     expect(parseDigestStore(undefined)).toEqual({ digests: [] });
   });
@@ -381,13 +393,13 @@ describe("store parsing and retention", () => {
 describe("views", () => {
   test("effectiveFate prefers the user's move", () => {
     expect(effectiveFate({ fate: "close" })).toBe("close");
-    expect(effectiveFate({ fate: "close", userFate: "worth-it" })).toBe("worth-it");
+    expect(effectiveFate({ fate: "close", userFate: "track" })).toBe("track");
   });
 
   test("buildDigestView merges live state, outcomes, and undo", () => {
     const r = withMove(
       record([
-        rec(1, "https://www.a.test/x", { fate: "worth-it" }),
+        rec(1, "https://www.a.test/x", { fate: "track" }),
         rec(2, "https://b.test/"),
         rec(3, "https://c.test/", { observed: { open: false }, anchor: undefined }),
       ]),
@@ -428,7 +440,7 @@ describe("views", () => {
 
   test("page facts join by the named tab and URL, never by URL alone", () => {
     const r = record([
-      rec(1, "https://a.test/x", { fate: "worth-it" }),
+      rec(1, "https://a.test/x", { fate: "track" }),
       rec(2, "https://b.test/"),
       rec(3, "https://c.test/"),
     ]);
@@ -488,12 +500,12 @@ describe("views", () => {
   });
 
   test("summary and the popup's freshness rule", () => {
-    const r = record([rec(1, "https://a.test/", { fate: "worth-it" }), rec(2, "https://b.test/")], {
+    const r = record([rec(1, "https://a.test/", { fate: "track" }), rec(2, "https://b.test/")], {
       sitting: { sources: ["x.com", "reddit.com"] },
       receivedAt: 10,
     });
     const summary = summarizeDigest(r);
-    expect(summary).toMatchObject({ label: "x.com · reddit.com", items: 2, worthIt: 1 });
+    expect(summary).toMatchObject({ label: "x.com · reddit.com", items: 2, track: 1 });
     expect(freshDigest([summary], 20)).toEqual(summary);
     expect(freshDigest([{ ...summary, openedAt: 15 }], 20)).toBeNull();
     expect(freshDigest([summary], 10 + DIGEST_FRESH_MS)).toBeNull();
@@ -515,5 +527,145 @@ describe("isSenderPage", () => {
     expect(isSenderPage("moz-extension://abc/popup/devour.html/../x", page)).toBe(false);
     expect(isSenderPage(undefined, page)).toBe(false);
     expect(isSenderPage("::", page)).toBe(false);
+  });
+});
+
+describe("routes", () => {
+  const written = { state: "written" as const, file: "Routes/LLM evals.md", at: 5 };
+
+  test("the gate: a note row needs its own written line, a readwise row the agent's claim", () => {
+    expect(routeGate({ fate: "note", route: written })).toBeNull();
+    expect(routeGate({ fate: "note" })).toBe("no-line");
+    expect(routeGate({ fate: "note", route: { state: "failed", reason: "off", at: 5 } })).toBe(
+      "line-failed",
+    );
+    // A tracker line does not vouch for a row moved into Note.
+    expect(routeGate({ fate: "track", userFate: "note", route: written })).toBe("no-line");
+    expect(routeGate({ fate: "close", userFate: "note" })).toBe("no-line");
+    expect(routeGate({ fate: "readwise", readwise: "saved" })).toBeNull();
+    expect(routeGate({ fate: "readwise" })).toBe("not-saved");
+    expect(routeGate({ fate: "close", userFate: "readwise" })).toBe("not-saved");
+    expect(routeGate({ fate: "note", userFate: "close" })).toBeNull();
+    expect(routeGate({ fate: "track" })).toBeNull();
+  });
+
+  test("each section plans its own action behind the gate; track never closes", () => {
+    expect(sectionAction("track")).toBe("top");
+    expect(sectionAction("readwise")).toBe("close");
+    expect(sectionAction("note")).toBe("close");
+    expect(sectionAction("close")).toBe("close");
+    expect(sectionAction("could-not-read")).toBeNull();
+    const r = record([
+      rec(1, "https://a.test/", { fate: "note", topic: "T", route: written }),
+      rec(2, "https://b.test/", { fate: "note", topic: "T" }),
+      rec(3, "https://c.test/", { fate: "readwise", readwise: "saved" }),
+      rec(4, "https://d.test/", { fate: "readwise" }),
+      rec(5, "https://e.test/", { fate: "track" }),
+      rec(6, "https://f.test/", { fate: "could-not-read", unreadable: "thin" }),
+    ]);
+    const live = [1, 2, 3, 4, 5, 6].map((i) => tab(i, `https://${"abcdef"[i - 1]}.test/`));
+    const note = planDigestAction(r, "note", live, opts);
+    expect(note.targets.map((t) => t.index)).toEqual([0]);
+    expect(note.skipped).toEqual([{ index: 1, outcome: "no-line" }]);
+    const readwise = planDigestAction(r, "readwise", live, opts);
+    expect(readwise.targets.map((t) => t.index)).toEqual([2]);
+    expect(readwise.skipped).toEqual([{ index: 3, outcome: "not-saved" }]);
+    expect(planDigestAction(r, "track", live, opts).targets.map((t) => t.index)).toEqual([4]);
+    expect(planDigestAction(r, "could-not-read", live, opts)).toEqual({ targets: [], skipped: [] });
+  });
+
+  test("lines are recorded per item, only for routed fates, and a failure never unwrites", () => {
+    const r = record([
+      rec(1, "https://a.test/", { fate: "note", topic: "T" }),
+      rec(2, "https://b.test/", { fate: "track" }),
+      rec(3, "https://c.test/"),
+    ]);
+    expect(routesDue(r)).toEqual([0, 1]);
+    const next = withRoutes(
+      r,
+      [
+        { index: 0, state: "written", file: "Routes/T.md", created: true },
+        { index: 1, state: "failed", reason: "no-vault" },
+        { index: 2, state: "written", file: "Routes/X.md" },
+        { index: 9, state: "written", file: "Routes/X.md" },
+      ],
+      7,
+    );
+    expect(next.items[0]?.route).toEqual({
+      state: "written",
+      file: "Routes/T.md",
+      created: true,
+      at: 7,
+    });
+    expect(next.items[1]?.route).toEqual({ state: "failed", reason: "no-vault", at: 7 });
+    expect(next.items[2]?.route).toBeUndefined();
+    expect(routesDue(next)).toEqual([1]);
+    const kept = withRoutes(next, [{ index: 0, state: "failed", reason: "write-error" }], 8);
+    expect(kept.items[0]?.route?.state).toBe("written");
+  });
+
+  test("a row moved out of its routed fate reports the line it left behind", () => {
+    expect(lineLeftBehind({ fate: "note", userFate: "close", route: written })).toBe(
+      "Routes/LLM evals.md",
+    );
+    expect(lineLeftBehind({ fate: "note", route: written })).toBeNull();
+    expect(lineLeftBehind({ fate: "note", userFate: "close" })).toBeNull();
+  });
+
+  test("the view carries the gate, the route, and each section's own latest close", () => {
+    const r = record(
+      [
+        rec(1, "https://a.test/", { fate: "note", topic: "T", route: written }),
+        rec(2, "https://b.test/", { fate: "note", topic: "T", userFate: "close", route: written }),
+        rec(3, "https://c.test/", { fate: "readwise" }),
+      ],
+      {
+        closes: [
+          { startedAt: 30, at: 31, fate: "close", outcomes: [{ index: 1, outcome: "closed" }] },
+          { startedAt: 20, at: 21, fate: "note", outcomes: [{ index: 0, outcome: "closed" }] },
+          { startedAt: 10, at: 11, outcomes: [] },
+        ],
+      },
+    );
+    const view = buildDigestView(r, [tab(3, "https://c.test/")], [], opts);
+    expect(view.items[0]).toMatchObject({ route: written, outcome: "closed", locked: true });
+    expect(view.items[0]?.gate).toBeUndefined();
+    expect(view.items[1]).toMatchObject({ lineLeftBehind: "Routes/LLM evals.md" });
+    expect(view.items[2]).toMatchObject({ gate: "not-saved" });
+    expect(view.sectionCloses.close?.startedAt).toBe(30);
+    expect(view.sectionCloses.note?.startedAt).toBe(20);
+    expect(noteSourceFor(r).items[0]).not.toHaveProperty("route");
+  });
+});
+
+describe("store migration", () => {
+  test("a version 1 store is read as version 2: worth-it is track, file is note", () => {
+    const v1 = {
+      v: 1,
+      digests: [
+        record([
+          rec(1, "https://a.test/", { fate: "worth-it" as never }),
+          rec(2, "https://b.test/", { fate: "file" as never, userFate: "worth-it" as never }),
+          rec(3, "https://c.test/", { userFate: "file" as never }),
+        ]),
+      ],
+    };
+    const { digests, unknownVersion } = parseDigestStore(v1);
+    expect(unknownVersion).toBeUndefined();
+    expect(DIGEST_STORE_VERSION).toBe(2);
+    const items = digests[0]?.items ?? [];
+    expect(items.map((i) => [i.fate, i.userFate])).toEqual([
+      ["track", undefined],
+      ["note", "track"],
+      ["close", "note"],
+    ]);
+    // A migrated note has no line, so it stays open.
+    expect(routeGate(items[2]!)).toBe("no-line");
+    expect(migrateV1Fate("close")).toBe("close");
+  });
+
+  test("version 2 refuses the old names rather than migrating them", () => {
+    const v2 = { v: 2, digests: [record([rec(1, "https://a.test/", { fate: "file" as never })])] };
+    expect(parseDigestStore(v2).digests).toEqual([]);
   });
 });

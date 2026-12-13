@@ -719,7 +719,7 @@ async function renderDigestReady(): Promise<void> {
   digestReadyEl.hidden = digest === null;
   if (!digest) return;
   const parts = ["Digest ready", `${digest.items} ${digest.items === 1 ? "tab" : "tabs"}`];
-  if (digest.worthIt > 0) parts.push(`${digest.worthIt} worth your time`);
+  if (digest.track > 0) parts.push(`${digest.track} to track`);
   digestReadyTextEl.textContent = parts.join(" · ");
 }
 
