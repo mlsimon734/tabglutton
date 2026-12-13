@@ -330,10 +330,6 @@ const rowHost = (): RowHost => ({
     });
     return xPostId(tab.url) ? [renderBookmarkButton(tab.id), openBtn] : [openBtn];
   },
-  // The same Dedup as the action bar's, at the section it acts on.
-  ...(state.dedupCount > 0
-    ? { dedup: { count: state.dedupCount, run: () => void runDedup() } }
-    : {}),
 });
 
 function renderBookmarkButton(tabId: number): HTMLButtonElement {
