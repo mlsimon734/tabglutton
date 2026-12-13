@@ -527,10 +527,26 @@ export function digestUndoState(
   return null;
 }
 
-/** Record a close, keeping the close history short. */
+/**
+ * Record a close, keeping the close history short. A finished close with no
+ * batch took nothing and only says why; it is the first to go, so repeated
+ * presses on a section the route gate holds never push out a close whose Undo
+ * and receipt still depend on it.
+ */
 export function withClose(record: DigestRecord, entry: DigestActionRecord): DigestRecord {
-  const rest = record.closes.filter((c) => c.startedAt !== entry.startedAt);
-  return { ...record, closes: [entry, ...rest].slice(0, CLOSE_HISTORY) };
+  const closes = [entry, ...record.closes.filter((c) => c.startedAt !== entry.startedAt)];
+  while (closes.length > CLOSE_HISTORY) {
+    let drop = closes.length - 1;
+    for (let i = closes.length - 1; i > 0; i--) {
+      const c = closes[i]!;
+      if (c.at !== undefined && c.batchId === undefined) {
+        drop = i;
+        break;
+      }
+    }
+    closes.splice(drop, 1);
+  }
+  return { ...record, closes };
 }
 
 /** Record a Move to top. Only the latest is kept: its Undo is the only one offered. */

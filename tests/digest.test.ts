@@ -338,6 +338,16 @@ describe("close and undo state come from the undo log", () => {
     const log = [batch("b4", ["https://a.test/"]), batch("b2", ["https://b.test/"])];
     expect(digestUndoState(r, log)?.batchId).toBe("b4");
   });
+
+  test("presses that closed nothing never push out a close Undo still needs", () => {
+    let r = withClose(record(items), { startedAt: 1, at: 2, batchId: "real", outcomes: [] });
+    for (let i = 10; i < 20; i++) {
+      r = withClose(r, { startedAt: i, at: i + 1, fate: "note", outcomes: [] });
+    }
+    expect(r.closes).toHaveLength(5);
+    expect(r.closes[0]?.startedAt).toBe(19);
+    expect(digestUndoState(r, [batch("real", ["https://a.test/"])])?.batchId).toBe("real");
+  });
 });
 
 describe("digestId", () => {
