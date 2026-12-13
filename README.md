@@ -110,15 +110,16 @@ Tabglutton ships **Gullet**, a local MCP server. Turn the bridge on in settings,
 one-time token setup command, and point Claude Code or Codex at
 `bunx tabglutton-gullet`; your agent can then work your actual open tabs:
 
-| Tool            | What it does                                            |
-| --------------- | ------------------------------------------------------- |
-| `tabs_list`     | Metadata for every tab in scope — cheap across hundreds |
-| `tab_read`      | Full Defuddle extraction of one page                    |
-| `tabs_load`     | Wake tabs the browser unloaded, so they become readable |
-| `tab_clip`      | File a tab where Devour files it, optionally closing it |
-| `tabs_close`    | Close a batch, returning a `batchId`                    |
-| `undo_close`    | Reverse any batch                                       |
-| `digest_report` | Hand you its verdicts to review; closes nothing         |
+| Tool                | What it does                                             |
+| ------------------- | -------------------------------------------------------- |
+| `tabs_list`         | Metadata for every tab in scope — cheap across hundreds  |
+| `tab_read`          | Full Defuddle extraction of one page                     |
+| `tabs_load`         | Wake tabs the browser unloaded, so they become readable  |
+| `tab_clip`          | File a tab where Devour files it, optionally closing it  |
+| `tabs_close`        | Close a batch, returning a `batchId`                     |
+| `undo_close`        | Reverse any batch                                        |
+| `digest_report`     | Hand you a route for every tab to review; closes nothing |
+| `zotero_attach_pdf` | Attach the PDF a paper in your Zotero library lacks      |
 
 So "go through my 400 tabs, drop the noise, keep what matters for my current work, and
 file the useful references for later" becomes a thing you can actually ask for. The agent
@@ -143,6 +144,19 @@ with, before anything closes.
 Gullet writes the digest itself to `Digests/` in your vault and the Track and Note lines to
 `Routes/`; the `digestMirror` and `routes` keys in its `config.json` move them or switch them
 off.
+
+The agent half is a skill, `/digest`, that ships with Gullet. It teaches the agent to keep
+tabs for a reason it can check against your projects, to settle most tabs from facts before
+reading any, and to ask you a few batched questions about the rest, remembering your answers
+in an `Interests.md` note in your vault. Install it once for your agent, and again after
+updating Gullet:
+
+```sh
+bunx tabglutton-gullet skill install claude   # Claude Code: ~/.claude/skills/digest/
+bunx tabglutton-gullet skill install codex    # Codex: ~/.agents/skills/digest/
+```
+
+Then ask for it: `/digest` in Claude Code, `$digest` in Codex, or just "digest my tabs".
 
 **It is deliberately hard to make this dangerous.** The bridge is off until you enable it.
 It binds loopback only, authenticates with a shared token that never crosses the wire
@@ -257,9 +271,10 @@ discard, Gecko's failed-WebSocket reconnect penalty, CSP silently upgrading `ws:
 
 Page extraction is powered by [Defuddle](https://github.com/kepano/defuddle) by Steph Ango
 ([@kepano](https://github.com/kepano)), MIT licensed. Type is
-[Vollkorn](https://github.com/FAlthausen/Vollkorn-Typeface) by Friedrich Althausen and
-[Geist](https://github.com/vercel/geist-font) by Vercel, both under the SIL Open Font
-License. All three licenses ship with the packaged extension under `THIRD_PARTY_LICENSES/`.
+[Young Serif](https://github.com/noirblancrouge/YoungSerif) by the Young Serif Project
+Authors, under the SIL Open Font License. Both licenses ship with the packaged extension
+under `THIRD_PARTY_LICENSES/`, beside the Chrome build's
+[webextension-polyfill](https://github.com/mozilla/webextension-polyfill) license (MPL 2.0).
 
 ## License
 

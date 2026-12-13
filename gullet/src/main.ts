@@ -6,6 +6,7 @@ import { Supervisor } from "./backend.js";
 import { ConfigError, loadConfig, USAGE } from "./config.js";
 import { detachedHubLogPath, runDetachedHub } from "./detached.js";
 import { serveStdio } from "./mcp.js";
+import { runSkillCommand } from "./skill.js";
 import { createClipVerifier } from "./clip-verify.js";
 import { createDigestMirror } from "./digest-mirror.js";
 import { createDigestRouter } from "./digest-routes.js";
@@ -22,6 +23,14 @@ export async function main(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<number> {
+  // A subcommand, not a server: it never reaches the config or the port.
+  if (argv[0] === "skill") {
+    return runSkillCommand(argv.slice(1), env, {
+      out: (text) => process.stdout.write(text),
+      err: (text) => console.error(text),
+    });
+  }
+
   if (argv.includes("--help") || argv.includes("-h")) {
     console.error(USAGE);
     return 0;
