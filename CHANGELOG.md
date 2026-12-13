@@ -56,7 +56,8 @@ with `bunx tabglutton-gullet skill install claude` or `codex`.
   tracker.
 - **A digest can be reviewed by site or by topic, and a whole group moved at once.** The
   Digest panel's head has a Verdict | Site | Topic switch (`l` steps through it). Grouped by
-  site or topic, each row ends in its fate, and the group you are in offers "All N to" each
+  site or topic, each row is one line whose host, status and fate line up in columns down
+  every group, and the group you are in offers "All N to" each
   fate; `⇧1` to `⇧5` do the same from the keyboard for the focused row's group, and `J`/`K`
   jump between groups. Rows with no topic share one group called "No topic". A group move is
   one change, counted once per row that actually moved, and it never takes a row whose tab

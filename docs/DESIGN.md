@@ -265,7 +265,10 @@ takes the fill; in the full view Dedup is never filled.
   select, then one meta line. **Verdict lens:** rows tiered by section, Track rows with a
   16:9 thumbnail, Readwise and Note rows two lines, Close and Leave open rows one line with a
   checkbox. **Site and topic lenses** (`src/digest-lens.ts`): one line per row ending in its
-  fate (`.dk-fate`, a dot and the name), and the head of the group being worked in (focused,
+  fate (`.dk-fate`, a dot and the name), on one column grid for the whole lens (`.lens-grid`,
+  rows are subgrids) so host, status and fate line up down every group; the title takes the
+  free space and truncates first, the host column fits an ordinary domain (8rem) and clips only
+  a long one from the end, an ordinary status ellipsizes and a failed or held one wraps; and the head of the group being worked in (focused,
   hovered or holding focus) swaps its counts for "All N to" and five `.group-move-btn`s, by
   opacity only. **Statuses are text, never chips:** `.dk-status` is quiet `--muted`;
   `.st-held` (ink, 550) only for a row Close will leave open, `.st-failed` (`--danger`) only

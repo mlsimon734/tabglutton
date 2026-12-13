@@ -550,6 +550,10 @@ export class DigestPanel {
     doc.append(this.renderHead(view));
     const desk = el("div", "desk");
     const list = el("div", "desk-list");
+    // A site or topic lens is one column grid down every group (devour.css `.lens-grid`).
+    if (this.lens !== "verdict") {
+      list.classList.add("lens-grid", ...(this.lens === "site" ? ["no-host"] : []));
+    }
     for (const group of this.groups()) list.append(this.renderGroup(view, group));
     const pane = el("aside", "desk-pane");
     pane.setAttribute("aria-label", "Preview");
@@ -752,6 +756,7 @@ export class DigestPanel {
     section.append(head);
 
     const list = el("ul", "digest-rows");
+    if (!group.fate) list.classList.add("lens-rows");
     const folding = group.fate !== undefined && sectionAction(group.fate) === "close";
     const closed = folding ? group.rows.filter(isClosed) : [];
     for (const row of group.rows) {
@@ -934,12 +939,13 @@ export class DigestPanel {
    */
   private renderLensRow(row: DigestItemView): HTMLLIElement {
     const li = this.rowShell(row, "is-lens");
-    const l1 = el("div", "dk-l1");
-    l1.append(this.titleEl(row));
-    if (this.lens !== "site") l1.append(this.hostEl(row));
+    // One cell each, on the lens's column grid (devour.css `.is-lens`). A site
+    // group names its host in its head, so its rows have no host column.
+    li.append(renderFavicon(row), this.titleEl(row));
+    if (this.lens !== "site") li.append(this.hostEl(row));
     const fate = el("span", `dk-fate f-${row.effectiveFate}`);
     fate.append(el("i"), FATE_NAME[row.effectiveFate]);
-    li.append(renderFavicon(row), l1, renderStatus(rowStatus(row)), fate, this.renderPeek(row));
+    li.append(renderStatus(rowStatus(row)), fate, this.renderPeek(row));
     return li;
   }
 

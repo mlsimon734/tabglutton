@@ -1235,12 +1235,90 @@ button.group-move-btn {
   padding-block: 7px;
 }
 
-/* A site or topic group: one line for every row, ending in its fate. The title
-   keeps the room; host and status give theirs up first. */
+/* A site or topic lens: one line for every row, on one column grid for the
+   whole lens (each section, list and row is a subgrid of `.lens-grid`), so
+   host, status and fate line up down every group, as the Tabs rows do. The
+   title takes the free space and is what truncates, down to an 8rem floor.
+   The host column is as wide as the widest host in the lens up to 8rem (a 17-character domain) and
+   never narrower (its min-content is its capped width), so an ordinary domain
+   always fits and only a long one clips, from the end (the full host is its
+   title). The status column takes what is left up to 10rem: an ordinary
+   status ellipsizes, one that needs the user wraps. The 4px edge tracks plus
+   the column gap are the rows' side padding, because a subgrid's own padding
+   would eat its edge tracks. A site lens has no host column: each group's
+   head names it. */
+.desk-list.lens-grid {
+  display: grid;
+  grid-template-columns:
+    4px 18px minmax(8rem, 1fr) minmax(min-content, max-content)
+    minmax(0, max-content) max-content 4px;
+  column-gap: var(--space-2);
+  row-gap: var(--space-6);
+}
+
+.desk-list.lens-grid.no-host {
+  grid-template-columns: 4px 18px minmax(8rem, 1fr) minmax(0, max-content) max-content 4px;
+}
+
+.lens-grid > .digest-section,
+.lens-grid .lens-rows,
+.lens-grid .dk-row.is-lens {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  row-gap: 0;
+}
+
+.lens-grid .section-head,
+.lens-grid .dk-expand {
+  grid-column: 1 / -1;
+}
+
 .dk-row.is-lens {
-  grid-template-columns: 18px minmax(0, 1fr) auto 84px;
   align-items: center;
   padding-block: 7px;
+  padding-inline: 0;
+}
+
+.is-lens > .dk-fav {
+  grid-column: 2;
+}
+
+.is-lens > .dk-title {
+  grid-column: 3;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.is-lens > .dk-host {
+  grid-column: 4;
+  max-width: 8rem;
+}
+
+.is-lens > .dk-status {
+  grid-column: 5;
+  max-width: 10rem;
+}
+
+.is-lens > .dk-fate {
+  grid-column: 6;
+}
+
+.no-host .is-lens > .dk-status {
+  grid-column: 4;
+}
+
+.no-host .is-lens > .dk-fate {
+  grid-column: 5;
+}
+
+/* What needs the user (a failed line, a held row) is never the part cut off:
+   it wraps inside its column instead. */
+.is-lens > .dk-status:has(.st-failed, .st-held) {
+  white-space: normal;
+  flex-wrap: wrap;
 }
 
 .dk-tx {
@@ -1378,14 +1456,6 @@ button.group-move-btn {
 .dk-status > span:not(.dk-sep) {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.is-lens > .dk-status {
-  max-width: 190px;
-}
-
-.is-lens .dk-host {
-  max-width: 34%;
 }
 
 .dk-tx > .dk-status {
@@ -1697,12 +1767,18 @@ button.group-move-btn {
   flex-direction: column;
 }
 
+/* The host has its own column, as a lens row's does, so it is never the part
+   squeezed out. */
 .recent-page {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto auto;
+  grid-template-columns: 18px minmax(0, 1fr) 9.5rem auto;
   align-items: center;
   gap: var(--space-2);
   padding: 3px 0;
+}
+
+.recent-page > .dk-host {
+  max-width: none;
 }
 
 .recent-page .dk-title {
@@ -1811,12 +1887,28 @@ button.group-move-btn {
     grid-template-columns: 80px minmax(0, 1fr);
   }
 
-  .dk-row.is-lens {
-    grid-template-columns: 18px minmax(0, 1fr) 88px;
+  .desk-list.lens-grid {
+    grid-template-columns: 4px 18px minmax(0, 1fr) minmax(min-content, max-content) max-content 4px;
+  }
+
+  .desk-list.lens-grid.no-host {
+    grid-template-columns: 4px 18px minmax(0, 1fr) max-content 4px;
   }
 
   .dk-row.is-lens > .dk-status {
     display: none;
+  }
+
+  .is-lens > .dk-host {
+    max-width: 7.5rem;
+  }
+
+  .is-lens > .dk-fate {
+    grid-column: 5;
+  }
+
+  .no-host .is-lens > .dk-fate {
+    grid-column: 4;
   }
 }
 
