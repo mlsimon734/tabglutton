@@ -24,6 +24,10 @@ All notable changes to Tabglutton are documented here.
   open and loaded in a tab, Tabglutton fetches the PDF from inside that tab and attaches it to
   the item in Zotero. With no such tab, the agent is told to open the paper's page and try
   again. Tabglutton never opens, wakes or reloads a tab for this.
+- **An agent's read of a long page no longer fills its context.** `tab_read` returns at most
+  20,000 characters of markdown by default, cut on a paragraph or line break, and says so with
+  `truncated` and the page's full length; an agent that wants the whole of one page passes a
+  larger `maxChars`. Before, a long YouTube transcript arrived whole.
 
 ### Fixes
 

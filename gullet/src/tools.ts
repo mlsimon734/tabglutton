@@ -29,6 +29,13 @@ import {
   type ClipConfirmedBy,
 } from "../../src/bridge-protocol.js";
 import { renderTabs, TAB_TITLE_MAX } from "./tabs-view.js";
+import {
+  limitMarkdown,
+  parseMaxChars,
+  TAB_READ_DEFAULT_MAX_CHARS,
+  TAB_READ_MAX_MAX_CHARS,
+  TAB_READ_MIN_MAX_CHARS,
+} from "./read-limit.js";
 import type { McpTool, McpToolResult } from "./mcp.js";
 import type { ClipVerifier } from "./clip-verify.js";
 import { isDigestNoteSource, type DigestMirror } from "./digest-mirror.js";
@@ -218,12 +225,20 @@ export const GULLET_TOOLS: readonly McpTool[] = [
     name: "tab_read",
     title: "Read a tab's content",
     description:
-      "Extract one open tab as clean markdown via Defuddle, with title, author, published date, description, site, and word count. Only works on loaded http(s) tabs: a discarded tab fails with tab-discarded, so wake it with tabs_load first (it needs the user only when tabs_load reports not-enabled). Does not navigate, click, or change the page.\n\nA PDF's text cannot be read. For a PDF on arXiv, OpenReview, ACL Anthology or PMLR (loaded or not) you get the paper's title, authors, date and abstract from its abstract page instead, marked by an `abstractPage` field holding that page's address: it is the abstract, never the paper's text, so do not summarize the paper from it as if you had read it.\n\nA `thin` field means the page carried too little to be worth filing — with `challengeSuspect: true` it matched a bot-check signature, so what you are reading is most likely a Cloudflare or CAPTCHA interstitial standing where the real page was, not the page itself. You still get the text; judge it rather than trusting it, and note that tab_clip refuses the same page outright.",
+      "Extract one open tab as clean markdown via Defuddle, with title, author, published date, description, site, and word count. Only works on loaded http(s) tabs: a discarded tab fails with tab-discarded, so wake it with tabs_load first (it needs the user only when tabs_load reports not-enabled). Does not navigate, click, or change the page.\n\nA PDF's text cannot be read. For a PDF on arXiv, OpenReview, ACL Anthology or PMLR (loaded or not) you get the paper's title, authors, date and abstract from its abstract page instead, marked by an `abstractPage` field holding that page's address: it is the abstract, never the paper's text, so do not summarize the paper from it as if you had read it.\n\nA `thin` field means the page carried too little to be worth filing — with `challengeSuspect: true` it matched a bot-check signature, so what you are reading is most likely a Cloudflare or CAPTCHA interstitial standing where the real page was, not the page itself. You still get the text; judge it rather than trusting it, and note that tab_clip refuses the same page outright.\n\nThe markdown is cut at `maxChars` (default " +
+      TAB_READ_DEFAULT_MAX_CHARS +
+      ") on a paragraph or line break; a cut read carries `truncated: true` and `totalChars`, the full length. No `truncated` means you have the whole extraction. `wordCount` always describes the whole page.",
     inputSchema: {
       type: "object",
       properties: {
         ...BROWSER_PROPERTY,
         tabId: { type: "integer", description: "Tab id from tabs_list." },
+        maxChars: {
+          type: "integer",
+          minimum: TAB_READ_MIN_MAX_CHARS,
+          maximum: TAB_READ_MAX_MAX_CHARS,
+          description: `Ceiling on the markdown returned, in characters. Defaults to ${TAB_READ_DEFAULT_MAX_CHARS}. Raise it only for a page you have decided to read whole.`,
+        },
       },
       required: ["tabId"],
       additionalProperties: false,
@@ -442,6 +457,7 @@ async function route(
     parseTabClipParams(params);
     await validateVaultOverride(ctx, params.vault);
   }
+  const maxChars = name === "tab_read" ? parseMaxChars(params.maxChars) : undefined;
   const summaries = await ctx.connections();
 
   if (name === "tabs_list") return tabsList(ctx, summaries, target, params);
@@ -456,7 +472,9 @@ async function route(
         ? await reportDigest(ctx, conn.connectionId, params)
         : name === "zotero_attach_pdf"
           ? await attachZoteroPdf(ctx, conn, params)
-          : await ctx.request(conn.connectionId, name, params);
+          : maxChars !== undefined
+            ? await readTab(ctx, conn.connectionId, params, maxChars)
+            : await ctx.request(conn.connectionId, name, params);
   // A non-object result would otherwise spread into nothing and vanish.
   return {
     browser: conn.label,
@@ -592,6 +610,24 @@ async function clipAndVerify(
     ...(didClose && typeof closed?.batchId === "string" ? { batchId: closed.batchId } : {}),
     ...(didClose ? {} : { closeSkipped: closeSkippedReason(closeError, closed) }),
   };
+}
+
+/**
+ * Forward `tab_read` without `maxChars`, which is Gullet's alone, and cut the
+ * markdown to it. Here rather than in the extension so the ceiling holds
+ * against an extension of any version.
+ */
+async function readTab(
+  ctx: ToolContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  maxChars: number,
+): Promise<unknown> {
+  const { maxChars: _gulletOnly, ...forwarded } = params;
+  const raw = await ctx.request(connectionId, "tab_read", forwarded);
+  const result = asRecord(raw);
+  if (!result || typeof result.markdown !== "string") return raw;
+  return { ...result, ...limitMarkdown(result.markdown, maxChars) };
 }
 
 /**

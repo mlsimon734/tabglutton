@@ -286,6 +286,29 @@ describe("tab-scoped tools", () => {
     });
   });
 
+  // maxChars is Gullet's own, so it is applied here against any extension and
+  // never forwarded.
+  test("tab_read cuts the markdown at maxChars and says so", async () => {
+    const markdown = `${"a".repeat(800)}\n\n${"b".repeat(800)}`;
+    const { call, sent } = caller([zen], () => ({ tabId: 5, markdown, wordCount: 2 }));
+    const result = payload(await call("tab_read", { tabId: 5, maxChars: 1000 }));
+    expect(sent[0]?.params).toEqual({ tabId: 5 });
+    expect(result).toMatchObject({
+      markdown: "a".repeat(800),
+      truncated: true,
+      totalChars: 1602,
+      wordCount: 2,
+    });
+  });
+
+  test("tab_read refuses a maxChars out of range before reaching the browser", async () => {
+    const { call, sent } = caller([zen], () => ({}));
+    expect(payload(await call("tab_read", { tabId: 5, maxChars: 10 }))).toMatchObject({
+      error: "bad-request",
+    });
+    expect(sent).toEqual([]);
+  });
+
   test("refuse to guess when two browsers are connected", async () => {
     const { call, sent } = caller([zen, chrome], () => ({}));
     const result = await call("tabs_close", { tabIds: [1] });
