@@ -7,6 +7,7 @@ import {
   effectiveFate,
   exclusionFor,
   findCloseBatch,
+  digestLabel,
   freshDigest,
   isSenderPage,
   lineLeftBehind,
@@ -22,6 +23,7 @@ import {
   routesDue,
   sectionAction,
   summarizeDigest,
+  waitingDigests,
   moveUndoState,
   withClose,
   withMove,
@@ -501,15 +503,44 @@ describe("views", () => {
 
   test("summary and the popup's freshness rule", () => {
     const r = record([rec(1, "https://a.test/", { fate: "track" }), rec(2, "https://b.test/")], {
-      sitting: { sources: ["x.com", "reddit.com"] },
+      sitting: { sources: ["x.com", "www.reddit.com"] },
       receivedAt: 10,
     });
     const summary = summarizeDigest(r);
-    expect(summary).toMatchObject({ label: "x.com · reddit.com", items: 2, track: 1 });
+    expect(summary).toMatchObject({
+      label: "x.com · reddit.com",
+      items: 2,
+      track: 1,
+      acted: false,
+    });
     expect(freshDigest([summary], 20)).toEqual(summary);
-    expect(freshDigest([{ ...summary, openedAt: 15 }], 20)).toBeNull();
+    // Opened and left: still announced, until something is closed or moved.
+    expect(freshDigest([{ ...summary, openedAt: 15 }], 20)).not.toBeNull();
     expect(freshDigest([summary], 10 + DIGEST_FRESH_MS)).toBeNull();
     expect(freshDigest([], 0)).toBeNull();
+  });
+
+  test("a digest is acted on once a Close or a Move to top has run, not when it is opened", () => {
+    const base = record([rec(1, "https://a.test/")], { receivedAt: 10, openedAt: 12 });
+    expect(summarizeDigest(base).acted).toBe(false);
+    const closed = { ...base, closes: [{ startedAt: 13, outcomes: [] }] };
+    expect(summarizeDigest(closed).acted).toBe(true);
+    const moved = { ...base, top: { startedAt: 13, outcomes: [], from: [] } };
+    expect(summarizeDigest(moved).acted).toBe(true);
+    const list = [summarizeDigest(closed), summarizeDigest(base), summarizeDigest(moved)];
+    expect(freshDigest(list, 20)).toBeNull();
+    expect(waitingDigests(list, 20)).toBe(1);
+    expect(waitingDigests(list, 10 + DIGEST_FRESH_MS)).toBe(0);
+  });
+
+  test("the label is the agent's name for the sitting, else its feeds", () => {
+    expect(digestLabel({ sitting: { label: "Morning feed", sources: ["x.com"] } })).toBe(
+      "Morning feed",
+    );
+    expect(digestLabel({ sitting: { sources: ["www.x.com", "github.com"] } })).toBe(
+      "x.com · github.com",
+    );
+    expect(digestLabel({ sitting: { sources: [] } })).toBe("tabs");
   });
 });
 

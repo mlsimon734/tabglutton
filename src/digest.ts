@@ -42,7 +42,7 @@ export const DIGEST_STORE_VERSION = 2;
  * (#80). At the 200 KB parse cap this bounds the key near 2 MB.
  */
 export const DIGEST_RETENTION = 10;
-/** The popup's "Digest ready" line stops offering a digest this old. */
+/** The popup's digest line and the view switch's badge stop announcing a digest this old. */
 export const DIGEST_FRESH_MS = 7 * 24 * 60 * 60 * 1000;
 /** Close batches remembered per digest, newest first. The undo log holds the truth. */
 const CLOSE_HISTORY = 5;
@@ -139,7 +139,7 @@ export interface DigestRecord {
   reporter: DigestReporter;
   sitting: DigestNoteSource["sitting"];
   items: DigestItemRecord[];
-  /** First render in the panel; turns the popup's line off. */
+  /** First render in the panel: the review's start, and "ready" becomes "not acted on". */
   openedAt?: number;
   /** The latest Move to top. */
   top?: DigestMoveRecord;
@@ -870,6 +870,8 @@ export interface DigestSummary {
   items: number;
   track: number;
   openedAt?: number;
+  /** A Close or a Move to top has run on it: the announcement's job is done. */
+  acted: boolean;
 }
 
 export interface DigestView {
@@ -890,10 +892,16 @@ export interface DigestView {
   receipt?: DigestReceipt;
 }
 
-/** What the digest is called: its feeds, else the agent's label, else "tabs". */
+/** What the digest is called: the agent's label for the sitting, else its feeds, else "tabs". */
 export function digestLabel(record: Pick<DigestRecord, "sitting">): string {
-  if (record.sitting.sources.length > 0) return record.sitting.sources.join(" · ");
-  return record.sitting.label || "tabs";
+  if (record.sitting.label) return record.sitting.label;
+  if (record.sitting.sources.length > 0) return digestSources(record.sitting.sources).join(" · ");
+  return "tabs";
+}
+
+/** The sitting's feeds as hosts, without `www.`. */
+export function digestSources(sources: readonly string[]): string[] {
+  return sources.map((s) => s.replace(/^www\./, ""));
 }
 
 export function summarizeDigest(record: DigestRecord): DigestSummary {
@@ -904,14 +912,28 @@ export function summarizeDigest(record: DigestRecord): DigestSummary {
     items: record.items.length,
     track: record.items.filter((i) => effectiveFate(i) === "track").length,
     ...(record.openedAt !== undefined ? { openedAt: record.openedAt } : {}),
+    acted: record.closes.length > 0 || record.top !== undefined,
   };
 }
 
-/** The popup's line: the newest digest, unopened and under a week old. */
+/** Under a week old and never acted on: still worth announcing. */
+function waiting(summary: DigestSummary, now: number): boolean {
+  return !summary.acted && now - summary.receivedAt < DIGEST_FRESH_MS;
+}
+
+/**
+ * The popup's line: the newest digest, while nothing has been closed or moved
+ * from it and it is under a week old. Opening it is not acting on it, so a
+ * digest glanced at and left stays announced; the line says which it is.
+ */
 export function freshDigest(list: readonly DigestSummary[], now: number): DigestSummary | null {
   const newest = list[0];
-  if (!newest || newest.openedAt !== undefined) return null;
-  return now - newest.receivedAt < DIGEST_FRESH_MS ? newest : null;
+  return newest && waiting(newest, now) ? newest : null;
+}
+
+/** The view switch's badge: digests under a week old that nothing has been closed or moved from. */
+export function waitingDigests(list: readonly DigestSummary[], now: number): number {
+  return list.filter((d) => waiting(d, now)).length;
 }
 
 export function buildDigestView(

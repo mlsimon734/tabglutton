@@ -709,7 +709,9 @@ async function openCockpit(view?: "digest"): Promise<void> {
 }
 
 /**
- * "Digest ready" while the newest digest is unopened and under a week old. The
+ * The newest digest, under a week old, until something has been closed or
+ * moved from it: "Digest ready" before it is opened, and after that the plain
+ * fact that nothing has come of it yet. The
  * badge stays the duplicate count: it already means one thing, and the
  * duplicate notice keys on it.
  */
@@ -718,8 +720,11 @@ async function renderDigestReady(): Promise<void> {
   const digest = res ? freshDigest(res.list, Date.now()) : null;
   digestReadyEl.hidden = digest === null;
   if (!digest) return;
-  const parts = ["Digest ready", `${digest.items} ${digest.items === 1 ? "tab" : "tabs"}`];
-  if (digest.track > 0) parts.push(`${digest.track} to track`);
+  const tabs = `${digest.items} ${digest.items === 1 ? "tab" : "tabs"}`;
+  const parts =
+    digest.openedAt === undefined
+      ? ["Digest ready", tabs, ...(digest.track > 0 ? [`${digest.track} to track`] : [])]
+      : ["Digest", tabs, "nothing closed or moved yet"];
   digestReadyTextEl.textContent = parts.join(" · ");
 }
 

@@ -124,7 +124,7 @@ const groupApplyBtn = document.getElementById("group-apply") as HTMLButtonElemen
 const groupCancelBtn = document.getElementById("group-cancel") as HTMLButtonElement;
 const viewSwitchEl = document.getElementById("view-switch") as HTMLDivElement;
 const digestEl = document.getElementById("digest") as HTMLDivElement;
-const digestUnseenEl = document.getElementById("digest-unseen") as HTMLSpanElement;
+const digestWaitingEl = document.getElementById("digest-waiting") as HTMLSpanElement;
 const recentEl = document.getElementById("recent") as HTMLDivElement;
 
 /** Holds async list rewrites while a pointer is down (lib.ts `createPressGate`). */
@@ -182,9 +182,9 @@ function renderViewSwitch(): void {
     btn.classList.toggle("is-on", on);
     btn.setAttribute("aria-pressed", String(on));
   }
-  const unseen = digestPanel.unseen;
-  digestUnseenEl.hidden = unseen === 0 || state.view === "digest";
-  digestUnseenEl.textContent = String(unseen);
+  const waiting = digestPanel.waiting;
+  digestWaitingEl.hidden = waiting === 0 || state.view === "digest";
+  digestWaitingEl.textContent = String(waiting);
 }
 
 function setView(view: CockpitView): void {
@@ -1380,7 +1380,7 @@ document.addEventListener("keydown", (e) => {
     // `d` is not bound here and `x` only ticks a row in or out of Close, so a
     // stray key cannot close a section.
     if (target?.tagName === "BUTTON" && e.key === "Enter") return;
-    if (digestPanel.handleKey(e.key)) e.preventDefault();
+    if (digestPanel.handleKey(e)) e.preventDefault();
     return;
   }
 
