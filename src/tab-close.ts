@@ -29,6 +29,14 @@ import {
   type UndoBatch,
 } from "./undo-log.js";
 
+/**
+ * What a log line may say about a caught error: its name, a closed set in
+ * practice. Never its message, which an engine may write a tab's URL into.
+ */
+function errorName(err: unknown): string {
+  return err instanceof Error ? err.name : typeof err;
+}
+
 /** Who is closing, written onto the batch. */
 export interface CloseBy {
   origin: CloseOrigin;
@@ -211,7 +219,7 @@ async function removeTabs(ids: readonly number[]): Promise<Set<number>> {
     await browser.tabs.remove([...ids]);
     return new Set(ids);
   } catch (err) {
-    console.warn("[tabglutton] batch close rejected; closing one at a time", err);
+    console.warn("[tabglutton] batch close rejected; closing one at a time", errorName(err));
   }
   const removed = await Promise.allSettled(ids.map((id) => browser.tabs.remove(id)));
   const gone = new Set(ids.filter((_, i) => removed[i]?.status === "fulfilled"));
@@ -374,8 +382,9 @@ async function restoreEntry(entry: ClosedTabEntry, windows: LiveWindows): Promis
       return;
     } catch (err) {
       // Window closing under us, or an index it will not take: reopen loose
-      // rather than lose the tab.
-      console.warn("[tabglutton] undo placement failed for", entry.url, err);
+      // rather than lose the tab. The error's name only: an engine's message
+      // can quote the URL, and a closed tab's address never goes to a console.
+      console.warn("[tabglutton] undo: could not place a tab in its window", errorName(err));
     }
   }
   const home = await windows.windowFor(incognito, entry.url);
@@ -424,13 +433,20 @@ export async function undoClose(
     const ordered = [...batch.entries].sort((a, b) => a.windowId - b.windowId || a.index - b.index);
     const windows = await LiveWindows.load();
     const failed: ClosedTabEntry[] = [];
+    const reasons = new Set<string>();
     for (const entry of ordered) {
       try {
         await restoreEntry(entry, windows);
       } catch (err) {
-        console.warn("[tabglutton] undo failed for", entry.url, err);
+        reasons.add(errorName(err));
         failed.push(entry);
       }
+    }
+    if (failed.length > 0) {
+      console.warn(
+        `[tabglutton] undo: ${failed.length} of ${ordered.length} tabs could not be reopened`,
+        [...reasons].join(", "),
+      );
     }
 
     // Only what actually came back leaves the log. Dropping a failed entry
@@ -453,7 +469,7 @@ export async function undoClose(
   // store's queue is never taken inside the undo log's.
   if (done.restored.length > 0) {
     await noteDigestUndo(done.batch, done.restored, done.startedAt, opts).catch((err) =>
-      console.warn("[tabglutton] undo: could not tell the digests", String(err?.name ?? "")),
+      console.warn("[tabglutton] undo: could not tell the digests", errorName(err)),
     );
   }
   return done.result;
