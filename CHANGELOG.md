@@ -107,6 +107,14 @@ All notable changes to Tabglutton are documented here.
   hear the focused row with its state, the row buttons are named after their tab, and Devour's
   progress and result are announced.
 
+- **The first-run walkthrough introduces Tabglutton as it is now.** Four short steps: what
+  happens to a tab (kept, noted, saved or closed, with every close undoable and listed in
+  Recent), where saved pages go and which folders they land in, the Obsidian prompt only if you
+  chose Obsidian, and where to find the popup and the full view, with your own shortcuts read
+  from the browser and a link into the agent bridge setup. The header is just the wordmark and
+  a plain stepper; the "Setup" label, the capital step chips and the "STEP 1 — WELCOME" line
+  are gone.
+
 ### Fixes
 
 - **Buttons look disabled the same way everywhere.** A disabled Devour used to be a faded

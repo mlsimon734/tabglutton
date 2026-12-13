@@ -1,7 +1,8 @@
-/* The controls the popup and the full view share: one button system, the tab
-   list (groups, rows, marks), the Devour-failures rows and the toast. Each
-   surface sets only its size through the custom properties below, in its own
-   sheet; nothing here is restated per surface. Imported after tokens.css. */
+/* The controls every Tabglutton page shares: one button system, the form
+   controls Settings and the walkthrough use, the tab list (groups, rows,
+   marks), the Devour-failures rows and the toast. Each surface sets only its
+   size through the custom properties below, in its own sheet; nothing here is
+   restated per surface. Imported after tokens.css. */
 
 :root {
   /* Full-view sizes; popup.css overrides them for 600×560. */
@@ -18,6 +19,9 @@
   --row-actions: calc(3 * var(--row-action) + 4px);
   --age-col: 44px;
   --group-gap: var(--space-5);
+  /* What a card or a field sits up from. Settings is on bone, so paper; the
+     walkthrough is a paper sheet, so it steps up to paper-raised. */
+  --field-bg: var(--paper);
 }
 
 /* ---------- buttons ---------- */
@@ -193,7 +197,8 @@ kbd {
   font-family: var(--font-mono);
 }
 
-.search-hint {
+.search-hint,
+.keycap {
   font-family: var(--font-mono);
   font-size: var(--fs-tiny);
   font-weight: 500;
@@ -216,6 +221,260 @@ kbd {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+/* ---------- form controls ---------- */
+
+/* Opt-in by class, so the popup's search field is never restyled by it. */
+.field {
+  font: inherit;
+  font-size: var(--fs-body);
+  color: inherit;
+  background: var(--field-bg);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-2);
+  padding: 7px 11px;
+  width: 100%;
+  outline: 0;
+  transition:
+    border-color var(--duration-fast) var(--easing-soft),
+    box-shadow var(--duration-fast) var(--easing-soft);
+}
+
+.field:focus,
+select.field:focus-visible {
+  border-color: var(--accent-ring);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.field::placeholder {
+  color: var(--muted-soft);
+}
+
+.field.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+
+select.field {
+  width: auto;
+  cursor: pointer;
+}
+
+.field:disabled {
+  color: var(--muted-soft);
+  cursor: not-allowed;
+}
+
+/* A number that is a setting, not prose: narrow, right-aligned, tabular. */
+.field.number-field {
+  width: 96px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A problem with the field or choice above it, in words. */
+.field-warning {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-small);
+  color: var(--danger);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* Inside a stack the stack's gap is the margin. These regions stay in the DOM
+   with nothing to say, so they are live by the time they speak (`hidden` would
+   take the announcement with it); empty, the negative margin cancels the gap
+   they would still be given, so they cost nothing. */
+.radio-stack > .field-warning {
+  margin-top: 0;
+}
+
+.radio-stack > .field-warning:empty {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+/* Off is drawn in outline: a `--muted-soft` rim and thumb on a faint track. A
+   white thumb on a 7% track measured 1.3:1 against it; these clear 3:1 against
+   track and page in both themes. */
+.switch {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.switch-track {
+  width: 38px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  background: var(--hover-strong);
+  border: 1px solid var(--muted-soft);
+  transition:
+    background var(--duration-fast) var(--easing-soft),
+    border-color var(--duration-fast) var(--easing-soft);
+  display: flex;
+  align-items: center;
+  padding: 2px;
+}
+
+.switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--muted-soft);
+  transition:
+    transform var(--duration-fast) var(--easing),
+    background var(--duration-fast) var(--easing-soft);
+}
+
+.switch input:checked + .switch-track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switch input:checked + .switch-track .switch-thumb {
+  transform: translateX(16px);
+  background: var(--accent-ink);
+}
+
+.switch input:focus-visible + .switch-track {
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.radio-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+/* Selected = accent border and soft fill. */
+.radio-card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-3);
+  cursor: pointer;
+  background: var(--field-bg);
+  transition:
+    border-color var(--duration-fast) var(--easing-soft),
+    background var(--duration-fast) var(--easing-soft);
+}
+
+.radio-card:hover {
+  background: var(--hover);
+  border-color: var(--hairline-strong);
+}
+
+.radio-card input[type="radio"] {
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.radio-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.radio-card-body strong {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.radio-card-body small {
+  font-size: var(--fs-small);
+  color: var(--muted);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.radio-card:has(input:checked) {
+  border-color: var(--accent-ring);
+  background: var(--accent-soft);
+}
+
+/* On the tinted card, muted reads washed out; step toward ink. */
+.radio-card:has(input:checked) .radio-card-body small {
+  color: var(--ink-soft);
+}
+
+/* A state in one sentence, led by a dot: accent when live, danger for a fault
+   that waiting will not fix, hollow while it can still resolve by itself. Text,
+   not a pill, so it can carry the remedy. */
+.status-line {
+  position: relative;
+  margin: var(--space-1) 0 0;
+  padding-left: 15px;
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+}
+
+/* Hung in the padding, so the sentence wraps as one run of text with its code. */
+.status-line::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc(0.75em - 3.5px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+}
+
+.status-line[data-tone="live"]::before {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.status-line[data-tone="fault"] {
+  color: var(--danger);
+}
+
+.status-line[data-tone="fault"]::before {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.status-line[data-tone="off"]::before {
+  border-color: var(--muted-soft);
+}
+
+/* An inline link in running text: the text's own colour, an accent hover. */
+.text-link,
+.setting-text a,
+.section-intro a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+  transition:
+    color var(--duration-fast) var(--easing-soft),
+    text-decoration-color var(--duration-fast) var(--easing-soft);
+}
+
+.text-link:hover,
+.setting-text a:hover,
+.section-intro a:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent-ring);
 }
 
 /* ---------- empty ---------- */
