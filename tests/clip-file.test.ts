@@ -2,7 +2,8 @@
 // live browser, per the split documented in AGENTS.md.
 import { describe, expect, test } from "bun:test";
 import { clipDownloadPath, markdownDataUrl } from "../src/clip-file.js";
-import { clipNotePath, type ClipPayload, type FilePlatform } from "../src/clip-format.js";
+import { clipNotePath, type ClipPayload } from "../src/clip-format.js";
+import type { FilePlatform } from "../src/path-segment.js";
 import { BUILT_IN_RULES, type SiteRule } from "../src/site-rules.js";
 
 const githubRule = BUILT_IN_RULES.find((r) => r.id === "github") as SiteRule;
