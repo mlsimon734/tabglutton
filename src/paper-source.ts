@@ -187,6 +187,25 @@ export function paperSource(rawUrl: string | undefined): PaperSource | null {
 }
 
 /**
+ * Whether this address is a PDF: a `.pdf` path, or a known paper host's PDF
+ * shape, which often has none (`arxiv.org/pdf/2310.06825`). Firefox's PDF
+ * viewer takes no injection, so a failed read of such a tab is the viewer, not
+ * a permission (#95).
+ */
+export function isPdfUrl(rawUrl: string | undefined): boolean {
+  let url: URL;
+  try {
+    url = new URL(rawUrl ?? "");
+  } catch {
+    return false;
+  }
+  if (/\.pdf$/i.test(url.pathname)) return true;
+  const source = paperSource(url.href);
+  if (source?.kind === "landing-page") return source.shape === "pdf";
+  return source?.kind === "citation-export" && /^\/doi\/e?pdf\//i.test(url.pathname);
+}
+
+/**
  * The paper routing files from this tab's URL alone: a PDF on a landing-page
  * host, whose tab cannot be read, or an OpenReview paper the tab is parked on a
  * bot check in front of; the background fetches its abstract page. `null` for

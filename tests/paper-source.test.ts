@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   acmExportRequest,
+  isPdfUrl,
   paperSource,
   sourceResponseFailure,
   tabExportSource,
@@ -273,5 +274,21 @@ describe("OpenReview's bot-check address", () => {
     expect(
       urlPaperSource("https://evil.example/challenge?redirect=%2Fpdf%3Fid%3DYicbFdNTTy"),
     ).toBeNull();
+  });
+});
+
+describe("isPdfUrl", () => {
+  test("a .pdf path, or a paper host's PDF shape without one", () => {
+    expect(isPdfUrl("https://example.com/files/Report.PDF")).toBe(true);
+    expect(isPdfUrl("https://arxiv.org/pdf/2310.06825")).toBe(true);
+    expect(isPdfUrl("https://openreview.net/pdf?id=abc123")).toBe(true);
+    expect(isPdfUrl("https://dl.acm.org/doi/pdf/10.1145/3290605.3300233")).toBe(true);
+  });
+
+  test("an abstract page or an ordinary page is not", () => {
+    expect(isPdfUrl("https://arxiv.org/abs/2310.06825")).toBe(false);
+    expect(isPdfUrl("https://dl.acm.org/doi/10.1145/3290605.3300233")).toBe(false);
+    expect(isPdfUrl("https://example.com/pdf-tools")).toBe(false);
+    expect(isPdfUrl(undefined)).toBe(false);
   });
 });

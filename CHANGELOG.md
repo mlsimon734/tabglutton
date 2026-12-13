@@ -42,6 +42,12 @@ All notable changes to Tabglutton are documented here.
   version, instead of Firefox. The popup's "workspace heuristic looks broken" warning is gone:
   it never appeared on current Zen, and on Zen it would have appeared for everyone.
   ([#123](https://github.com/mlsimon734/tabglutton/issues/123))
+- **An agent reading a PDF tab is told what it is.** A paper's PDF on arXiv, OpenReview, ACL
+  Anthology or PMLR now reads as the paper's title, authors, date and abstract, taken from its
+  abstract page and marked as the abstract rather than the paper's text, whether the tab is
+  loaded or not. Any other PDF fails with a message saying the browser's PDF viewer cannot be
+  read, instead of one that suggested a missing permission.
+  ([#95](https://github.com/mlsimon734/tabglutton/issues/95))
 
 ## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
 

@@ -66,7 +66,8 @@ import {
   updateDigest,
 } from "./digest-store.js";
 import type { NormalizeOpts } from "./normalize.js";
-import { tabExportSource, urlPaperSource } from "./paper-source.js";
+import { isPdfUrl, tabExportSource, urlPaperSource } from "./paper-source.js";
+import { abstractPageRead } from "./landing-page.js";
 import { getFilePlatformOnce } from "./platform.js";
 import { createTaskQueue, delay } from "./serialize.js";
 import type { ZoteroSaveReceipt } from "./zotero.js";
@@ -210,6 +211,14 @@ const NO_INJECTION_TARGET_ERROR = "missing host permission for the tab";
  */
 const NO_INJECTION_TARGET_HINT =
   "Firefox reports this whenever no frame accepted the injection: the page may have been navigating, or it may be one the engine keeps closed to extensions (its own add-on, support, and account sites). The host grant is held, so a second failure means this page cannot be read.";
+
+/**
+ * Said in place of NO_INJECTION_TARGET_HINT when the tab's address is a PDF:
+ * Firefox's PDF viewer takes no injection, and no permission changes that, so
+ * the agent is not sent after one (#95).
+ */
+const PDF_VIEWER_HINT =
+  "This tab shows a PDF in the browser's PDF viewer, which takes no script, so Tabglutton cannot read its text. No permission or retry changes that. A PDF on arXiv, OpenReview, ACL Anthology or PMLR is answered from its abstract page instead.";
 
 /**
  * Appended when routing could not read a tab's citation data, which is the one
@@ -875,7 +884,7 @@ export class BridgeMethodRunner {
     tabId: number,
     { refuseThin }: { refuseThin: boolean },
   ): Promise<{ payload: ClipPayload; guarded?: ThinClipVerdict }> {
-    await this.loadedTab(tabId);
+    const tab = await this.loadedTab(tabId);
     let result = await this.deps.extract(tabId);
     // Ahead of everything below, because none of it applies: the injection ran
     // and the page answered, so site access is plainly held and there is no
@@ -911,7 +920,7 @@ export class BridgeMethodRunner {
         if (result.ok && result.payload) return { payload: result.payload };
         fail(
           "extract-failed",
-          `${result.error ?? "Extraction failed."} ${NO_INJECTION_TARGET_HINT}`,
+          `${result.error ?? "Extraction failed."} ${isPdfUrl(tabUrl(tab)) ? PDF_VIEWER_HINT : NO_INJECTION_TARGET_HINT}`,
         );
       }
 
@@ -922,6 +931,27 @@ export class BridgeMethodRunner {
 
   private async tabRead(raw: unknown): Promise<TabReadResult> {
     const { tabId } = parseTabReadParams(raw);
+    // A PDF on a landing-page host is read from its abstract page, as routing
+    // reads it (#120): the address comes from the tab's URL alone, and the
+    // viewer is never injected or woken, so a discarded tab answers too.
+    const listed = await getTabOrFail(tabId);
+    const url = tabUrl(listed);
+    const paper = urlPaperSource(url);
+    if (paper && url !== undefined) {
+      let citation: Awaited<ReturnType<BridgeMethodDeps["zoteroCitation"]>>;
+      try {
+        citation = await this.deps.zoteroCitation(tabId, url);
+      } catch (err) {
+        fail("extract-failed", errorMessage(err));
+      }
+      if (!citation) {
+        fail(
+          "extract-failed",
+          `The paper's abstract page carries no citation data. ${PDF_VIEWER_HINT}`,
+        );
+      }
+      return { tabId, url, ...abstractPageRead(citation.item, paper) };
+    }
     const { payload, guarded } = await this.readTab(tabId, { refuseThin: false });
     return {
       tabId,

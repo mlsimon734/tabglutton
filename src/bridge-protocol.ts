@@ -941,6 +941,13 @@ export interface TabReadResult {
   markdown: string;
   /** Only when the page was too thin to clip. Additive: absent is the norm. */
   thin?: ThinReadNote;
+  /**
+   * Present when the tab shows a paper's PDF, which the extension cannot read:
+   * the paper's abstract page, at this address, is what was read instead. The
+   * title, author and date are the paper's, and `markdown` holds its abstract,
+   * not its text (#95).
+   */
+  abstractPage?: string;
 }
 
 export interface TabClipParams {
