@@ -1472,7 +1472,7 @@ export function digestCounts(
 
 /** What `digest_report` tells the agent to tell the user. */
 export const DIGEST_REPORT_NEXT =
-  "The digest is in Tabglutton's full view, under Digest (the popup shows a Digest ready line). Nothing was moved or closed: the user decides from there.";
+  "The digest is in Tabglutton's full view, under Digest (the popup offers Review digest). Nothing was moved or closed: the user decides from there.";
 
 /**
  * Gullet → extension: what became of the note (`state`, see
