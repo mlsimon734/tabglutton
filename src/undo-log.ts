@@ -1,17 +1,28 @@
-// Undo trail for the one destructive bridge tool (`tabs_close`). Closing is the
-// only thing an agent can do to a tab that the user cannot trivially reverse,
-// so every close batch is recorded before `tabs.remove` runs.
+// Undo trail for every close, whoever made it: an agent, a digest, Dedup,
+// Devour, a site rule, or the user's own row × and Close. Closing is the one
+// thing done to a tab that cannot be trivially reversed, so every close batch is
+// recorded before `tabs.remove` runs (`src/tab-close.ts`, the only closer).
 //
 // Kept as pure functions over a plain array so the retention rules are
-// unit-testable; the storage.local read/write lives in bridge-methods.ts.
+// unit-testable; the storage.local read/write lives in tab-close.ts.
 
 import type { ClosedTabEntry } from "./bridge-protocol.js";
 
 export const UNDO_LOG_KEY = "bridgeUndoLog";
 
+/**
+ * Who closed a batch. Shown to the user (the full view's Recent), and what keeps
+ * an agent's id-less `undo_close` off the user's own closes.
+ */
+export const CLOSE_ORIGINS = ["agent", "digest", "dedup", "devour", "rule", "you"] as const;
+export type CloseOrigin = (typeof CLOSE_ORIGINS)[number];
+
 export interface UndoBatch {
   id: string;
   closedAt: number;
+  by: CloseOrigin;
+  /** The digest whose Close this was; `by` is then `"digest"`. */
+  digestId?: string;
   entries: ClosedTabEntry[];
 }
 
@@ -20,8 +31,14 @@ export interface UndoLogLimits {
   maxEntries: number;
 }
 
-/** Retention: newest-first, bounded on both batch count and total entries. */
-const DEFAULT_LIMITS: UndoLogLimits = { maxBatches: 20, maxEntries: 500 };
+/**
+ * Retention: newest-first, bounded on both batch count and total entries. Sized
+ * for a week of heavy use now that every close is logged: a row × is a batch of
+ * one, so the batch cap is the loose one and the entry cap bounds storage — at
+ * 3,000 realistic entries the key serializes to about 750 KB and parses in
+ * under half a millisecond (Chrome's `storage.local` holds 10 MB).
+ */
+const DEFAULT_LIMITS: UndoLogLimits = { maxBatches: 500, maxEntries: 3000 };
 
 /**
  * Prepend `batch` and drop the oldest batches until both limits hold. A single
@@ -44,9 +61,13 @@ export function appendBatch(
   return kept;
 }
 
-/** Most recent batch when `batchId` is omitted. */
+/**
+ * The named batch, whoever closed it; with no id, the newest batch an **agent**
+ * closed. An id-less `undo_close` is an agent asking for "my last close", and
+ * the newest batch overall may be the user's own row ×.
+ */
 export function findBatch(log: readonly UndoBatch[], batchId?: string): UndoBatch | null {
-  if (batchId === undefined) return log[0] ?? null;
+  if (batchId === undefined) return log.find((b) => b.by === "agent") ?? null;
   return log.find((b) => b.id === batchId) ?? null;
 }
 
@@ -69,10 +90,18 @@ export function retainEntries(
   return log.map((b) => (b.id === batchId ? { ...b, entries: [...entries] } : b));
 }
 
-/** Storage is user-editable and survives upgrades — validate what comes back. */
+/**
+ * Storage is user-editable and survives upgrades — validate what comes back. A
+ * batch written before closes carried their origin came through the bridge,
+ * the only closer that logged anything then, so it reads as an agent's.
+ */
 export function parseUndoLog(raw: unknown): UndoBatch[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(isUndoBatch);
+  return raw.filter(isUndoBatch).map((b) => (isCloseOrigin(b.by) ? b : { ...b, by: "agent" }));
+}
+
+function isCloseOrigin(value: unknown): value is CloseOrigin {
+  return (CLOSE_ORIGINS as readonly unknown[]).includes(value);
 }
 
 function isUndoBatch(value: unknown): value is UndoBatch {
@@ -81,6 +110,7 @@ function isUndoBatch(value: unknown): value is UndoBatch {
   return (
     typeof batch.id === "string" &&
     typeof batch.closedAt === "number" &&
+    (batch.digestId === undefined || typeof batch.digestId === "string") &&
     Array.isArray(batch.entries) &&
     batch.entries.every(isClosedTabEntry)
   );

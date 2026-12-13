@@ -218,7 +218,12 @@ describe("withReopen", () => {
 });
 
 describe("withUndone", () => {
-  const batch: UndoBatch = { id: "b1", closedAt: T, entries: [entry(A), entry(B), entry(C)] };
+  const batch: UndoBatch = {
+    id: "b1",
+    closedAt: T,
+    by: "digest",
+    entries: [entry(A), entry(B), entry(C)],
+  };
 
   test("marks what came back and withdraws reopens the Undo itself caused", () => {
     const r = record([rec(A), rec(B), rec(C)], {

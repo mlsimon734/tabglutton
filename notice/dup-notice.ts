@@ -11,7 +11,7 @@
 //
 // It never takes focus. It arrives while the user is doing something else on
 // the page, and a notice that steals the caret is worse than none.
-import type { CloseDuplicatesResponse, ClosedTabRecord } from "../src/background.js";
+import type { CloseDuplicatesResponse } from "../src/background.js";
 import {
   DUP_NOTICE_LINGER_MS,
   dupNoticeText,
@@ -137,7 +137,8 @@ async function send<T>(msg: unknown): Promise<T> {
   return (await browser.runtime.sendMessage(msg)) as T;
 }
 
-let restorable: ClosedTabRecord[] = [];
+/** The batch the close wrote; set once a close has taken something. */
+let batchId: string | null = null;
 
 async function dedup(): Promise<void> {
   linger.disarm();
@@ -162,13 +163,7 @@ async function dedup(): Promise<void> {
     farewell("Nothing left to close");
     return;
   }
-  if (res.restorable.length === 0) {
-    // Closed, but nothing the undo log could describe — so the close is
-    // reported and no Undo is offered, rather than claiming nothing happened.
-    farewell(`${res.closed} closed`);
-    return;
-  }
-  restorable = res.restorable;
+  batchId = res.batchId;
   textEl.textContent = `${res.closed} closed`;
   actBtn.title = "Reopen the tabs just closed";
   actBtn.disabled = false;
@@ -199,7 +194,7 @@ async function undo(): Promise<void> {
       type: "dup-notice-act",
       action: "undo",
       nonce: await nonceReady,
-      records: restorable,
+      batchId,
     });
   } catch (err) {
     console.warn("[tabglutton] duplicate notice: reopen failed", err);
@@ -208,7 +203,7 @@ async function undo(): Promise<void> {
 }
 
 actBtn.addEventListener("click", () => {
-  void (restorable.length ? undo() : dedup());
+  void (batchId !== null ? undo() : dedup());
 });
 dismissBtn.addEventListener("click", dismiss);
 document.addEventListener("keydown", (event) => {

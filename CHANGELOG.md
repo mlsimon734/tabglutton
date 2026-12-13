@@ -6,6 +6,13 @@ All notable changes to Tabglutton are documented here.
 
 ### Features
 
+- **Every close can be undone, not just an agent's.** Closing a row, Close on a selection
+  (`x` in the full view), Dedup, Devour and an auto-close site rule now record what they close
+  in the same undo log an agent's closes go to, and each says so in a toast with an Undo:
+  click it, press `u`, or ⌘Z / Ctrl+Z, for ten seconds. Devour's toast also carries the run's
+  result ("Saved 12, 2 failed"), which used to flash on the button and vanish. The log keeps
+  far more than before (3,000 tabs, was 500), and an agent's `undo_close` with no batch id now
+  reopens only what an agent closed, never your own closes.
 - **An agent can attach the PDF of an ACM Digital Library paper.** When the paper's page is
   open and loaded in a tab, Tabglutton fetches the PDF from inside that tab and attaches it to
   the item in Zotero. With no such tab, the agent is told to open the paper's page and try
@@ -13,6 +20,8 @@ All notable changes to Tabglutton are documented here.
 
 ### Fixes
 
+- **A screen reader hears the Undo toast once.** Its countdown was part of the announced text,
+  so the whole toast was read out again every second.
 - **Dedup keeps the copy you meant to keep.** A pinned tab (a Zen essential among them) is now
   always the copy that survives, then the tab you are looking at, then the copy without
   `utm_source` or other tracking params, and only then the one used most recently. Before,

@@ -370,6 +370,16 @@ export function clipSummary(res: ClipSelectedTabsResponse): string {
   return out;
 }
 
+/**
+ * What an Undo did, for the toast that follows it. Nothing at all means the
+ * batch had already gone — undone elsewhere, or aged out of the log.
+ */
+export function reopenedText(res: { restored: number; failed: number }): string {
+  if (res.restored === 0 && res.failed === 0) return "Nothing to reopen — already undone";
+  if (res.failed === 0) return `Reopened ${res.restored}`;
+  return `Reopened ${res.restored} · ${res.failed} could not be reopened`;
+}
+
 export function selectedTabsInUiOrder(groups: TabGroup[], selected: Set<number>): PopupTab[] {
   const out: PopupTab[] = [];
   for (const g of groups) {

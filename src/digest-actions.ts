@@ -1,17 +1,12 @@
 // What the Digest panel's buttons do. Every action re-resolves its items against
 // a fresh listing at click time (`planDigestAction`), looks at each tab once more
 // right before touching it (`recheckTarget`), and reports per item what it did.
-// The destructive half goes through the bridge's own `tabs_close` and
-// `undo_close`, so every undo invariant holds with no second implementation
+// The destructive half goes through `src/tab-close.ts`, the one closer every
+// surface shares, so every undo invariant holds with no second implementation
 // (docs/ENGINEERING.md §Undo invariants). Move to top only reorders; it keeps
 // the positions it moved tabs from on the digest, and its Undo puts them back.
 
-import {
-  DIGEST_FATES,
-  type DigestFate,
-  type TabsCloseResult,
-  type UndoCloseResult,
-} from "./bridge-protocol.js";
+import { DIGEST_FATES, type DigestFate, type UndoCloseResult } from "./bridge-protocol.js";
 import {
   buildDigestView,
   planDigestAction,
@@ -34,6 +29,7 @@ import { announceDigestsChanged, readDigests, toLiveTab, updateDigest } from "./
 import type { TabPosition } from "./move-to-top.js";
 import type { NormalizeOpts } from "./normalize.js";
 import type { PageFacts } from "./page-facts.js";
+import type { CloseOutcome } from "./tab-close.js";
 import type { UndoBatch } from "./undo-log.js";
 
 export type GetDigestsMessage = { type: "get-digests"; digestId?: string; view?: boolean };
@@ -83,8 +79,10 @@ export interface DigestActionDeps {
   liveTabs: () => Promise<LiveTab[]>;
   getTab: (tabId: number) => Promise<LiveTab | null>;
   readUndoLog: () => Promise<UndoBatch[]>;
-  closeTabs: (tabIds: number[]) => Promise<TabsCloseResult>;
-  undoClose: (batchId: string) => Promise<UndoCloseResult>;
+  /** Close as one batch recorded as this digest's. */
+  closeTabs: (tabIds: number[], digestId: string) => Promise<CloseOutcome>;
+  /** Null when the batch is already gone. */
+  undoClose: (batchId: string) => Promise<UndoCloseResult | null>;
   /**
    * Move these tabs, in this order, to the head of their window's unpinned
    * tabs. Answers where each sat before and which ones the engine really put
@@ -234,32 +232,15 @@ export class DigestActions {
       );
       if (!intent) return { ok: false, error: "That digest is no longer stored." };
       const ids = targets.map((t) => t.tabId);
-      let result: TabsCloseResult | null = null;
-      try {
-        result = await this.deps.closeTabs(ids);
-      } catch {
-        // `tabs_close` throws when nothing at all could be closed. Its code does
-        // not say which tabs are gone — `not-found` also covers tabs that have
-        // not committed a URL yet — so ask the browser, tab by tab.
-        for (const t of targets) {
-          const still = await this.deps.getTab(t.tabId).catch(() => null);
-          outcomes.push({ index: t.index, outcome: still ? "failed" : "gone" });
-        }
+      const result = await this.deps.closeTabs(ids, record.id);
+      if (result.batchId !== null) batchId = result.batchId;
+      const missing = new Set(result.missing);
+      const open = new Set([...result.skipped, ...result.refused]);
+      for (const t of targets) {
+        const outcome = missing.has(t.tabId) ? "gone" : open.has(t.tabId) ? "failed" : "closed";
+        outcomes.push({ index: t.index, outcome });
       }
-      if (result) {
-        batchId = result.batchId;
-        const missing = new Set(result.missing ?? []);
-        const skipped = new Set(result.skipped ?? []);
-        for (const t of targets) {
-          const outcome = missing.has(t.tabId)
-            ? "gone"
-            : skipped.has(t.tabId)
-              ? "failed"
-              : "closed";
-          outcomes.push({ index: t.index, outcome });
-        }
-        done = result.closed;
-      }
+      done = result.closed;
     }
 
     outcomes.sort((a, b) => a.index - b.index);
@@ -342,15 +323,12 @@ export class DigestActions {
     if (!record) return { ok: false, restored: 0, failed: 0 };
     const undo = (await this.view(record)).undo;
     if (!undo) return { ok: false, restored: 0, failed: 0 };
-    try {
-      const result = await this.deps.undoClose(undo.batchId);
-      announceDigestsChanged();
-      return { ok: true, restored: result.restored, failed: result.failed };
-    } catch {
-      // Double-clicked, or undone from an agent session first: `withUndoLog`
-      // re-read the log inside its lock and found the batch already gone.
-      return { ok: false, restored: 0, failed: 0 };
-    }
+    const result = await this.deps.undoClose(undo.batchId);
+    // Null: double-clicked, or undone from elsewhere first — the undo re-read
+    // the log inside its lock and found the batch already gone.
+    if (!result) return { ok: false, restored: 0, failed: 0 };
+    announceDigestsChanged();
+    return { ok: true, restored: result.restored, failed: result.failed };
   }
 
   /**

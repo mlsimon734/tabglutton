@@ -2,10 +2,11 @@ import type {
   ApplyGroupingResponse,
   ClipFailure,
   ClipSelectedTabsResponse,
-  ClosedTabRecord,
   CloseDuplicatesResponse,
+  CloseTabsResponse,
   GetScopedTabsResponse,
   PopupTab,
+  UndoCloseResponse,
 } from "../src/background.js";
 import type { SyncedTab } from "../src/dedup.js";
 import { planGrouping, plannedTabCount, type GroupingPlan } from "../src/grouping.js";
@@ -39,6 +40,7 @@ import {
   hostOf,
   markdownForTabs,
   reasonLabel,
+  reopenedText,
   ruleMark,
   selectTabRange,
   selectedTabsInUiOrder,
@@ -52,6 +54,7 @@ import {
   visibleTabIds,
   type ClipFilter,
 } from "./lib.js";
+import { mountToast } from "./toast.js";
 
 interface CockpitState {
   scopedTabs: PopupTab[];
@@ -64,7 +67,6 @@ interface CockpitState {
   selected: Set<number>;
   selectionAnchor: number | null;
   dedupCount: number;
-  toast: ToastState | null;
   clipping: boolean;
   devourFailures: ClipFailure[];
   focusedTabId: number | null;
@@ -80,16 +82,6 @@ interface CockpitState {
   xBookmarks: Map<number, "pending" | "done">;
 }
 
-interface ToastState {
-  text: string;
-  remainingSec: number;
-  restorable: ClosedTabRecord[];
-  intervalId: ReturnType<typeof setInterval> | null;
-  /** Replaces the Dedup reopen. Absent with no `restorable` means no Undo at all. */
-  onUndo?: () => void;
-}
-
-const TOAST_DURATION_SEC = 6;
 const CLIPPER_PATH = "Clippings";
 
 const groupsEl = document.getElementById("groups") as HTMLUListElement;
@@ -107,9 +99,7 @@ const clipCurrentBtn = document.getElementById("clip-current") as HTMLButtonElem
 const clipCountEl = document.getElementById("clip-count") as HTMLSpanElement;
 const copyUrlsBtn = document.getElementById("copy-urls") as HTMLButtonElement;
 const closeSelectedBtn = document.getElementById("close-selected") as HTMLButtonElement;
-const toastEl = document.getElementById("toast") as HTMLDivElement;
-const toastTextEl = document.getElementById("toast-text") as HTMLSpanElement;
-const toastUndoBtn = document.getElementById("toast-undo") as HTMLButtonElement;
+const toast = mountToast(document.getElementById("toast") as HTMLDivElement);
 const logoMarkEl = document.getElementById("logo-mark") as HTMLElement | null;
 const inspectorEl = document.getElementById("inspector-content") as HTMLElement;
 const devourFailuresEl = document.getElementById("devour-failures") as HTMLElement;
@@ -140,7 +130,6 @@ const state: CockpitState = {
   selected: new Set(),
   selectionAnchor: null,
   dedupCount: 0,
-  toast: null,
   clipping: false,
   devourFailures: [],
   focusedTabId: null,
@@ -151,7 +140,7 @@ const state: CockpitState = {
 };
 
 const digestPanel = new DigestPanel(digestEl, {
-  toast: (text, undo) => showMessageToast(text, undo),
+  toast: (text, undo) => toast.show(text, undo),
   onList: () => renderViewSwitch(),
 });
 
@@ -533,7 +522,7 @@ async function bookmarkRow(tabId: number): Promise<void> {
   // and always on Firefox, it resolves without showing anything.
   if (!(await requestOrigins(X_ORIGINS))) {
     state.xBookmarks.delete(tabId);
-    showMessageToast("Bookmarking needs access to x.com.");
+    toast.show("Bookmarking needs access to x.com.");
     return;
   }
   listGate.run(render);
@@ -545,9 +534,7 @@ async function bookmarkRow(tabId: number): Promise<void> {
     if (!state.scopedTabs.some((t) => t.id === tabId)) state.xBookmarks.delete(tabId);
   } else {
     state.xBookmarks.delete(tabId);
-    showMessageToast(
-      outcome ? xBookmarkFailureText(outcome) : "Tabglutton did not answer. Try again.",
-    );
+    toast.show(outcome ? xBookmarkFailureText(outcome) : "Tabglutton did not answer. Try again.");
   }
   listGate.run(render);
 }
@@ -585,19 +572,6 @@ function renderDedupBadge(): void {
   } else {
     dedupCountEl.hidden = true;
   }
-}
-
-function renderToast(): void {
-  if (!state.toast) {
-    toastEl.hidden = true;
-    return;
-  }
-  toastEl.hidden = false;
-  const undoable = state.toast.onUndo !== undefined || state.toast.restorable.length > 0;
-  toastUndoBtn.hidden = !undoable;
-  toastTextEl.textContent = undoable
-    ? `${state.toast.text} · Undo (${state.toast.remainingSec})`
-    : state.toast.text;
 }
 
 function renderFailureRow(f: ClipFailure): HTMLLIElement {
@@ -1042,7 +1016,6 @@ function currentGroups(): TabGroup[] {
 }
 
 function render(): void {
-  renderToast();
   if (state.view === "digest") {
     // The queue's controls act on a selection the digest does not have.
     document.body.classList.remove("inspecting");
@@ -1057,7 +1030,6 @@ function render(): void {
   groupsEl.replaceChildren(...renderList(groups));
   renderSelectionSummary(visibleTabIds(groups));
   renderDedupBadge();
-  renderToast();
   renderDevourFailures();
   renderInspector();
 }
@@ -1081,11 +1053,14 @@ async function refresh(): Promise<void> {
 
 async function closeTabs(tabIds: number[]): Promise<void> {
   if (!tabIds.length) return;
-  const res = await sendMessage<{ closed: number }>({ type: "close-tabs", tabIds });
+  const res = await sendMessage<CloseTabsResponse>({ type: "close-tabs", tabIds });
   if (res) {
+    const open = new Set(res.open);
+    const gone = tabIds.filter((id) => !open.has(id));
     listGate.run(() => {
-      state.scopedTabs = dropClosedRows(state.scopedTabs, groupsEl, tabIds);
+      state.scopedTabs = dropClosedRows(state.scopedTabs, groupsEl, gone);
     });
+    if (res.batchId) showUndoToast(`Closed ${res.closed}`, [res.batchId]);
   }
   for (const id of tabIds) state.selected.delete(id);
   if (state.focusedTabId !== null && tabIds.includes(state.focusedTabId)) {
@@ -1206,9 +1181,9 @@ async function clipSelected(): Promise<void> {
   }
   mergeClipFailures(tabIds, res.failures);
   await refresh();
-  // Rule-driven closes get the same undo the dedup button offers — a rule the
-  // user wrote is still a close they may want back.
-  if (res.ruleClosed > 0) showUndoToast(res.ruleClosed, res.ruleClosedRestorable);
+  // The run's result, said where it stays to be read (and is announced) rather
+  // than only on the button for a moment, with one Undo for everything it closed.
+  showUndoToast(clipSummary(res), res.closedBatchIds);
   restore(clipSummary(res), res.failed === 0 ? 1400 : 2400);
 }
 
@@ -1260,53 +1235,15 @@ async function closeSelected(): Promise<void> {
   await closeTabs(ids);
 }
 
-function clearToast(): void {
-  if (state.toast?.intervalId) clearInterval(state.toast.intervalId);
-  state.toast = null;
-  renderToast();
+/** A result line, with Undo for the batches it names (none: no Undo). */
+function showUndoToast(text: string, batchIds: string[]): void {
+  toast.show(text, batchIds.length > 0 ? () => void undoBatches(batchIds) : undefined);
 }
 
-/** A result line from the Digest panel, with its own Undo when one applies. */
-function showMessageToast(text: string, onUndo?: () => void): void {
-  clearToast();
-  const toast: ToastState = {
-    text,
-    remainingSec: TOAST_DURATION_SEC,
-    restorable: [],
-    intervalId: null,
-    ...(onUndo ? { onUndo } : {}),
-  };
-  state.toast = toast;
-  renderToast();
-  toast.intervalId = setInterval(() => {
-    toast.remainingSec -= 1;
-    if (toast.remainingSec <= 0) {
-      clearToast();
-      return;
-    }
-    renderToast();
-  }, 1000);
-}
-
-function showUndoToast(closed: number, restorable: ClosedTabRecord[]): void {
-  if (!restorable.length) return;
-  clearToast();
-  const toast: ToastState = {
-    text: `${closed} closed`,
-    remainingSec: TOAST_DURATION_SEC,
-    restorable,
-    intervalId: null,
-  };
-  state.toast = toast;
-  renderToast();
-  toast.intervalId = setInterval(() => {
-    toast.remainingSec -= 1;
-    if (toast.remainingSec <= 0) {
-      clearToast();
-      return;
-    }
-    renderToast();
-  }, 1000);
+async function undoBatches(batchIds: string[]): Promise<void> {
+  const res = await sendMessage<UndoCloseResponse>({ type: "undo-close", batchIds });
+  await refresh();
+  if (res) toast.show(reopenedText(res));
 }
 
 async function runDedup(): Promise<void> {
@@ -1316,27 +1253,11 @@ async function runDedup(): Promise<void> {
   try {
     const res = await sendMessage<CloseDuplicatesResponse>({ type: "close-duplicates" });
     await refresh();
-    if (res && res.closed > 0) {
-      showUndoToast(res.closed, res.restorable);
-    }
+    if (res?.batchId) showUndoToast(`Closed ${res.closed} duplicates`, [res.batchId]);
   } finally {
     dedupBtn.textContent = original;
     renderDedupBadge();
   }
-}
-
-async function undoDedup(): Promise<void> {
-  if (!state.toast) return;
-  const onUndo = state.toast.onUndo;
-  if (onUndo) {
-    clearToast();
-    onUndo();
-    return;
-  }
-  const records = state.toast.restorable;
-  clearToast();
-  await sendMessage({ type: "reopen-tabs", records });
-  await refresh();
 }
 
 /* ---------- keyboard ---------- */
@@ -1383,7 +1304,7 @@ document.addEventListener("keydown", (e) => {
   const digestTick =
     state.view === "digest" && tag === "INPUT" && (target as HTMLInputElement).type === "checkbox";
   const inField =
-    (tag === "INPUT" && !digestTick) || tag === "TEXTAREA" || target?.isContentEditable;
+    (tag === "INPUT" && !digestTick) || tag === "TEXTAREA" || target?.isContentEditable === true;
 
   if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
     if (inField || state.view === "digest") return;
@@ -1396,6 +1317,7 @@ document.addEventListener("keydown", (e) => {
     filterInput.blur();
     return;
   }
+  if (toast.handleKey(e, inField)) return;
   if (inField) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (state.view === "digest") {
@@ -1481,7 +1403,6 @@ selectAllBtn.addEventListener("click", () => {
 clipCurrentBtn.addEventListener("click", () => void clipSelected());
 copyUrlsBtn.addEventListener("click", () => void copyUrls());
 closeSelectedBtn.addEventListener("click", () => void closeSelected());
-toastUndoBtn.addEventListener("click", () => void undoDedup());
 devourRetryAllBtn.addEventListener("click", () => {
   const ids = state.devourFailures.map((f) => f.tabId);
   void retryFailures(ids);

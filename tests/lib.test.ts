@@ -7,6 +7,7 @@ import {
   computeDedupCount,
   createPressGate,
   extraTabIds,
+  reopenedText,
   selectTabRange,
   RAIL_MIN_THUMB,
   railScrollTop,
@@ -254,7 +255,7 @@ function summary(partial: Partial<ClipSelectedTabsResponse> = {}): ClipSelectedT
     zoteroPdfMissing: 0,
     zoteroExisting: 0,
     ruleClosed: 0,
-    ruleClosedRestorable: [],
+    closedBatchIds: [],
     failures: [],
     ...partial,
   };
@@ -268,6 +269,17 @@ function neverDevourFailure(tabId: number) {
     reason: "never-devour" as const,
   };
 }
+
+describe("reopenedText", () => {
+  test("says what an Undo put back, and what it could not", () => {
+    expect(reopenedText({ restored: 3, failed: 0 })).toBe("Reopened 3");
+    expect(reopenedText({ restored: 2, failed: 1 })).toBe("Reopened 2 · 1 could not be reopened");
+  });
+
+  test("an Undo of a batch already gone says so rather than 'Reopened 0'", () => {
+    expect(reopenedText({ restored: 0, failed: 0 })).toBe("Nothing to reopen — already undone");
+  });
+});
 
 describe("clipSummary", () => {
   // Pins the wording the Obsidian and Zotero destinations had before the file

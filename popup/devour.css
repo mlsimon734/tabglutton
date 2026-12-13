@@ -1363,6 +1363,25 @@ body.initial-load .section-head {
   background: rgba(255, 255, 255, 0.22);
 }
 
+/* The seconds left, out of the announced text so it is read once, not every tick. */
+.toast-count {
+  opacity: 0.6;
+  font-size: var(--fs-tiny);
+  min-width: 3ch;
+  text-align: right;
+}
+
+#toast-undo kbd {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--radius-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-tiny);
+  line-height: 14px;
+  opacity: 0.8;
+}
+
 /* narrow viewport — let inspector wrap below */
 
 /* One column, and the scroll moves out to `.cockpit-main` so the queue and the

@@ -289,14 +289,15 @@ export const GULLET_TOOLS: readonly McpTool[] = [
     name: "undo_close",
     title: "Reopen closed tabs",
     description:
-      "Reopen a batch of tabs closed by tabs_close or tab_clip, restoring pinned state and position where the original window still exists. Omit batchId to undo the most recent batch.",
+      "Reopen a batch of tabs closed by tabs_close or tab_clip, restoring pinned state and position where the original window still exists. Omit batchId to undo the most recent batch an agent closed; the user's own closes (Close, Dedup, Devour, a digest's Close) are in the same log and reopen only by their batchId.",
     inputSchema: {
       type: "object",
       properties: {
         ...BROWSER_PROPERTY,
         batchId: {
           type: "string",
-          description: "Batch id returned by tabs_close or tab_clip. Omit for the most recent.",
+          description:
+            "Batch id returned by tabs_close or tab_clip. Omit for the most recent agent close.",
         },
       },
       additionalProperties: false,

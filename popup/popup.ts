@@ -1,8 +1,9 @@
 import type {
   ClipFailure,
   ClipSelectedTabsResponse,
-  ClosedTabRecord,
   CloseDuplicatesResponse,
+  CloseTabsResponse,
+  UndoCloseResponse,
   GetScopedTabsResponse,
   PopupTab,
 } from "../src/background.js";
@@ -23,6 +24,7 @@ import {
   markdownForTabs,
   prettifyShortcut,
   reasonLabel,
+  reopenedText,
   ruleMark,
   selectTabRange,
   selectedTabsInUiOrder,
@@ -34,6 +36,7 @@ import {
   visibleGroups,
   visibleTabIds,
 } from "./lib.js";
+import { mountToast } from "./toast.js";
 
 interface PopupState {
   scopedTabs: PopupTab[];
@@ -44,20 +47,10 @@ interface PopupState {
   selected: Set<number>;
   selectionAnchor: number | null;
   dedupCount: number;
-  toast: ToastState | null;
   clipping: boolean;
   devourFailures: ClipFailure[];
   stickyOrder: string[] | null;
 }
-
-interface ToastState {
-  text: string;
-  remainingSec: number;
-  restorable: ClosedTabRecord[];
-  intervalId: ReturnType<typeof setInterval> | null;
-}
-
-const TOAST_DURATION_SEC = 6;
 
 const groupsEl = document.getElementById("groups") as HTMLUListElement;
 const emptyEl = document.getElementById("empty") as HTMLDivElement;
@@ -73,9 +66,7 @@ const cockpitBtn = document.getElementById("open-cockpit") as HTMLButtonElement;
 const clipCurrentBtn = document.getElementById("clip-current") as HTMLButtonElement;
 const copyUrlsBtn = document.getElementById("copy-urls") as HTMLButtonElement;
 const closeSelectedBtn = document.getElementById("close-selected") as HTMLButtonElement;
-const toastEl = document.getElementById("toast") as HTMLDivElement;
-const toastTextEl = document.getElementById("toast-text") as HTMLSpanElement;
-const toastUndoBtn = document.getElementById("toast-undo") as HTMLButtonElement;
+const toast = mountToast(document.getElementById("toast") as HTMLDivElement);
 const shortcutHintEl = document.getElementById("shortcut-hint") as HTMLElement | null;
 const logoMarkEl = document.getElementById("logo-mark") as HTMLElement | null;
 const devourFailuresEl = document.getElementById("devour-failures") as HTMLElement;
@@ -98,7 +89,6 @@ const state: PopupState = {
   selected: new Set(),
   selectionAnchor: null,
   dedupCount: 0,
-  toast: null,
   clipping: false,
   devourFailures: [],
   stickyOrder: null,
@@ -401,15 +391,6 @@ function renderDedupBadge(): void {
   }
 }
 
-function renderToast(): void {
-  if (!state.toast) {
-    toastEl.hidden = true;
-    return;
-  }
-  toastEl.hidden = false;
-  toastTextEl.textContent = `${state.toast.text} · Undo (${state.toast.remainingSec})`;
-}
-
 function reasonTooltip(f: ClipFailure): string {
   return f.detail?.trim() ?? "";
 }
@@ -490,7 +471,6 @@ function render(): void {
   groupsEl.replaceChildren(...renderList(groups));
   renderSelectionSummary(visibleTabIds(groups));
   renderDedupBadge();
-  renderToast();
   renderDevourFailures();
 }
 
@@ -515,11 +495,14 @@ async function focusTab(tabId: number): Promise<void> {
 
 async function closeTabs(tabIds: number[]): Promise<void> {
   if (!tabIds.length) return;
-  const res = await sendMessage<{ closed: number }>({ type: "close-tabs", tabIds });
+  const res = await sendMessage<CloseTabsResponse>({ type: "close-tabs", tabIds });
   if (res) {
+    const open = new Set(res.open);
+    const gone = tabIds.filter((id) => !open.has(id));
     listGate.run(() => {
-      state.scopedTabs = dropClosedRows(state.scopedTabs, groupsEl, tabIds);
+      state.scopedTabs = dropClosedRows(state.scopedTabs, groupsEl, gone);
     });
+    if (res.batchId) showUndoToast(`Closed ${res.closed}`, [res.batchId]);
   }
   for (const id of tabIds) state.selected.delete(id);
   await refresh();
@@ -635,7 +618,9 @@ async function clipSelected(): Promise<void> {
   await refresh();
   // Rule-driven closes get the same undo the dedup button offers — a rule the
   // user wrote is still a close they may want back.
-  if (res.ruleClosed > 0) showUndoToast(res.ruleClosed, res.ruleClosedRestorable);
+  // The run's result, said where it stays to be read (and is announced) rather
+  // than only on the button for a moment, with one Undo for everything it closed.
+  showUndoToast(clipSummary(res), res.closedBatchIds);
   restore(clipSummary(res), res.failed === 0 ? 1400 : 2200);
 }
 
@@ -689,31 +674,15 @@ async function closeSelected(): Promise<void> {
   await closeTabs(ids);
 }
 
-function clearToast(): void {
-  if (state.toast?.intervalId) clearInterval(state.toast.intervalId);
-  state.toast = null;
-  renderToast();
+/** A result line, with Undo for the batches it names (none: no Undo). */
+function showUndoToast(text: string, batchIds: string[]): void {
+  toast.show(text, batchIds.length > 0 ? () => void undoBatches(batchIds) : undefined);
 }
 
-function showUndoToast(closed: number, restorable: ClosedTabRecord[]): void {
-  if (!restorable.length) return;
-  clearToast();
-  const toast: ToastState = {
-    text: `${closed} closed`,
-    remainingSec: TOAST_DURATION_SEC,
-    restorable,
-    intervalId: null,
-  };
-  state.toast = toast;
-  renderToast();
-  toast.intervalId = setInterval(() => {
-    toast.remainingSec -= 1;
-    if (toast.remainingSec <= 0) {
-      clearToast();
-      return;
-    }
-    renderToast();
-  }, 1000);
+async function undoBatches(batchIds: string[]): Promise<void> {
+  const res = await sendMessage<UndoCloseResponse>({ type: "undo-close", batchIds });
+  await refresh();
+  if (res) toast.show(reopenedText(res));
 }
 
 async function runDedup(): Promise<void> {
@@ -724,21 +693,11 @@ async function runDedup(): Promise<void> {
   try {
     const res = await sendMessage<CloseDuplicatesResponse>({ type: "close-duplicates" });
     await refresh();
-    if (res && res.closed > 0) {
-      showUndoToast(res.closed, res.restorable);
-    }
+    if (res?.batchId) showUndoToast(`Closed ${res.closed} duplicates`, [res.batchId]);
   } finally {
     if (labelEl) labelEl.textContent = original;
     renderDedupBadge();
   }
-}
-
-async function undoDedup(): Promise<void> {
-  if (!state.toast) return;
-  const records = state.toast.restorable;
-  clearToast();
-  await sendMessage({ type: "reopen-tabs", records });
-  await refresh();
 }
 
 async function openCockpit(view?: "digest"): Promise<void> {
@@ -791,7 +750,6 @@ selectAllBtn.addEventListener("click", () => {
 clipCurrentBtn.addEventListener("click", () => void clipSelected());
 copyUrlsBtn.addEventListener("click", () => void copyUrls());
 closeSelectedBtn.addEventListener("click", () => void closeSelected());
-toastUndoBtn.addEventListener("click", () => void undoDedup());
 devourRetryAllBtn.addEventListener("click", () => {
   const ids = state.devourFailures.map((f) => f.tabId);
   void retryFailures(ids);
@@ -811,12 +769,11 @@ browser.runtime.onMessage.addListener((raw: unknown) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
   const target = e.target as HTMLElement | null;
   const tag = target?.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) {
-    return;
-  }
+  const inField = tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable === true;
+  if (toast.handleKey(e, inField)) return;
+  if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || inField) return;
   e.preventDefault();
   filterInput.focus();
   filterInput.select();

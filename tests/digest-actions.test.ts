@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { BridgeRequestError, type TabsCloseResult } from "../src/bridge-protocol.js";
+import type { CloseOutcome } from "../src/tab-close.js";
 import {
   DIGESTS_KEY,
   type DigestItemRecord,
@@ -97,13 +97,15 @@ function harness(live: LiveTab[], overrides: Partial<DigestActionDeps> = {}): Ha
     liveTabs: async () => h.live,
     getTab: async (id) => h.live.find((t) => t.id === id) ?? null,
     readUndoLog: async () => h.log,
-    closeTabs: async (tabIds): Promise<TabsCloseResult> => {
+    closeTabs: async (tabIds, digestId): Promise<CloseOutcome> => {
       h.closed.push(tabIds);
       const batchId = "batch-1";
       h.log = [
         {
           id: batchId,
           closedAt: Date.now(),
+          by: "digest",
+          digestId,
           entries: tabIds.map((id) => ({
             url: h.live.find((t) => t.id === id)?.url ?? "",
             title: "",
@@ -114,7 +116,15 @@ function harness(live: LiveTab[], overrides: Partial<DigestActionDeps> = {}): Ha
         },
       ];
       h.live = h.live.filter((t) => !tabIds.includes(t.id));
-      return { closed: tabIds.length, batchId, entries: [] };
+      return {
+        closed: tabIds.length,
+        batchId,
+        entries: [],
+        missing: [],
+        skipped: [],
+        standIns: [],
+        refused: [],
+      };
     },
     undoClose: async (batchId) => {
       h.log = h.log.filter((b) => b.id !== batchId);
@@ -209,25 +219,19 @@ describe("digest actions", () => {
     expect(h.closed).toEqual([[1]]);
   });
 
-  test("tabs_close refusing every id closes nothing; the browser says which are gone", async () => {
+  test("a close that closed nothing writes no batch; the outcome says which are gone", async () => {
     seed([item(1, "https://a.test/", "close"), item(2, "https://b.test/", "close")]);
     const h = harness([tab(1, "https://a.test/"), tab(2, "https://b.test/")], {
-      // `not-found` also means "none has committed a URL yet", so the code
-      // alone cannot say gone.
-      closeTabs: async () => {
-        throw new BridgeRequestError(
-          "not-found",
-          "None of the given tabs have committed a URL yet.",
-        );
-      },
+      closeTabs: async () => ({
+        closed: 0,
+        batchId: null,
+        entries: [],
+        missing: [1],
+        skipped: [2],
+        standIns: [],
+        refused: [],
+      }),
     });
-    let checks = 0;
-    const planned = h.deps.getTab;
-    h.deps.getTab = async (id) => {
-      checks++;
-      // The recheck before closing sees both; afterwards tab 1 has gone.
-      return checks > 2 && id === 1 ? null : planned(id);
-    };
     const res = await new DigestActions(h.deps).act(ID, "close");
     expect(res.ok && res.outcomes).toEqual([
       { index: 0, outcome: "gone" },
@@ -251,7 +255,9 @@ describe("digest actions", () => {
           batchId: "b",
           entries: [],
           missing: [2],
-          skipped: [3],
+          skipped: [],
+          standIns: [],
+          refused: [3],
         }),
       },
     );

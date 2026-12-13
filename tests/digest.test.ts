@@ -269,9 +269,16 @@ describe("planDigestAction and recheck", () => {
 
 describe("close and undo state come from the undo log", () => {
   const items = [rec(1, "https://a.test/"), rec(2, "https://b.test/")];
-  const batch = (id: string, urls: string[], closedAt = 2000): UndoBatch => ({
+  const batch = (
+    id: string,
+    urls: string[],
+    closedAt = 2000,
+    digestId = "0".repeat(32),
+  ): UndoBatch => ({
     id,
     closedAt,
+    by: "digest",
+    digestId,
     entries: urls.map((url) => ({ url, title: url, pinned: false, windowId: 1, index: 0 })),
   });
 
@@ -282,29 +289,30 @@ describe("close and undo state come from the undo log", () => {
       outcomes: [],
     });
     const log = [batch("b1", ["https://a.test/", "https://b.test/"])];
-    expect(digestUndoState(r, log, opts)).toEqual({ batchId: "b1", restorable: 2, closedAt: 2000 });
+    expect(digestUndoState(r, log)).toEqual({ batchId: "b1", restorable: 2, closedAt: 2000 });
     // Undone (or evicted): the batch has left the log, so Undo goes away.
-    expect(digestUndoState(r, [], opts)).toBeNull();
+    expect(digestUndoState(r, [])).toBeNull();
   });
 
-  test("a lost batch-id write is recovered by shape", () => {
+  test("a lost batch-id write is recovered from the batch's digest id", () => {
     const r = record(items, { closes: [{ startedAt: 1500, outcomes: [] }] });
     const log = [
-      batch("later-other", ["https://zzz.test/"], 3000),
+      batch("later-ours", ["https://b.test/"], 3000),
+      batch("another-digest", ["https://a.test/"], 1550, "d2"),
       batch("ours", ["https://a.test/"], 1600),
       batch("before", ["https://a.test/"], 1000),
     ];
     const close = r.closes[0];
-    expect(close && findCloseBatch(r, close, log, opts)?.id).toBe("ours");
-    expect(digestUndoState(r, log, opts)?.batchId).toBe("ours");
+    expect(close && findCloseBatch(r, close, log)?.id).toBe("ours");
+    expect(digestUndoState(r, log)?.batchId).toBe("ours");
   });
 
   test("a finished close that closed nothing never claims a later batch", () => {
     const r = record(items, { closes: [{ startedAt: 1500, at: 1510, outcomes: [] }] });
     const log = [batch("an-agent-close", ["https://a.test/"], 1600)];
     const close = r.closes[0];
-    expect(close && findCloseBatch(r, close, log, opts)).toBeNull();
-    expect(digestUndoState(r, log, opts)).toBeNull();
+    expect(close && findCloseBatch(r, close, log)).toBeNull();
+    expect(digestUndoState(r, log)).toBeNull();
   });
 
   test("the newest restorable close wins, and history is capped", () => {
@@ -314,7 +322,7 @@ describe("close and undo state come from the undo log", () => {
     }
     expect(r.closes.map((c) => c.batchId)).toEqual(["b6", "b5", "b4", "b3", "b2"]);
     const log = [batch("b4", ["https://a.test/"]), batch("b2", ["https://b.test/"])];
-    expect(digestUndoState(r, log, opts)?.batchId).toBe("b4");
+    expect(digestUndoState(r, log)?.batchId).toBe("b4");
   });
 });
 

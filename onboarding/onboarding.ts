@@ -9,6 +9,7 @@ import {
   requestDownloads,
 } from "../src/permissions.js";
 import { BUILT_IN_RULES } from "../src/site-rules.js";
+import { closeOwnPage } from "../src/tab-close.js";
 import { IS_CHROME } from "../src/target.js";
 import { vaultWarningFor } from "../src/vault-warning.js";
 
@@ -238,7 +239,7 @@ doneBtn.addEventListener("click", async () => {
   try {
     const current = await browser.tabs.getCurrent();
     if (current?.id !== undefined) {
-      await browser.tabs.remove(current.id);
+      await closeOwnPage(current.id);
       return;
     }
   } catch {

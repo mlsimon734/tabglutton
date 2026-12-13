@@ -371,31 +371,20 @@ export function recheckTarget(
 /**
  * The undo batch a close wrote, found in the undo log. By id when the digest
  * recorded one; otherwise, only while the record is still the bare intent (the
- * write after the close was lost), by shape: the
- * earliest batch written after the close started whose every entry is one of
- * this digest's pages. The undo log is the only authority on what is still
- * restorable.
+ * write after the close was lost), as the earliest batch the close itself
+ * recorded as this digest's. The undo log is the only authority on what is
+ * still restorable.
  */
 export function findCloseBatch(
-  record: Pick<DigestRecord, "items">,
+  record: Pick<DigestRecord, "id">,
   close: DigestActionRecord,
   log: readonly UndoBatch[],
-  opts: NormalizeOpts,
 ): UndoBatch | null {
   if (close.batchId !== undefined) return log.find((b) => b.id === close.batchId) ?? null;
   // A finished record without a batch closed nothing; only the intent record,
-  // whose follow-up write was lost, is looked for by shape. Otherwise a later
-  // agent close of the same pages would be offered as this digest's Undo.
+  // whose follow-up write was lost, is looked for.
   if (close.at !== undefined) return null;
-  const pages = new Set(
-    record.items.map((item) => urlKey(item.url, opts)).filter((k) => k !== null),
-  );
-  const matches = log.filter(
-    (b) =>
-      b.closedAt >= close.startedAt &&
-      b.entries.length > 0 &&
-      b.entries.every((e) => pages.has(urlKey(e.url, opts) ?? "")),
-  );
+  const matches = log.filter((b) => b.digestId === record.id && b.closedAt >= close.startedAt);
   return matches.reduce<UndoBatch | null>(
     (best, b) => (best === null || b.closedAt < best.closedAt ? b : best),
     null,
@@ -411,12 +400,11 @@ export interface DigestUndoState {
 
 /** The newest close batch that still has anything to reopen, or null. */
 export function digestUndoState(
-  record: Pick<DigestRecord, "items" | "closes">,
+  record: Pick<DigestRecord, "id" | "closes">,
   log: readonly UndoBatch[],
-  opts: NormalizeOpts,
 ): DigestUndoState | null {
   for (const close of record.closes) {
-    const batch = findCloseBatch(record, close, log, opts);
+    const batch = findCloseBatch(record, close, log);
     if (batch && batch.entries.length > 0) {
       return { batchId: batch.id, restorable: batch.entries.length, closedAt: batch.closedAt };
     }
@@ -823,7 +811,7 @@ export function buildDigestView(
     items,
     ...(record.top ? { top: record.top } : {}),
     ...(lastClose ? { lastClose } : {}),
-    undo: digestUndoState(record, log, opts),
+    undo: digestUndoState(record, log),
     moveUndo: moveUndoState(record),
     ...(context.fileTo ? { fileTo: context.fileTo } : {}),
   };
