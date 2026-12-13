@@ -70,7 +70,7 @@ import { clipDestinationFor, normalizeOptsFrom, type Settings } from "./storage.
 import { CLIP_ORIGINS, DOWNLOADS_REMEDY, downloadsGrant, hasOrigins } from "./permissions.js";
 import { IS_CHROME } from "./target.js";
 import { isZen } from "./browser-info.js";
-import { zenMirrorCopies, zenStandIns } from "./dedup.js";
+import { duplicateKeepers, zenMirrorCopies, zenStandIns } from "./dedup.js";
 import { closeTabs, queryAllTabs, tabUrl, undoClose } from "./tab-close.js";
 
 /**
@@ -271,6 +271,7 @@ function toBridgeTab(
   tab: browser.tabs.Tab,
   memory: ClipMemory,
   opts: NormalizeOpts,
+  keepers: ReadonlyMap<number, number>,
 ): BridgeTab | null {
   const url = tabUrl(tab);
   if (tab.id === undefined || url === undefined) return null;
@@ -294,6 +295,8 @@ function toBridgeTab(
   if (!IS_CHROME && tab.hidden === true) bridgeTab.hidden = true;
   const clipped = lookupClip(memory, url, opts);
   if (clipped) bridgeTab.clipped = clipMarkFor(clipped);
+  const keeper = keepers.get(tab.id);
+  if (keeper !== undefined) bridgeTab.dupOf = keeper;
   return bridgeTab;
 }
 
@@ -461,14 +464,19 @@ export class BridgeMethodRunner {
     // A listing of every window also lists a page once, not once per window
     // (`zenMirrorCopies`); a current-window listing has one copy of each already.
     let tabs = listed;
+    let synced: browser.tabs.Tab[] | undefined;
     if (await isZen()) {
-      const left = zenStandIns(currentWindow ? await queryAllTabs() : listed);
+      synced = currentWindow ? await queryAllTabs() : listed;
+      const left = zenStandIns(synced);
       if (!currentWindow) for (const id of zenMirrorCopies(listed, opts)) left.add(id);
       tabs = listed.filter((t) => t.id === undefined || !left.has(t.id));
     }
+    // Over the whole listing, before `query` and `limit`, so a duplicate names
+    // its keeper even when the keeper is filtered out of what is returned.
+    const keepers = duplicateKeepers(tabs, opts, synced);
     const memory = await loadClipMemory();
     const mapped = tabs
-      .map((tab) => toBridgeTab(tab, memory, opts))
+      .map((tab) => toBridgeTab(tab, memory, opts, keepers))
       .filter((t): t is BridgeTab => t !== null);
     // `groupBy` counts every match, so truncating here would corrupt the counts.
     // Gullet does the grouping, over every browser at once — and the full list

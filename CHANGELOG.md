@@ -28,6 +28,10 @@ All notable changes to Tabglutton are documented here.
   20,000 characters of markdown by default, cut on a paragraph or line break, and says so with
   `truncated` and the page's full length; an agent that wants the whole of one page passes a
   larger `maxChars`. Before, a long YouTube transcript arrived whole.
+- **An agent knows which tabs are duplicates, and which copy stays.** Each duplicate in an
+  agent's tab list names the tab Dedup would keep in its place, worked out over every tab with
+  the same rule Dedup uses, so an agent no longer proposes closing a "group of duplicates" that
+  has no copy left to keep. The per-site summary also counts pinned and already-clipped tabs.
 
 ### Fixes
 

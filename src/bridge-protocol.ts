@@ -666,6 +666,15 @@ export interface BridgeTab {
    * a note was written, never that one is on disk right now. See {@link ClipMark}.
    */
   clipped?: ClipMark;
+  /**
+   * Present on a duplicate: the id of the tab holding the same page that Dedup
+   * would keep (pinned, then active, then the clean address, then the most
+   * recent). Computed over the whole listing before `query` and `limit`, so the
+   * keeper may fall outside the tabs returned. Keepers carry nothing, and
+   * absent means "not known to be a duplicate", which an older extension never
+   * says.
+   */
+  dupOf?: number;
 }
 
 /**
@@ -742,6 +751,10 @@ export interface TabDomainGroup {
   tabs: number;
   /** How many of them are unloaded, so `tabs_load` is needed before reading. */
   discarded: number;
+  /** How many are pinned. Omitted when none is, or the extension did not say. */
+  pinned?: number;
+  /** How many carry `clipped`. Omitted when none does, or the extension did not say. */
+  clipped?: number;
   /** Most recent `lastAccessed` in the group. Omitted when none reported one. */
   newest?: number;
 }
@@ -852,6 +865,8 @@ export function groupTabsByDomain(tabs: BridgeTab[], limit: number): TabsListGro
     }
     group.tabs += 1;
     if (tab.discarded) group.discarded += 1;
+    if (tab.pinned) group.pinned = (group.pinned ?? 0) + 1;
+    if (tab.clipped) group.clipped = (group.clipped ?? 0) + 1;
     if (tab.lastAccessed !== undefined && tab.lastAccessed > (group.newest ?? -1)) {
       group.newest = tab.lastAccessed;
     }

@@ -84,6 +84,15 @@ describe("renderTabs()", () => {
     expect(view.tabs[2]).not.toHaveProperty("clipped");
   });
 
+  test("passes dupOf through, and only on a duplicate", () => {
+    const view = renderTabs([
+      makeTab({ id: 1, url: "https://a.test/" }),
+      makeTab({ id: 2, url: "https://a.test/", dupOf: 1 }),
+    ]);
+    expect(view.tabs[0]).not.toHaveProperty("dupOf");
+    expect(view.tabs[1]?.dupOf).toBe(1);
+  });
+
   test("keeps windowId per tab once a listing spans two windows", () => {
     const view = renderTabs([
       makeTab({ id: 1, url: "https://a.test/", windowId: 7 }),

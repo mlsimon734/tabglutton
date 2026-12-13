@@ -147,8 +147,9 @@ export const GULLET_TOOLS: readonly McpTool[] = [
       `**On Zen, a listing covers the active workspace only.** Tabs in other workspaces are not returned at all — not flagged, absent — so \`matched\` counts that workspace, not the browser. Never tell the user how many tabs they have "in total" from this; say which workspace you looked at. Switching workspace changes the answer completely. With two Zen windows each page is listed once, though Zen keeps a copy in every window: its blank stand-in is left out, and copies that agree on its address are one row. Closing that id closes the page in every window. A page whose copies disagree (one still shows an address the page has left) is listed once per copy.\n\n` +
       `Titles longer than ${TAB_TITLE_MAX} characters are clipped with a trailing "…", and URLs are shortened (tracking parameters and \`www.\` dropped). \`query\` always matches against the **full** title and URL, so a term that was clipped away still finds its tab. Use tab_read for a tab's real content.\n\n` +
       `Already-filed pages carry \`clipped\`, from Tabglutton's own memory of what it has clipped — keyed by normalized URL, so it marks a page reached from a different link too. \`"launched"\` means the note was handed over without error; \`"verified"\` means something that can see the filesystem saw it land. **Neither says a note is on disk now** — notes get moved and deleted, and pages filed before this memory existed carry nothing at all. Treat it as a reason to skip tab_read, not as licence to close: ask the user first, as with any close.\n\n` +
+      `A duplicate carries \`dupOf\`: the id of the tab holding the same page that Tabglutton's Dedup would keep (pinned, then active, then the address without tracking params, then the most recent). It is worked out over every tab before \`query\` and \`limit\`, so the keeper may not be in your result. Only a tab with \`dupOf\` has a surviving copy: never treat tabs as duplicates of each other on your own reading of their URLs. No \`dupOf\` means not known to be a duplicate (an older extension never sends it).\n\n` +
       `Backlogs are large, so this returns the ${TABS_LIST_DEFAULT_LIMIT} most recently accessed tabs by default and reports \`matched\` (how many the filter actually hit) plus \`truncated: true\` when there were more. Narrow with \`query\` rather than raising \`limit\` — a full listing of a thousand tabs will not fit in your context.\n\n` +
-      `Start a triage run with \`groupBy: "domain"\`: it returns one row per domain with tab and discarded counts instead of any tabs, which is a few hundred bytes for the whole backlog and tells you what to pass as \`query\` next.`,
+      `Start a triage run with \`groupBy: "domain"\`: it returns one row per domain with tab, discarded, pinned and clipped counts instead of any tabs, which is a few hundred bytes for the whole backlog and tells you what to pass as \`query\` next.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -174,7 +175,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
           type: "string",
           enum: ["domain"],
           description:
-            "Return per-domain counts instead of tabs: { domain, tabs, discarded, newest }, most tabs first. Honours query, so you can count one slice of the backlog. Answers with `domains` (distinct domains matched) and `matched` (tabs behind them). The cheap first call for triaging a backlog you have not seen.",
+            "Return per-domain counts instead of tabs: { domain, tabs, discarded, pinned, clipped, newest }, most tabs first; pinned and clipped are omitted when zero. Honours query, so you can count one slice of the backlog. Answers with `domains` (distinct domains matched) and `matched` (tabs behind them). The cheap first call for triaging a backlog you have not seen.",
         },
         scope: {
           type: "string",

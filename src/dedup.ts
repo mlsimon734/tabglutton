@@ -222,6 +222,29 @@ export function groupDuplicates<T extends DedupTab>(
 }
 
 /**
+ * Each duplicate's keeper, by tab id: the tab Dedup would close, mapped to the
+ * one it would keep. Keepers themselves are absent, and so is every tab with no
+ * duplicate. The same `groupDuplicates` and `pickKeeper` Dedup runs, so an
+ * agent told `dupOf` is told exactly what a Dedup press would do, and never
+ * pairs a page with copies it does not have (#117).
+ */
+export function duplicateKeepers<T extends DedupTab>(
+  tabs: T[],
+  opts: NormalizeOpts,
+  syncedWindows?: readonly SyncedTab[],
+): Map<number, number> {
+  const keepers = new Map<number, number>();
+  for (const group of groupDuplicates(tabs, opts, syncedWindows)) {
+    const keeper = pickKeeper(group.tabs, opts);
+    if (keeper.id === undefined) continue;
+    for (const tab of group.tabs) {
+      if (tab !== keeper && tab.id !== undefined) keepers.set(tab.id, keeper.id);
+    }
+  }
+  return keepers;
+}
+
+/**
  * The copy of a duplicate set that Dedup keeps: a pinned tab (a Zen essential
  * among them) before any other, then the one in front of the user, then a
  * clean address over one carrying a click's tracking params, then the one used

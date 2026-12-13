@@ -400,6 +400,20 @@ describe("groupTabsByDomain()", () => {
     expect(result.truncated).toBeUndefined();
   });
 
+  test("counts pinned and clipped tabs, and omits a count of none", () => {
+    const [x, other] = groupTabsByDomain(
+      [
+        makeTab({ id: 1, url: "https://x.com/a", pinned: true, clipped: "launched" }),
+        makeTab({ id: 2, url: "https://x.com/b", clipped: "verified" }),
+        makeTab({ id: 3, url: "https://y.com/" }),
+      ],
+      10,
+    ).groups;
+    expect(x).toMatchObject({ domain: "x.com", pinned: 1, clipped: 2 });
+    expect(other).not.toHaveProperty("pinned");
+    expect(other).not.toHaveProperty("clipped");
+  });
+
   test("omits newest when no tab in the group reported one", () => {
     const [group] = groupTabsByDomain([makeTab({ id: 1, url: "https://q/" })], 10).groups;
     expect(group).not.toHaveProperty("newest");

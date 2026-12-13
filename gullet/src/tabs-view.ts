@@ -41,6 +41,8 @@ export interface RenderedTab {
   windowId?: number;
   /** `"launched"` or `"verified"` on a page the extension remembers filing. */
   clipped?: ClipMark;
+  /** The id of the tab Dedup would keep in this one's place. */
+  dupOf?: number;
 }
 
 export interface RenderedTabs {
@@ -86,6 +88,7 @@ export function renderTabs(
     // and "a note was seen on disk" are different claims, and an agent deciding
     // whether to re-read a page is entitled to know which one it has.
     if (tab.clipped) out.clipped = tab.clipped;
+    if (typeof tab.dupOf === "number") out.dupOf = tab.dupOf;
     if (shared === undefined && tab.windowId !== undefined) out.windowId = tab.windowId;
     return out;
   });

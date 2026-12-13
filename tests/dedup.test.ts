@@ -1,5 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import {
+  duplicateKeepers,
   groupDuplicates,
   pickKeeper,
   zenMirrorCopies,
@@ -435,5 +436,26 @@ describe("zenMirrorCopies", () => {
       makeTab({ id: 2, windowId: 2, index: 2, url: "https://a.com/new", lastAccessed: 1 }),
     ];
     expect(zenMirrorCopies(tabs, {}).size).toBe(0);
+  });
+});
+
+describe("duplicateKeepers", () => {
+  test("maps every duplicate to the copy Dedup keeps, and leaves keepers and singles out", () => {
+    const tabs = [
+      makeTab({ id: 1, index: 0, url: "https://a.com/x?utm_source=feed", lastAccessed: 9 }),
+      makeTab({ id: 2, index: 1, url: "https://a.com/x", lastAccessed: 1 }),
+      makeTab({ id: 3, index: 2, url: "https://a.com/x", lastAccessed: 5, pinned: true }),
+      makeTab({ id: 4, index: 3, url: "https://b.com/" }),
+    ];
+    // Pinned outranks the clean address and recency.
+    expect([...duplicateKeepers(tabs, {})]).toEqual([
+      [1, 3],
+      [2, 3],
+    ]);
+  });
+
+  test("on Zen, names only the real duplicate across the measured windows", () => {
+    // Without the synced windows, copies would point at each other.
+    expect([...duplicateKeepers(ZEN_SYNCED, {}, ZEN_SYNCED)]).toEqual([[11, 28]]);
   });
 });
