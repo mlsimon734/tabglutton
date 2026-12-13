@@ -12,6 +12,9 @@ const FILES = [
   "popup/recent-panel.ts",
   "popup/devour.ts",
   "popup/popup.ts",
+  // The panel's group-move line carries an agent's topic; rows carry page titles.
+  "popup/toast.ts",
+  "popup/tab-rows.ts",
 ];
 
 function code(path: string): string {
