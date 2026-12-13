@@ -51,10 +51,11 @@ All notable changes to Tabglutton are documented here.
   open and loaded in a tab, Tabglutton fetches the PDF from inside that tab and attaches it to
   the item in Zotero. With no such tab, the agent is told to open the paper's page and try
   again. Tabglutton never opens, wakes or reloads a tab for this.
-- **An agent's read of a long page no longer fills its context.** `tab_read` returns at most
-  20,000 characters of markdown by default, cut on a paragraph or line break, and says so with
-  `truncated` and the page's full length; an agent that wants the whole of one page passes a
-  larger `maxChars`. Before, a long YouTube transcript arrived whole.
+- **An agent's read of a very long page no longer fills its context.** `tab_read` returns at
+  most 50,000 characters of markdown by default, cut on a paragraph or line break, and says so
+  with `truncated` and the page's full length; an agent that wants the whole of one page passes
+  a larger `maxChars`. A typical page still arrives whole. Before, a long YouTube transcript
+  arrived whole too.
 - **An agent knows which tabs are duplicates, and which copy stays.** Each duplicate in an
   agent's tab list names the tab Dedup would keep in its place, worked out over every tab with
   the same rule Dedup uses, so an agent no longer proposes closing a "group of duplicates" that

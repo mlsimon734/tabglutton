@@ -5,13 +5,14 @@
 import { BridgeRequestError } from "../../src/bridge-protocol.js";
 
 /**
- * Default ceiling on a read's markdown, in characters: about 5k tokens, enough
- * to judge a page by, where a 15k-word YouTube transcript (#86) used to land in
- * an agent's context whole. #79 measured reads at about 7k tokens a tab, so
- * this trims the long ones; an agent that decides a page deserves a full read
- * raises `maxChars` for that one call.
+ * Default ceiling on a read's markdown, in characters: about 12k tokens. #79
+ * measured reads at about 7k tokens a tab (roughly 28k characters), so the
+ * typical page arrives whole and only the outliers are cut, where a 15k-word
+ * YouTube transcript (#86) used to land in an agent's context whole. An agent
+ * that decides such a page deserves a full read raises `maxChars` for that
+ * one call.
  */
-export const TAB_READ_DEFAULT_MAX_CHARS = 20_000;
+export const TAB_READ_DEFAULT_MAX_CHARS = 50_000;
 
 /** Below this a read is a title and a sentence, which no triage can use. */
 export const TAB_READ_MIN_MAX_CHARS = 1_000;
