@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { normalizeUrl } from "../src/normalize.js";
+import { hasStrippedParams, normalizeUrl } from "../src/normalize.js";
 
 describe("normalizeUrl - invalid input", () => {
   test("returns null for undefined", () => {
@@ -176,5 +176,21 @@ describe("normalizeUrl - robustness", () => {
 
   test("URL with only stripped params yields no '?' separator", () => {
     expect(normalizeUrl("https://example.com/p?utm_source=x")?.includes("?")).toBe(false);
+  });
+});
+
+describe("hasStrippedParams", () => {
+  test("answers for exactly the params normalizeUrl drops", () => {
+    expect(hasStrippedParams("https://a.com/x?utm_source=n&id=3")).toBe(true);
+    expect(hasStrippedParams("https://a.com/x?fbclid=1")).toBe(true);
+    expect(hasStrippedParams("https://a.com/x?id=3")).toBe(false);
+    expect(hasStrippedParams("https://a.com/x?from=feed", { extraStripParams: ["from"] })).toBe(
+      true,
+    );
+  });
+
+  test("an unparseable or missing URL carries none", () => {
+    expect(hasStrippedParams(undefined)).toBe(false);
+    expect(hasStrippedParams("not a url")).toBe(false);
   });
 });

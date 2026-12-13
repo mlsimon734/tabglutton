@@ -5,20 +5,26 @@
 // A digest keeps three kinds of fact apart, because later work extends each
 // separately: the agent's claims (`fate`, `reason`, `quote`), what the browser
 // observed when the report arrived (`observed`, `anchor`), and what the user
-// decided (`userFate`, the recorded actions).
+// decided (`userFate`, the recorded actions). A fourth, `route`, is what Gullet
+// wrote to disk for the item, recorded only from Gullet's own report.
 
 import {
   asRecord,
   DIGEST_FATES,
+  DIGEST_ROUTE_FAILURES,
   digestCounts,
+  digestTopicProblem,
   DIGEST_UNREADABLE,
+  fateHasLine,
   tabDomain,
   type DigestFate,
+  type DigestLineOutcome,
   type DigestMirrorState,
   type DigestNoteItem,
   type DigestNoteSource,
   type DigestReportParams,
   type DigestReporter,
+  type DigestRoute,
 } from "./bridge-protocol.js";
 import type { DigestReceipt } from "./digest-receipt.js";
 import type { TabPosition } from "./move-to-top.js";
@@ -29,13 +35,14 @@ import type { UndoBatch } from "./undo-log.js";
 export { digestCounts };
 
 export const DIGESTS_KEY = "digests";
-export const DIGEST_STORE_VERSION = 1;
+/** 2: the route fates (0.5.5). A version 1 store is migrated on read (`migrateV1Fate`). */
+export const DIGEST_STORE_VERSION = 2;
 /**
  * A digest is useful for days, not months; history is the fate ledger's job
  * (#80). At the 200 KB parse cap this bounds the key near 2 MB.
  */
 export const DIGEST_RETENTION = 10;
-/** The popup's "Digest ready" line stops offering a digest this old. */
+/** The popup's digest line and the view switch's badge stop announcing a digest this old. */
 export const DIGEST_FRESH_MS = 7 * 24 * 60 * 60 * 1000;
 /** Close batches remembered per digest, newest first. The undo log holds the truth. */
 const CLOSE_HISTORY = 5;
@@ -61,6 +68,12 @@ export interface DigestItemRecord extends DigestNoteItem {
   observed: DigestObserved;
   /** The user moved the row. `effectiveFate` is this, else the agent's `fate`. */
   userFate?: DigestFate;
+  /**
+   * The line Gullet wrote for the agent's `fate` (`note` or `track`), or why it
+   * could not. Absent: not attempted. It belongs to the agent's fate, so it
+   * never vouches for a row the user moved into another routed section.
+   */
+  route?: DigestRoute;
 }
 
 /**
@@ -77,7 +90,17 @@ export type DigestItemOutcome =
   | "gone"
   | "ambiguous"
   | "changed"
-  | "failed";
+  | "failed"
+  | "no-line"
+  | "line-failed"
+  | "not-saved";
+
+/**
+ * Why a row's route holds it open whatever its tab is doing: a `note` row
+ * whose line Gullet has not written (`no-line`) or could not (`line-failed`),
+ * and a `readwise` row the agent did not say it saved (`not-saved`).
+ */
+export type DigestGate = Extract<DigestItemOutcome, "no-line" | "line-failed" | "not-saved">;
 
 export interface DigestActionRecord {
   /** Written before the browser is touched, so a lost write after it is recoverable. */
@@ -85,6 +108,8 @@ export interface DigestActionRecord {
   at?: number;
   /** The undo batch a close wrote. Undo state is read from the undo log, not from here. */
   batchId?: string;
+  /** The section whose button this was. Absent on a version 1 close: the Close section. */
+  fate?: DigestFate;
   outcomes: Array<{ index: number; outcome: DigestItemOutcome }>;
 }
 
@@ -114,7 +139,7 @@ export interface DigestRecord {
   reporter: DigestReporter;
   sitting: DigestNoteSource["sitting"];
   items: DigestItemRecord[];
-  /** First render in the panel; turns the popup's line off. */
+  /** First render in the panel: the review's start, and "ready" becomes "not acted on". */
   openedAt?: number;
   /** The latest Move to top. */
   top?: DigestMoveRecord;
@@ -129,11 +154,84 @@ export interface DigestStore {
   digests: DigestRecord[];
 }
 
-/** The two bulk actions. File is deferred (#96); could-not-read has none. */
+/** The two bulk actions, by what they do to a tab. */
 export type DigestAction = "top" | "close";
 
-export function actionFate(action: DigestAction): DigestFate {
-  return action === "top" ? "worth-it" : "close";
+/**
+ * What a section's button does: Track moves its tabs to the top and never
+ * closes them; Readwise, Note and Close close theirs, behind the route gate;
+ * Could not read has no button.
+ */
+export function sectionAction(fate: DigestFate): DigestAction | null {
+  switch (fate) {
+    case "track":
+      return "top";
+    case "readwise":
+    case "note":
+    case "close":
+      return "close";
+    case "could-not-read":
+      return null;
+  }
+}
+
+/**
+ * Why the row's route holds it open in the section it sits in, or null. Pure
+ * and per row: a `note` row closes only once its own line is written — the
+ * agent proposed `note` and Gullet wrote it — and a `readwise` row only on the
+ * agent's `saved`. A row the user moved into either has neither, so it stays
+ * open, and the gate says why.
+ */
+export function routeGate(
+  item: Pick<DigestItemRecord, "fate" | "userFate" | "route" | "readwise">,
+): DigestGate | null {
+  const fate = effectiveFate(item);
+  if (fate === "note") {
+    if (item.fate !== "note" || item.route === undefined) return "no-line";
+    return item.route.state === "written" ? null : "line-failed";
+  }
+  if (fate === "readwise") return item.readwise === "saved" ? null : "not-saved";
+  return null;
+}
+
+/**
+ * The line on disk a row has left behind: written for the agent's fate, which
+ * the user has since moved the row out of. The line stays where it is — nothing
+ * here edits a note — and the panel says so.
+ */
+export function lineLeftBehind(
+  item: Pick<DigestItemRecord, "fate" | "userFate" | "route">,
+): string | null {
+  if (item.route?.state !== "written") return null;
+  return effectiveFate(item) === item.fate ? null : item.route.file;
+}
+
+/** Record Gullet's line outcomes on the items they name. Unknown or unrouted indices are ignored. */
+export function withRoutes(
+  record: DigestRecord,
+  lines: readonly DigestLineOutcome[],
+  at: number,
+): DigestRecord {
+  const items = record.items.map((item, index) => {
+    const line = lines.find((l) => l.index === index);
+    if (!line || !fateHasLine(item.fate)) return item;
+    // A written line is the fact; a later failure to re-find it (a retry
+    // against a moved vault) does not unwrite it.
+    if (item.route?.state === "written" && line.state === "failed") return item;
+    const route: DigestRoute =
+      line.state === "written"
+        ? { state: "written", file: line.file, ...(line.created ? { created: true } : {}), at }
+        : { state: "failed", reason: line.reason, at };
+    return { ...item, route };
+  });
+  return { ...record, items };
+}
+
+/** The agent's `note` and `track` items whose line is not yet written. */
+export function routesDue(record: Pick<DigestRecord, "items">): number[] {
+  return record.items.flatMap((item, index) =>
+    fateHasLine(item.fate) && item.route?.state !== "written" ? [index] : [],
+  );
 }
 
 export function effectiveFate(item: Pick<DigestItemRecord, "fate" | "userFate">): DigestFate {
@@ -322,18 +420,28 @@ export function exclusionFor(tab: LiveTab, action: DigestAction): DigestItemOutc
   return null;
 }
 
-/** Plan one section's action against a fresh listing. The plan is what the button reported. */
+/**
+ * Plan one section's action against a fresh listing. The plan is what the
+ * button reported. A row its route holds open is skipped with the gate's
+ * reason before its tab is looked for.
+ */
 export function planDigestAction(
   record: Pick<DigestRecord, "items">,
-  action: DigestAction,
+  fate: DigestFate,
   live: readonly LiveTab[],
   opts: NormalizeOpts,
 ): DigestPlan {
-  const fate = actionFate(action);
-  const resolutions = resolveDigestItems(record.items, live, opts);
   const plan: DigestPlan = { targets: [], skipped: [] };
+  const action = sectionAction(fate);
+  if (action === null) return plan;
+  const resolutions = resolveDigestItems(record.items, live, opts);
   record.items.forEach((item, index) => {
     if (effectiveFate(item) !== fate) return;
+    const gate = routeGate(item);
+    if (gate) {
+      plan.skipped.push({ index, outcome: gate });
+      return;
+    }
     const r = resolutions[index];
     if (!r || r.kind === "gone" || r.kind === "ambiguous") {
       plan.skipped.push({ index, outcome: r?.kind ?? "gone" });
@@ -371,31 +479,20 @@ export function recheckTarget(
 /**
  * The undo batch a close wrote, found in the undo log. By id when the digest
  * recorded one; otherwise, only while the record is still the bare intent (the
- * write after the close was lost), by shape: the
- * earliest batch written after the close started whose every entry is one of
- * this digest's pages. The undo log is the only authority on what is still
- * restorable.
+ * write after the close was lost), as the earliest batch the close itself
+ * recorded as this digest's. The undo log is the only authority on what is
+ * still restorable.
  */
 export function findCloseBatch(
-  record: Pick<DigestRecord, "items">,
+  record: Pick<DigestRecord, "id">,
   close: DigestActionRecord,
   log: readonly UndoBatch[],
-  opts: NormalizeOpts,
 ): UndoBatch | null {
   if (close.batchId !== undefined) return log.find((b) => b.id === close.batchId) ?? null;
   // A finished record without a batch closed nothing; only the intent record,
-  // whose follow-up write was lost, is looked for by shape. Otherwise a later
-  // agent close of the same pages would be offered as this digest's Undo.
+  // whose follow-up write was lost, is looked for.
   if (close.at !== undefined) return null;
-  const pages = new Set(
-    record.items.map((item) => urlKey(item.url, opts)).filter((k) => k !== null),
-  );
-  const matches = log.filter(
-    (b) =>
-      b.closedAt >= close.startedAt &&
-      b.entries.length > 0 &&
-      b.entries.every((e) => pages.has(urlKey(e.url, opts) ?? "")),
-  );
+  const matches = log.filter((b) => b.digestId === record.id && b.closedAt >= close.startedAt);
   return matches.reduce<UndoBatch | null>(
     (best, b) => (best === null || b.closedAt < best.closedAt ? b : best),
     null,
@@ -404,6 +501,8 @@ export function findCloseBatch(
 
 export interface DigestUndoState {
   batchId: string;
+  /** The section whose close it was. */
+  fate: DigestFate;
   /** Entries of the batch the undo log still holds, so Undo can still reopen. */
   restorable: number;
   closedAt: number;
@@ -411,23 +510,43 @@ export interface DigestUndoState {
 
 /** The newest close batch that still has anything to reopen, or null. */
 export function digestUndoState(
-  record: Pick<DigestRecord, "items" | "closes">,
+  record: Pick<DigestRecord, "id" | "closes">,
   log: readonly UndoBatch[],
-  opts: NormalizeOpts,
 ): DigestUndoState | null {
   for (const close of record.closes) {
-    const batch = findCloseBatch(record, close, log, opts);
+    const batch = findCloseBatch(record, close, log);
     if (batch && batch.entries.length > 0) {
-      return { batchId: batch.id, restorable: batch.entries.length, closedAt: batch.closedAt };
+      return {
+        batchId: batch.id,
+        fate: close.fate ?? "close",
+        restorable: batch.entries.length,
+        closedAt: batch.closedAt,
+      };
     }
   }
   return null;
 }
 
-/** Record a close, keeping the close history short. */
+/**
+ * Record a close, keeping the close history short. A finished close with no
+ * batch took nothing and only says why; it is the first to go, so repeated
+ * presses on a section the route gate holds never push out a close whose Undo
+ * and receipt still depend on it.
+ */
 export function withClose(record: DigestRecord, entry: DigestActionRecord): DigestRecord {
-  const rest = record.closes.filter((c) => c.startedAt !== entry.startedAt);
-  return { ...record, closes: [entry, ...rest].slice(0, CLOSE_HISTORY) };
+  const closes = [entry, ...record.closes.filter((c) => c.startedAt !== entry.startedAt)];
+  while (closes.length > CLOSE_HISTORY) {
+    let drop = closes.length - 1;
+    for (let i = closes.length - 1; i > 0; i--) {
+      const c = closes[i]!;
+      if (c.at !== undefined && c.batchId === undefined) {
+        drop = i;
+        break;
+      }
+    }
+    closes.splice(drop, 1);
+  }
+  return { ...record, closes };
 }
 
 /** Record a Move to top. Only the latest is kept: its Undo is the only one offered. */
@@ -483,7 +602,7 @@ export function noteSourceFor(record: DigestRecord): DigestNoteSource {
     reporter: record.reporter,
     sitting: record.sitting,
     items: record.items.map(
-      ({ tabIdHint: _t, anchor: _a, observed: _o, userFate: _u, ...claims }) => claims,
+      ({ tabIdHint: _t, anchor: _a, observed: _o, userFate: _u, route: _r, ...claims }) => claims,
     ),
   };
 }
@@ -505,7 +624,22 @@ const OUTCOMES: ReadonlySet<string> = new Set([
   "ambiguous",
   "changed",
   "failed",
+  "no-line",
+  "line-failed",
+  "not-saved",
 ]);
+
+function isRoute(value: unknown): value is DigestRoute {
+  const o = asRecord(value);
+  if (!o || !isNum(o.at)) return false;
+  if (o.state === "written")
+    return isStr(o.file) && (o.created === undefined || o.created === true);
+  return (
+    o.state === "failed" &&
+    isStr(o.reason) &&
+    (DIGEST_ROUTE_FAILURES as readonly string[]).includes(o.reason)
+  );
+}
 
 function isItem(value: unknown): value is DigestItemRecord {
   const o = asRecord(value);
@@ -524,6 +658,11 @@ function isItem(value: unknown): value is DigestItemRecord {
       (isStr(o.unreadable) && (DIGEST_UNREADABLE as readonly string[]).includes(o.unreadable))) &&
     isNum(o.tabIdHint) &&
     (o.userFate === undefined || isFate(o.userFate)) &&
+    (o.topic === undefined || (isStr(o.topic) && digestTopicProblem(o.topic) === null)) &&
+    (o.try === undefined || o.try === true) &&
+    optStr(o.due) &&
+    (o.readwise === undefined || o.readwise === "saved") &&
+    (o.route === undefined || isRoute(o.route)) &&
     observed !== null &&
     typeof observed.open === "boolean" &&
     optNum(observed.lastAccessed) &&
@@ -539,6 +678,7 @@ function isAction(value: unknown): value is DigestActionRecord {
     isNum(o.startedAt) &&
     optNum(o.at) &&
     optStr(o.batchId) &&
+    (o.fate === undefined || isFate(o.fate)) &&
     Array.isArray(o.outcomes) &&
     o.outcomes.every((x) => {
       const r = asRecord(x);
@@ -626,9 +766,37 @@ function isRecord(value: unknown): value is DigestRecord {
 }
 
 /**
+ * A version 1 fate in version 2's terms: the shortlist (`worth-it`) is what is
+ * tracked, reference (`file`) is what gets a note. A migrated `note` row has no
+ * line, so the route gate keeps it open.
+ */
+export function migrateV1Fate(fate: unknown): unknown {
+  return fate === "worth-it" ? "track" : fate === "file" ? "note" : fate;
+}
+
+function migrateV1Record(value: unknown): unknown {
+  const o = asRecord(value);
+  if (!o || !Array.isArray(o.items)) return value;
+  return {
+    ...o,
+    items: o.items.map((raw) => {
+      const item = asRecord(raw);
+      if (!item) return raw;
+      const { userFate, ...rest } = item;
+      return {
+        ...rest,
+        fate: migrateV1Fate(item.fate),
+        ...(userFate === undefined ? {} : { userFate: migrateV1Fate(userFate) }),
+      };
+    }),
+  };
+}
+
+/**
  * Storage is user-editable and survives upgrades, so every field is checked.
- * A record that fails is dropped whole rather than half-trusted. An unknown
- * version yields nothing, and says which version it was — never what was in it.
+ * A record that fails is dropped whole rather than half-trusted. Version 1 is
+ * migrated (`migrateV1Fate`); any other unknown version yields nothing, and
+ * says which version it was — never what was in it.
  */
 export function parseDigestStore(raw: unknown): {
   digests: DigestRecord[];
@@ -636,10 +804,11 @@ export function parseDigestStore(raw: unknown): {
 } {
   if (raw === undefined) return { digests: [] };
   const obj = asRecord(raw);
-  if (!obj || obj.v !== DIGEST_STORE_VERSION) {
+  if (!obj || (obj.v !== DIGEST_STORE_VERSION && obj.v !== 1)) {
     return { digests: [], unknownVersion: obj ? obj.v : typeof raw };
   }
-  const list = Array.isArray(obj.digests) ? obj.digests.filter(isRecord) : [];
+  const stored = Array.isArray(obj.digests) ? obj.digests : [];
+  const list = (obj.v === 1 ? stored.map(migrateV1Record) : stored).filter(isRecord);
   // 0.5.0's Keep in a group left a `keep` record; there is nothing to undo or
   // show from it now, so it is dropped rather than carried along.
   const current = list.map((d) => {
@@ -675,6 +844,17 @@ export interface DigestItemView {
   interest?: string;
   link?: string;
   unreadable?: DigestItemRecord["unreadable"];
+  topic?: string;
+  try?: true;
+  due?: string;
+  /** The agent's claim that it saved the page to Readwise. Never checked. */
+  readwise?: "saved";
+  /** What Gullet did with the line for the agent's fate. */
+  route?: DigestRoute;
+  /** Why this row's route holds it open in its current section. */
+  gate?: DigestGate;
+  /** The file a line was written to for a fate the row has been moved out of. */
+  lineLeftBehind?: string;
   /** Where the item's tab is now: found (exactly or by a unique URL), gone, or refused. */
   live: "open" | "gone" | "ambiguous";
   /** Set only when open. */
@@ -704,8 +884,13 @@ export interface DigestSummary {
   receivedAt: number;
   label: string;
   items: number;
-  worthIt: number;
+  track: number;
   openedAt?: number;
+  /**
+   * A Close took a tab or a Move to top moved one: the announcement's job is
+   * done. A press that did nothing (every row held, gone or pinned) is not acting.
+   */
+  acted: boolean;
 }
 
 export interface DigestView {
@@ -717,26 +902,25 @@ export interface DigestView {
   mirror: DigestMirrorState;
   items: DigestItemView[];
   top?: DigestMoveRecord;
-  lastClose?: DigestActionRecord;
+  /** Each closing section's latest close, by the section's fate. */
+  sectionCloses: Partial<Record<DigestFate, DigestActionRecord>>;
   undo: DigestUndoState | null;
   /** Tabs the latest Move to top can put back, or null when there is nothing to undo. */
   moveUndo: number | null;
-  /** Where Devour would file the File section, by the user's own setting. */
-  fileTo?: FileDestination;
   /** What the user did with the digest's closes, once a close has taken anything. */
   receipt?: DigestReceipt;
 }
 
-/** The destination the File section names. Zotero routing is per page, so it is a note, not a chip. */
-export interface FileDestination {
-  kind: "obsidian" | "file";
-  zotero: boolean;
+/** What the digest is called: the agent's label for the sitting, else its feeds, else "tabs". */
+export function digestLabel(record: Pick<DigestRecord, "sitting">): string {
+  if (record.sitting.label) return record.sitting.label;
+  if (record.sitting.sources.length > 0) return digestSources(record.sitting.sources).join(" · ");
+  return "tabs";
 }
 
-/** What the digest is called: its feeds, else the agent's label, else "tabs". */
-export function digestLabel(record: Pick<DigestRecord, "sitting">): string {
-  if (record.sitting.sources.length > 0) return record.sitting.sources.join(" · ");
-  return record.sitting.label || "tabs";
+/** The sitting's feeds as hosts, without `www.`. */
+export function digestSources(sources: readonly string[]): string[] {
+  return sources.map((s) => s.replace(/^www\./, ""));
 }
 
 export function summarizeDigest(record: DigestRecord): DigestSummary {
@@ -745,16 +929,32 @@ export function summarizeDigest(record: DigestRecord): DigestSummary {
     receivedAt: record.receivedAt,
     label: digestLabel(record),
     items: record.items.length,
-    worthIt: record.items.filter((i) => effectiveFate(i) === "worth-it").length,
+    track: record.items.filter((i) => effectiveFate(i) === "track").length,
     ...(record.openedAt !== undefined ? { openedAt: record.openedAt } : {}),
+    acted:
+      record.closes.some((c) => c.outcomes.some((o) => o.outcome === "closed")) ||
+      (record.top?.outcomes.some((o) => o.outcome === "moved") ?? false),
   };
 }
 
-/** The popup's line: the newest digest, unopened and under a week old. */
+/** Under a week old and never acted on: still worth announcing. */
+function waiting(summary: DigestSummary, now: number): boolean {
+  return !summary.acted && now - summary.receivedAt < DIGEST_FRESH_MS;
+}
+
+/**
+ * The popup's line: the newest digest, while nothing has been closed or moved
+ * from it and it is under a week old. Opening it is not acting on it, so a
+ * digest glanced at and left stays announced; the line says which it is.
+ */
 export function freshDigest(list: readonly DigestSummary[], now: number): DigestSummary | null {
   const newest = list[0];
-  if (!newest || newest.openedAt !== undefined) return null;
-  return now - newest.receivedAt < DIGEST_FRESH_MS ? newest : null;
+  return newest && waiting(newest, now) ? newest : null;
+}
+
+/** The view switch's badge: digests under a week old that nothing has been closed or moved from. */
+export function waitingDigests(list: readonly DigestSummary[], now: number): number {
+  return list.filter((d) => waiting(d, now)).length;
 }
 
 export function buildDigestView(
@@ -762,15 +962,26 @@ export function buildDigestView(
   live: readonly LiveTab[],
   log: readonly UndoBatch[],
   opts: NormalizeOpts,
-  context: { facts?: readonly PageFacts[]; fileTo?: FileDestination } = {},
+  context: { facts?: readonly PageFacts[] } = {},
 ): DigestView {
   const resolutions = resolveDigestItems(record.items, live, opts);
-  const lastClose = record.closes[0];
+  const sectionCloses: Partial<Record<DigestFate, DigestActionRecord>> = {};
+  for (const close of record.closes) sectionCloses[close.fate ?? "close"] ??= close;
   const outcomeFor = (index: number, fate: DigestFate): DigestItemOutcome | undefined => {
-    // An undone move no longer describes where the tabs are.
-    const top = record.top?.undoneAt === undefined ? record.top : undefined;
-    const action = fate === "worth-it" ? top : fate === "close" ? lastClose : undefined;
-    return action?.outcomes.find((o) => o.index === index)?.outcome;
+    const action = sectionAction(fate);
+    if (action === "top") {
+      // An undone move no longer describes where the tabs are.
+      const top = record.top?.undoneAt === undefined ? record.top : undefined;
+      return top?.outcomes.find((o) => o.index === index)?.outcome;
+    }
+    if (action === null) return undefined;
+    // The newest close that took this row, whichever section ran it: a row
+    // closed from Note and then moved still reads as closed.
+    for (const close of record.closes) {
+      const hit = close.outcomes.find((o) => o.index === index);
+      if (hit) return hit.outcome;
+    }
+    return undefined;
   };
   const facts = context.facts ?? [];
   const items = record.items.map((item, index): DigestItemView => {
@@ -784,6 +995,8 @@ export function buildDigestView(
     const page: DigestPageView | undefined = read
       ? (({ tabId: _t, url: _u, ...rest }) => rest)(read)
       : undefined;
+    const gate = routeGate(item);
+    const leftBehind = lineLeftBehind(item);
     const favIconUrl = tab?.favIconUrl ?? page?.favicon;
     return {
       index,
@@ -797,6 +1010,13 @@ export function buildDigestView(
       ...(item.interest ? { interest: item.interest } : {}),
       ...(item.link ? { link: item.link } : {}),
       ...(item.unreadable ? { unreadable: item.unreadable } : {}),
+      ...(item.topic ? { topic: item.topic } : {}),
+      ...(item.try ? { try: true as const } : {}),
+      ...(item.due ? { due: item.due } : {}),
+      ...(item.readwise ? { readwise: item.readwise } : {}),
+      ...(item.route ? { route: item.route } : {}),
+      ...(gate ? { gate } : {}),
+      ...(leftBehind ? { lineLeftBehind: leftBehind } : {}),
       live: tab ? "open" : r.kind === "ambiguous" ? "ambiguous" : "gone",
       ...(tab ? { tabId: tab.id } : {}),
       pinned: tab?.pinned ?? false,
@@ -822,10 +1042,9 @@ export function buildDigestView(
     mirror: record.mirror,
     items,
     ...(record.top ? { top: record.top } : {}),
-    ...(lastClose ? { lastClose } : {}),
-    undo: digestUndoState(record, log, opts),
+    sectionCloses,
+    undo: digestUndoState(record, log),
     moveUndo: moveUndoState(record),
-    ...(context.fileTo ? { fileTo: context.fileTo } : {}),
   };
 }
 

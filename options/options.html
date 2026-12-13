@@ -9,20 +9,460 @@
     <div class="surface">
       <header class="page-header">
         <span id="logo-mark" class="logo-mark" aria-hidden="true"></span>
-        <div class="header-text">
-          <h1 class="title">Tabglutton</h1>
-        </div>
-        <p id="status" class="status" aria-live="polite"></p>
+        <h1 class="title">Tabglutton</h1>
+        <p id="status" class="save-status" aria-live="polite"></p>
       </header>
 
-      <section>
-        <h2 class="section-title">Deduplication</h2>
+      <section id="clips" aria-labelledby="h-clips">
+        <h2 class="section-heading" id="h-clips">Where pages go</h2>
+        <p class="section-intro">
+          <strong>Devour</strong> reads each selected tab, files it as a markdown note with
+          frontmatter, then closes the tab. An agent filing a tab uses the same choice.
+        </p>
+
+        <div class="setting block">
+          <div class="setting-text">
+            <strong id="destinationLabel">Destination</strong>
+            <small>
+              Tabglutton can't tell a refused <code>obsidian://</code> handoff from a successful
+              one, so it never switches for you.
+            </small>
+          </div>
+          <div
+            class="setting-control radio-stack"
+            role="radiogroup"
+            aria-labelledby="destinationLabel"
+          >
+            <label class="radio-card">
+              <input type="radio" name="clipDestination" value="obsidian" />
+              <span class="radio-card-body">
+                <strong>Obsidian vault</strong>
+                <small
+                  >Hands each note to Obsidian through its <code>obsidian://</code> link.</small
+                >
+              </span>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="clipDestination" value="file" />
+              <span class="radio-card-body">
+                <strong>Markdown files</strong>
+                <small>
+                  Saves the same note into your browser's download folder. No Obsidian needed; open
+                  the files in any editor.
+                </small>
+              </span>
+            </label>
+            <!-- Never `hidden`: a role="status" that is hidden until it has
+                 text is not a live region when the text arrives. Empty, it
+                 collapses to nothing (see the :empty rule in controls.css). -->
+            <p id="downloadsWarning" class="field-warning" role="status"></p>
+          </div>
+        </div>
+
+        <div class="setting block" id="obsidianVaultBlock">
+          <div class="setting-text">
+            <label for="obsidianVault"><strong>Vault name</strong></label>
+            <small>Exactly as Obsidian's vault switcher shows it, not a path.</small>
+          </div>
+          <div class="setting-control">
+            <input type="text" id="obsidianVault" class="field" placeholder="My Vault" />
+            <p id="vaultWarning" class="field-warning" role="status" hidden></p>
+          </div>
+        </div>
+
+        <div class="setting block">
+          <div class="setting-text">
+            <label for="clippingsBaseFolder"><strong>Clippings folder</strong></label>
+            <small>
+              Inside your vault, or inside your download folder for Markdown files. Site rules add a
+              subfolder per site, such as <code>Clippings/GitHub</code>. Empty means
+              <code>Clippings</code>.
+            </small>
+          </div>
+          <div class="setting-control">
+            <input type="text" id="clippingsBaseFolder" class="field" placeholder="Clippings" />
+          </div>
+        </div>
+
+        <div class="setting block" id="clipModeBlock">
+          <div class="setting-text">
+            <strong id="clipModeLabel">Handoff to Obsidian</strong>
+          </div>
+          <div
+            class="setting-control radio-stack"
+            role="radiogroup"
+            aria-labelledby="clipModeLabel"
+          >
+            <label class="radio-card">
+              <input type="radio" name="clipMode" value="clipboard" />
+              <span class="radio-card-body">
+                <strong>Through the clipboard</strong>
+                <small>
+                  Recommended. Copies the note and tells Obsidian to read it, so any length works.
+                  Needs Obsidian 1.7 or later.
+                </small>
+              </span>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="clipMode" value="legacy-uri" />
+              <span class="radio-card-body">
+                <strong>Inside the link</strong>
+                <small>
+                  For Obsidian 1.6.7 and earlier. Puts the note in an <code>obsidian://new</code>
+                  link, where long pages can be cut short or fail without a word.
+                </small>
+              </span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section id="rules" aria-labelledby="h-rules">
+        <h2 class="section-heading" id="h-rules">Site rules</h2>
+        <p class="section-intro">
+          Standing decisions for sites you meet constantly. The first rule that matches, top to
+          bottom, decides what Devour does with a tab: file it into a subfolder, keep it open, close
+          it without saving, or send it to Zotero. Patterns ignore case, <code>www.</code> and
+          tracking parameters, and can pin a path: <code>github.com</code> takes the whole site,
+          <code>reddit.com/r/rust</code> just that corner. A rule shows on its tabs before Devour
+          runs, and one that names a tab group is what the full view's <strong>Group</strong>
+          writes into the tab strip.
+        </p>
+        <ul id="rulesList" class="rules-list"></ul>
+        <button type="button" id="ruleAdd" class="rules-add">Add rule</button>
+
+        <div class="setting block">
+          <div class="setting-text">
+            <label for="groupingSkipList"><strong>Never group these sites</strong></label>
+            <small>
+              Group leaves matching tabs where they are, whatever the rules say. Comma-separated,
+              same patterns as a rule. Pinned tabs are always left alone, since grouping would unpin
+              them.
+            </small>
+          </div>
+          <div class="setting-control">
+            <input
+              type="text"
+              id="groupingSkipList"
+              class="field"
+              placeholder="e.g. mail.google.com, calendar.google.com"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section id="papers" aria-labelledby="h-papers">
+        <h2 class="section-heading" id="h-papers">Papers</h2>
+        <p class="section-intro">
+          Pages that carry citation data, such as arXiv, OpenReview, journals and proceedings, can
+          go to Zotero with their PDFs. Everything else goes where your other pages go.
+        </p>
 
         <div class="setting">
           <div class="setting-text">
-            <strong>Strip URL fragment</strong>
+            <label for="zoteroRoutingEnabled"><strong>Send papers to Zotero</strong></label>
             <small>
-              Treat <code>page#a</code> and <code>page#b</code> as the same URL when finding
+              Needs Zotero 10 or later running on this computer, with “Allow other applications on
+              this computer to communicate with Zotero” on in its Advanced settings.
+            </small>
+          </div>
+          <div class="setting-control">
+            <label class="switch">
+              <input type="checkbox" id="zoteroRoutingEnabled" />
+              <span class="switch-track" aria-hidden="true">
+                <span class="switch-thumb"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Never `hidden`, for the same live-region reason as the downloads warning. -->
+        <p id="zoteroWarning" class="field-warning setting-note" role="status"></p>
+
+        <div class="setting">
+          <div class="setting-text">
+            <strong>Connection</strong>
+            <small>
+              Zotero asks once, in its own window. Choose Always Allow: one-time approval covers a
+              single write, and filing a paper takes several.
+            </small>
+            <p id="zoteroStatus" class="status-line" data-tone="off" role="status">
+              Not connected.
+            </p>
+          </div>
+          <div class="setting-control">
+            <button type="button" id="zoteroConnect">Connect to Zotero</button>
+          </div>
+        </div>
+
+        <div class="setting block">
+          <div class="setting-text">
+            <label for="zoteroCollection"><strong>Collection</strong></label>
+            <small>
+              A top-level collection, made the first time a paper needs it. Empty files into My
+              Library.
+            </small>
+          </div>
+          <div class="setting-control">
+            <input
+              type="text"
+              id="zoteroCollection"
+              class="field"
+              placeholder="My Library"
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section id="agent" aria-labelledby="h-agent">
+        <h2 class="section-heading" id="h-agent">Agent bridge</h2>
+        <p class="section-intro">
+          Lets a coding agent such as Claude Code or Codex work through your tabs: read them, file
+          them where Devour would, close them, and send you a digest to review in the full view.
+          Every close it makes is listed in Recent with an Undo. It cannot click, type, or open a
+          page you did not open. It connects through
+          <a
+            href="https://github.com/mlsimon734/tabglutton/tree/main/gullet#readme"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Gullet</a
+          >, Tabglutton's agent connector, over a socket on this computer that only a program
+          holding your token can use.
+        </p>
+
+        <div class="setting">
+          <div class="setting-text">
+            <label for="bridgeEnabled"><strong>Turn on the bridge</strong></label>
+            <small>While on, Tabglutton looks for Gullet every 30 seconds.</small>
+          </div>
+          <div class="setting-control">
+            <label class="switch">
+              <input type="checkbox" id="bridgeEnabled" />
+              <span class="switch-track" aria-hidden="true">
+                <span class="switch-thumb"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+        <!-- Never `hidden`: the refusal lands here while the steps below are. -->
+        <p id="bridgeWarning" class="field-warning setting-note" role="status"></p>
+
+        <div id="bridgeDetails">
+          <ol class="setup-steps">
+            <li class="setup-step">
+              <div class="setting-text">
+                <label for="bridgeToken"><strong>Your access token</strong></label>
+                <small>
+                  The secret Gullet proves it holds; it never crosses the socket. Paste one you
+                  already use to match another browser. A new token disconnects anything still using
+                  the old one.
+                </small>
+              </div>
+              <div class="field-row">
+                <!-- Masked by default: Copy does not need it visible, and this page
+                     is one a user may well have open while screen-sharing.
+                     The reveal sits inside the field, where every password input
+                     puts it, so it reads as belonging to the token rather than as a
+                     third action alongside Copy and Generate. -->
+                <div class="input-affix">
+                  <!-- Editable, not readonly: the token is a shared secret, and the
+                       other end may be where it already exists — a second browser,
+                       a machine already configured, a password manager. Generate is
+                       the convenience, not the only door. -->
+                  <input
+                    type="password"
+                    id="bridgeToken"
+                    class="field mono"
+                    placeholder="Generate or paste a token"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    autocorrect="off"
+                    spellcheck="false"
+                  />
+                  <button
+                    type="button"
+                    id="bridgeTokenReveal"
+                    class="icon affix-button"
+                    aria-pressed="false"
+                    aria-label="Reveal token"
+                    title="Reveal token"
+                  >
+                    <svg
+                      class="eye-open"
+                      viewBox="0 0 16 16"
+                      width="15"
+                      height="15"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M1 8s2.6-4.2 7-4.2S15 8 15 8s-2.6 4.2-7 4.2S1 8 1 8Z"
+                      />
+                      <circle
+                        cx="8"
+                        cy="8"
+                        r="1.9"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.4"
+                      />
+                    </svg>
+                    <svg
+                      class="eye-shut"
+                      viewBox="0 0 16 16"
+                      width="15"
+                      height="15"
+                      aria-hidden="true"
+                    >
+                      <path
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M2 5.4C3.6 7.2 5.6 8.4 8 8.4s4.4-1.2 6-3M4.4 8.1 3 10.3M8 8.8V11.3M11.6 8.1 13 10.3"
+                      />
+                    </svg>
+                  </button>
+                </div>
+                <button type="button" id="bridgeTokenCopy">Copy</button>
+                <button type="button" id="bridgeTokenGenerate">Generate</button>
+              </div>
+            </li>
+
+            <li class="setup-step">
+              <div class="setting-text">
+                <strong>Save it where Gullet looks</strong>
+                <small>
+                  Run this once in a terminal. It writes the token to
+                  <code>~/.config/tabglutton/token</code>, readable only by you, so it never goes
+                  into an agent's config.
+                </small>
+              </div>
+              <pre id="bridgeSnippet" class="snippet"><code></code></pre>
+              <button type="button" id="bridgeSnippetCopy" class="self-start">
+                Copy setup command
+              </button>
+            </li>
+
+            <li class="setup-step">
+              <div class="setting-text">
+                <strong>Add Gullet to your agent</strong>
+                <small>
+                  Your agent starts Gullet with
+                  <code id="bridgeLaunchCommand">bunx tabglutton-gullet</code>. Other MCP clients
+                  take the same command; see
+                  <a
+                    href="https://github.com/mlsimon734/tabglutton/tree/main/gullet#setup"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >Gullet's setup guide</a
+                  >.
+                </small>
+              </div>
+              <div id="agentSnippets" class="agent-snippets"></div>
+            </li>
+
+            <li class="setup-step">
+              <div class="setting-text">
+                <strong>Check it connected</strong>
+                <small>
+                  Start a new agent session. The toolbar badge shows a dot while the connection is
+                  live.
+                </small>
+                <p id="bridgeStatus" class="status-line" data-tone="off" role="status">Off.</p>
+              </div>
+            </li>
+          </ol>
+
+          <div class="setting">
+            <div class="setting-text">
+              <label for="bridgeAllowTabLoad"><strong>Let agents load unloaded tabs</strong></label>
+              <small>
+                A tab your browser unloaded to save memory has nothing left to read. With this on,
+                an agent can reload one, the only thing the bridge does <em>to</em> a page rather
+                than with it. Only tabs you opened, a few at a time.
+              </small>
+            </div>
+            <div class="setting-control">
+              <label class="switch">
+                <input type="checkbox" id="bridgeAllowTabLoad" />
+                <span class="switch-track" aria-hidden="true">
+                  <span class="switch-thumb"></span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div class="setting block">
+            <div class="setting-text">
+              <strong>Digests and notes</strong>
+              <small>
+                Gullet writes each digest as a note in your vault's <code>Digests/</code> folder,
+                and a digest's Track and Note lines into <code>Routes/</code>. Both are Gullet's to
+                change: <code>digestMirror</code> and <code>routes</code> in
+                <code>~/.config/tabglutton/config.json</code> move them or switch them off. With
+                Markdown files, give <code>digestMirror</code> an absolute folder.
+              </small>
+            </div>
+          </div>
+
+          <div class="setting block">
+            <div class="setting-text">
+              <strong id="portLabel">Port</strong>
+            </div>
+            <div class="setting-control radio-stack" role="radiogroup" aria-labelledby="portLabel">
+              <label class="radio-card">
+                <input type="radio" name="bridgePortMode" value="auto" />
+                <span class="radio-card-body">
+                  <strong>Automatic</strong>
+                  <small>
+                    Recommended. Browsers and agent sessions find each other on a short list of
+                    approved ports.
+                  </small>
+                </span>
+              </label>
+              <label class="radio-card">
+                <input type="radio" name="bridgePortMode" value="fixed" />
+                <span class="radio-card-body">
+                  <strong>Fixed port</strong>
+                  <small>Gullet must be started with the same <code>--port</code>.</small>
+                </span>
+              </label>
+              <div id="bridgeFixedPort">
+                <!-- Bounds mirror isBridgePort() in src/bridge-protocol.ts; HTML cannot
+                     import, and parsePort() re-checks on save, so this is a hint only. -->
+                <input
+                  type="number"
+                  id="bridgePort"
+                  class="field number-field"
+                  min="1024"
+                  max="65535"
+                  placeholder="4589"
+                  aria-label="Fixed bridge port"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="duplicates" aria-labelledby="h-duplicates">
+        <h2 class="section-heading" id="h-duplicates">Duplicates</h2>
+
+        <div class="setting">
+          <div class="setting-text">
+            <label for="stripFragment"><strong>Ignore the part after #</strong></label>
+            <small>
+              Treat <code>page#a</code> and <code>page#b</code> as the same page when finding
               duplicates.
             </small>
           </div>
@@ -38,40 +478,34 @@
 
         <div class="setting block">
           <div class="setting-text">
-            <strong>Extra params to strip</strong>
+            <label for="extraStripParams"><strong>More parameters to ignore</strong></label>
             <small>
-              Comma-separated. Always stripped:
-              <code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, <code>ysclid</code>,
-              <code>msclkid</code>, <code>ref</code>.
+              Comma-separated. Always ignored: <code>utm_*</code>, <code>fbclid</code>,
+              <code>gclid</code>, <code>ysclid</code>, <code>msclkid</code>, <code>ref</code>.
             </small>
           </div>
           <div class="setting-control">
-            <input type="text" id="extraStripParams" placeholder="e.g. spm, source" />
+            <input type="text" id="extraStripParams" class="field" placeholder="e.g. spm, source" />
           </div>
         </div>
 
         <div class="setting block">
           <div class="setting-text">
-            <strong>Scope</strong>
-            <small>Which tabs to consider when looking for duplicates.</small>
+            <strong id="scopeLabel">Which tabs count</strong>
           </div>
-          <div class="setting-control radio-stack">
+          <div class="setting-control radio-stack" role="radiogroup" aria-labelledby="scopeLabel">
             <label class="radio-card">
               <input type="radio" name="scope" value="hidden-false" />
               <span class="radio-card-body">
-                <strong>Active workspace (Zen)</strong>
-                <small>
-                  Only consider visible tabs. Falls back to all tabs on regular Firefox.
-                </small>
+                <strong>This workspace</strong>
+                <small>On Zen, the workspace you are in. Everywhere else, every window.</small>
               </span>
             </label>
             <label class="radio-card">
               <input type="radio" name="scope" value="current-window" />
               <span class="radio-card-body">
-                <strong>Current window only</strong>
-                <small>
-                  Use this if the workspace heuristic isn't working in your Zen build.
-                </small>
+                <strong>This window</strong>
+                <small>Only the tabs in the window you are using.</small>
               </span>
             </label>
           </div>
@@ -79,12 +513,12 @@
 
         <div class="setting">
           <div class="setting-text">
-            <strong>Notice when duplicates pile up</strong>
+            <label for="dupNoticeEnabled"><strong>Say when duplicates pile up</strong></label>
             <small>
-              Drops a small Tabglutton pill into the corner of the page you're on once the badge
-              count reaches the threshold, with a Dedup button right there. Never a system
-              notification. Shown once per pile — it comes back only after the count has dropped
-              below the threshold and climbed past it again, at most every 30 minutes.
+              Puts a small Tabglutton pill with a Dedup button in the corner of the page you are on
+              once the badge reaches the number below. Never a system notification. Once per pile:
+              it comes back only after the count drops below and climbs past again, at most every 30
+              minutes.
             </small>
           </div>
           <div class="setting-control">
@@ -99,8 +533,8 @@
 
         <div class="setting" id="dupNoticeThresholdRow">
           <div class="setting-text">
-            <strong>Threshold</strong>
-            <small>Duplicate tabs — the number on the badge — at which the notice appears.</small>
+            <label for="dupNoticeThreshold"><strong>When the badge reaches</strong></label>
+            <small>Duplicate tabs, the number on the toolbar badge.</small>
           </div>
           <div class="setting-control">
             <!-- Bounds mirror isDupNoticeThreshold() in src/dup-notice.ts; HTML cannot
@@ -108,438 +542,31 @@
             <input
               type="number"
               id="dupNoticeThreshold"
-              class="number-field"
+              class="field number-field"
               min="1"
               max="9999"
               step="1"
-              aria-label="Duplicate tabs before the notice appears"
             />
           </div>
         </div>
         <!-- Never `hidden`: a role="status" that is hidden until it has text is
              not a live region when the text arrives. Empty, it collapses to
-             nothing (see the :empty rule in options.css). -->
-        <p id="dupNoticeWarning" class="vault-warning setting-note" role="status"></p>
+             nothing (see the :empty rule in controls.css). -->
+        <p id="dupNoticeWarning" class="field-warning setting-note" role="status"></p>
       </section>
 
-      <section>
-        <h2 class="section-title">Academic papers</h2>
-        <p class="section-intro">
-          Optionally file pages that carry citation data — arXiv, OpenReview, journals and
-          conference proceedings — into Zotero, with their PDFs. Everything else goes to your clip
-          destination.
-        </p>
-
-        <div class="setting">
-          <div class="setting-text">
-            <strong>Route papers to Zotero</strong>
-            <small>
-              Needs Zotero 10 or later running on this computer, with “Allow other applications on
-              this computer to communicate with Zotero” turned on in its Advanced settings. Off by
-              default.
-            </small>
-          </div>
-          <div class="setting-control">
-            <label class="switch">
-              <input type="checkbox" id="zoteroRoutingEnabled" />
-              <span class="switch-track" aria-hidden="true">
-                <span class="switch-thumb"></span>
-              </span>
-            </label>
-          </div>
-        </div>
-
-        <div class="setting">
-          <div class="setting-text">
-            <strong>Connection</strong>
-            <small>
-              Zotero asks once, in its own window. Choose Always Allow: a one-time approval covers a
-              single write, and filing a paper takes several.
-            </small>
-          </div>
-          <div class="setting-control control-row">
-            <span id="zoteroStatus" class="pill" data-state="disabled" role="status"
-              >Not connected</span
-            >
-            <button type="button" id="zoteroConnect" class="mini-button">Connect to Zotero</button>
-          </div>
-        </div>
-
-        <div class="setting block">
-          <div class="setting-text">
-            <strong>Collection</strong>
-            <small>
-              Papers go into this top-level collection, which is created the first time it is
-              needed. Leave it empty to file into My Library.
-            </small>
-          </div>
-          <div class="setting-control">
-            <input
-              type="text"
-              id="zoteroCollection"
-              placeholder="My Library"
-              autocomplete="off"
-              autocapitalize="off"
-              autocorrect="off"
-              spellcheck="false"
-            />
-          </div>
-        </div>
-        <!-- Never `hidden`, for the same live-region reason as the notice warning above. -->
-        <p id="zoteroWarning" class="vault-warning setting-note" role="status"></p>
-      </section>
-
-      <section>
-        <h2 class="section-title">Devour</h2>
-        <p class="section-intro">
-          <strong>Devour</strong> reads each selected tab through Defuddle, files it as a markdown
-          note with frontmatter, then closes the tab.
-        </p>
-
-        <div class="setting block">
-          <div class="setting-text">
-            <strong>Destination</strong>
-            <small>
-              Where a devoured page is filed. Tabglutton cannot tell a refused
-              <code>obsidian://</code> handoff from a successful one, so it never switches on your
-              behalf — this is the choice.
-            </small>
-          </div>
-          <div class="setting-control radio-stack">
-            <label class="radio-card">
-              <input type="radio" name="clipDestination" value="obsidian" />
-              <span class="radio-card-body">
-                <strong>Obsidian vault</strong>
-                <small>Hands each note to Obsidian through its <code>obsidian://</code> URL.</small>
-              </span>
-            </label>
-            <label class="radio-card">
-              <input type="radio" name="clipDestination" value="file" />
-              <span class="radio-card-body">
-                <strong>Markdown files</strong>
-                <small>
-                  Saves the same note into your browser's download folder. No Obsidian install and
-                  no vault needed; open the files in any editor.
-                </small>
-              </span>
-            </label>
-            <!-- Never `hidden`: a role="status" that is hidden until it has
-                 text is not a live region when the text arrives. Empty, it
-                 collapses to nothing (see the :empty rule in options.css). -->
-            <p id="downloadsWarning" class="vault-warning" role="status"></p>
-          </div>
-        </div>
-
-        <div class="setting block" id="obsidianVaultBlock">
-          <div class="setting-text">
-            <strong>Obsidian vault</strong>
-            <small>
-              Vault name used by Devour, as it appears in Obsidian's vault switcher (not a path).
-            </small>
-          </div>
-          <div class="setting-control">
-            <input type="text" id="obsidianVault" placeholder="My Vault" />
-            <p id="vaultWarning" class="vault-warning" role="status" hidden></p>
-          </div>
-        </div>
-
-        <div class="setting block">
-          <div class="setting-text">
-            <strong>Clippings folder</strong>
-            <small>
-              Folder where Devour saves clipped pages — inside your vault, or inside your download
-              folder in file mode. Site rules below add per-site subfolders (e.g.
-              <code>&lt;folder&gt;/GitHub</code>). Leave blank to use <code>Clippings</code>.
-            </small>
-          </div>
-          <div class="setting-control">
-            <input type="text" id="clippingsBaseFolder" placeholder="Clippings" />
-          </div>
-        </div>
-
-        <div class="setting block" id="clipModeBlock">
-          <div class="setting-text">
-            <strong>Clipping mode</strong>
-            <small> How the page content is handed off to Obsidian. </small>
-          </div>
-          <div class="setting-control radio-stack">
-            <label class="radio-card">
-              <input type="radio" name="clipMode" value="clipboard" />
-              <span class="radio-card-body">
-                <strong>Clipboard handoff (recommended)</strong>
-                <small>
-                  Copies the note to the system clipboard and tells Obsidian to read from it. Works
-                  for arbitrarily long pages. Requires Obsidian 1.7+.
-                </small>
-              </span>
-            </label>
-            <label class="radio-card">
-              <input type="radio" name="clipMode" value="legacy-uri" />
-              <span class="radio-card-body">
-                <strong>Legacy URI</strong>
-                <small>
-                  Embeds the note in an <code>obsidian://new</code> URL. Compatible with Obsidian
-                  1.6.7 and earlier, but long pages may truncate or fail silently.
-                </small>
-              </span>
-            </label>
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <h2 class="section-title">Site rules</h2>
-        <p class="section-intro">
-          Standing decisions for sites you meet constantly. The first matching rule, top to bottom,
-          decides what Devour does with a tab: file it into a subfolder, keep it open, close it
-          without saving, or send it to Zotero. Patterns ignore case,
-          <code>www.</code>, and tracking params, and can pin a path — <code>github.com</code> takes
-          the whole site, <code>reddit.com/r/rust</code> just that corner. Every rule shows on its
-          tabs in the popup and the full view before Devour runs. A rule can also name a tab group —
-          the full view's <strong>Group</strong> button previews those and writes them into the
-          browser's own tab strip.
-        </p>
-        <ul id="rulesList" class="rules-list"></ul>
-        <button type="button" id="ruleAdd" class="mini-button rules-add">Add rule</button>
-
-        <div class="setting block">
-          <div class="setting-text">
-            <strong>Never reorder these sites</strong>
-            <small>
-              The grouping pass parks matching tabs instead of grouping them, whatever the rules
-              say. Comma-separated, same pattern shape as a rule. Pinned tabs are always left alone
-              — grouping would unpin them.
-            </small>
-          </div>
-          <div class="setting-control">
-            <input
-              type="text"
-              id="groupingSkipList"
-              placeholder="e.g. mail.google.com, calendar.google.com"
-            />
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <h2 class="section-title">Agent bridge</h2>
-        <p class="section-intro">
-          Lets a coding agent (Claude Code, Codex, any MCP client) see your open tabs and triage
-          them — read a page, file it into Obsidian, close it, undo the close. Nothing else: no
-          clicking, no typing, and no opening pages you did not open yourself. Runs over a loopback
-          socket that only a local process holding the token below can use.
-        </p>
-
-        <div class="setting">
-          <div class="setting-text">
-            <strong>Enable the bridge</strong>
-            <small>
-              While on, Tabglutton looks for a running
-              <a
-                href="https://github.com/mlsimon734/tabglutton/tree/main/gullet"
-                target="_blank"
-                rel="noopener noreferrer"
-                >Gullet</a
-              >
-              sidecar every 30 seconds. When none is running, nothing happens.
-            </small>
-          </div>
-          <div class="setting-control">
-            <label class="switch">
-              <input type="checkbox" id="bridgeEnabled" />
-              <span class="switch-track" aria-hidden="true">
-                <span class="switch-thumb"></span>
-              </span>
-            </label>
-          </div>
-        </div>
-
-        <div class="setting">
-          <div class="setting-text">
-            <strong>Let agents load unloaded tabs</strong>
-            <small>
-              A tab your browser has unloaded to save memory has no page left to read. With this on,
-              an agent can reload one so it becomes readable — the only thing the bridge ever does
-              <em>to</em> a page rather than with it. It can only reload tabs you already opened,
-              never open a new address, and a few load at a time so a triage run does not undo what
-              unloading saved.
-            </small>
-          </div>
-          <div class="setting-control">
-            <label class="switch">
-              <input type="checkbox" id="bridgeAllowTabLoad" />
-              <span class="switch-track" aria-hidden="true">
-                <span class="switch-thumb"></span>
-              </span>
-            </label>
-          </div>
-        </div>
-
-        <div class="setting">
-          <div class="setting-text">
-            <strong>Connection</strong>
-            <small>Live status of the socket between this browser and the sidecar.</small>
-          </div>
-          <div class="setting-control">
-            <span id="bridgeStatus" class="pill" data-state="disabled" role="status">Off</span>
-          </div>
-        </div>
-
-        <div class="setting block">
-          <div class="setting-text">
-            <strong>Access token</strong>
-            <small>
-              Shared secret proving the sidecar is yours. It is never sent over the socket — both
-              sides prove they know it. Copy it into Gullet's environment, or paste in one you
-              already have to match another browser or machine. Changing it disconnects any sidecar
-              still using the old one.
-            </small>
-          </div>
-          <div class="setting-control">
-            <div class="field-row">
-              <!-- Masked by default: Copy does not need it visible, and this page
-                   is one a user may well have open while screen-sharing.
-                   The reveal sits inside the field, where every password input
-                   puts it, so it reads as belonging to the token rather than as a
-                   third action alongside Copy and Generate. -->
-              <div class="input-affix">
-                <!-- Editable, not readonly: the token is a shared secret, and the
-                     other end may be where it already exists — a second browser,
-                     a machine already configured, a password manager. Generate is
-                     the convenience, not the only door. -->
-                <input
-                  type="password"
-                  id="bridgeToken"
-                  placeholder="Generate or paste a token"
-                  autocomplete="off"
-                  autocapitalize="off"
-                  autocorrect="off"
-                  spellcheck="false"
-                />
-                <button
-                  type="button"
-                  id="bridgeTokenReveal"
-                  class="affix-button"
-                  aria-pressed="false"
-                  aria-label="Reveal token"
-                  title="Reveal token"
-                >
-                  <svg
-                    class="eye-open"
-                    viewBox="0 0 16 16"
-                    width="15"
-                    height="15"
-                    aria-hidden="true"
-                  >
-                    <path
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.4"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="M1 8s2.6-4.2 7-4.2S15 8 15 8s-2.6 4.2-7 4.2S1 8 1 8Z"
-                    />
-                    <circle
-                      cx="8"
-                      cy="8"
-                      r="1.9"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.4"
-                    />
-                  </svg>
-                  <svg
-                    class="eye-shut"
-                    viewBox="0 0 16 16"
-                    width="15"
-                    height="15"
-                    aria-hidden="true"
-                  >
-                    <path
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.4"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="M2 5.4C3.6 7.2 5.6 8.4 8 8.4s4.4-1.2 6-3M4.4 8.1 3 10.3M8 8.8V11.3M11.6 8.1 13 10.3"
-                    />
-                  </svg>
-                </button>
-              </div>
-              <button type="button" id="bridgeTokenCopy" class="mini-button">Copy</button>
-              <button type="button" id="bridgeTokenGenerate" class="mini-button">Generate</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="setting block">
-          <div class="setting-text">
-            <strong>Port</strong>
-            <small>
-              Automatic mode lets browsers and agent sessions find the same Gullet hub without a
-              hard-coded port.
-            </small>
-          </div>
-          <div class="setting-control radio-stack">
-            <label class="radio-card">
-              <input type="radio" name="bridgePortMode" value="auto" />
-              <span class="radio-card-body">
-                <strong>Automatic</strong>
-                <small>Recommended. Tries Tabglutton's small approved port set in order.</small>
-              </span>
-            </label>
-            <label class="radio-card">
-              <input type="radio" name="bridgePortMode" value="fixed" />
-              <span class="radio-card-body">
-                <strong>Fixed port</strong>
-                <small>Advanced. Gullet must be started with the same <code>--port</code>.</small>
-              </span>
-            </label>
-            <div id="bridgeFixedPort">
-              <!-- Bounds mirror isBridgePort() in src/bridge-protocol.ts; HTML cannot
-                   import, and parsePort() re-checks on save, so this is a hint only. -->
-              <input
-                type="number"
-                id="bridgePort"
-                min="1024"
-                max="65535"
-                placeholder="4589"
-                aria-label="Fixed bridge port"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div class="setting block">
-          <div class="setting-text">
-            <strong>Agent setup</strong>
-            <small>
-              Run this command once to store the token globally with private permissions, then add
-              <code id="bridgeLaunchCommand">bunx tabglutton-gullet</code> to your agent's MCP
-              config. The badge shows a dot when the connection is live.
-            </small>
-          </div>
-          <div class="setting-control">
-            <pre id="bridgeSnippet" class="snippet"><code></code></pre>
-            <button type="button" id="bridgeSnippetCopy" class="mini-button self-start">
-              Copy setup command
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <h2 class="section-title">Settings page</h2>
+      <section id="page" aria-labelledby="h-page">
+        <h2 class="section-heading" id="h-page">This page</h2>
 
         <div class="setting block" id="optionsLayout">
           <div class="setting-text">
-            <strong>Where it opens</strong>
+            <strong id="layoutLabel">Where Settings opens</strong>
             <small>
-              Applies to Tabglutton's own settings buttons. Reaching this page
-              <em>from</em> the Add-ons Manager always shows it there.
+              For Tabglutton's own Settings buttons. Arriving <em>from</em> the Add-ons Manager
+              always shows it there.
             </small>
           </div>
-          <div class="setting-control radio-stack">
+          <div class="setting-control radio-stack" role="radiogroup" aria-labelledby="layoutLabel">
             <label class="radio-card">
               <input type="radio" name="optionsInTab" value="tab" />
               <span class="radio-card-body">
@@ -551,38 +578,41 @@
               <input type="radio" name="optionsInTab" value="embedded" />
               <span class="radio-card-body">
                 <strong>Inside the Add-ons Manager</strong>
-                <small>Shown in Firefox's own panel for extension settings.</small>
+                <small>In Firefox's own panel for extension settings.</small>
               </span>
             </label>
           </div>
         </div>
       </section>
 
-      <section>
-        <h2 class="section-title">Troubleshooting</h2>
+      <section id="troubleshooting" aria-labelledby="h-troubleshooting">
+        <h2 class="section-heading" id="h-troubleshooting">Troubleshooting</h2>
 
         <!-- The id is the scroll target for the CDP screenshot harness this
              project requires for a visible-surface change, not a script hook. -->
-        <div class="setting block" id="diagnosticsBlock">
+        <div class="setting" id="diagnosticsBlock">
           <div class="setting-text">
             <strong>Copy diagnostics</strong>
             <small>
-              Puts a short summary of this install on the clipboard — versions, tab counts, bridge
-              state and its recent errors — ready to paste into a bug report. It contains no page
-              addresses, no tab titles and never your bridge token.
+              A short summary of this install for a bug report: versions, tab counts, bridge state
+              and its recent errors. No page addresses, no tab titles, never your token.
             </small>
           </div>
           <div class="setting-control">
-            <button type="button" id="diagnosticsCopy" class="mini-button self-start">
-              Copy diagnostics
-            </button>
+            <button type="button" id="diagnosticsCopy">Copy diagnostics</button>
+          </div>
+        </div>
+
+        <div class="setting">
+          <div class="setting-text">
+            <strong>Setup walkthrough</strong>
+            <small>Go through the first-run steps again, including the Obsidian prompt.</small>
+          </div>
+          <div class="setting-control">
+            <button type="button" id="rerunOnboarding">Open walkthrough</button>
           </div>
         </div>
       </section>
-
-      <p class="rerun-row">
-        <a id="rerunOnboarding" href="#">Re-run setup walkthrough</a>
-      </p>
 
       <footer class="credits">
         <a href="https://github.com/mlsimon734/tabglutton" target="_blank" rel="noopener noreferrer"

@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { citationSnapshotFromHtml, landingPageVerdict } from "../src/landing-page.js";
+import {
+  abstractPageRead,
+  citationSnapshotFromHtml,
+  landingPageVerdict,
+} from "../src/landing-page.js";
 import {
   urlPaperSource,
   type LandingPageSource,
@@ -193,5 +197,38 @@ describe("landingPageVerdict", () => {
       NOW,
     );
     expect(verdict.kind).toBe("not-a-paper");
+  });
+});
+
+describe("abstractPageRead", () => {
+  test("a PDF tab reads as its paper's abstract, marked as that (#95)", () => {
+    const paper = source("https://arxiv.org/pdf/1810.04805v2");
+    const verdict = landingPageVerdict(
+      paper,
+      ok("https://arxiv.org/abs/1810.04805v2", ARXIV_HTML),
+      NOW,
+    );
+    if (verdict.kind !== "citation") throw new Error(verdict.detail);
+    const read = abstractPageRead(verdict.citation.item, paper);
+    expect(read.abstractPage).toBe("https://arxiv.org/abs/1810.04805v2");
+    expect(read.title).toBe(
+      "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    );
+    expect(read.author.startsWith("Jacob Devlin, Ming-Wei Chang")).toBe(true);
+    expect(read.site).toBe("arXiv");
+    expect(read.description).toBe(verdict.citation.item.abstractNote as string);
+    expect(read.wordCount).toBeGreaterThan(0);
+    expect(read.markdown).toContain("## Abstract");
+    expect(read.markdown).toContain("not the paper's text");
+  });
+
+  test("an abstract page with no abstract says so rather than reading empty", () => {
+    const read = abstractPageRead(
+      { itemType: "preprint", title: "T", creators: [{ creatorType: "author", name: "Solo" }] },
+      source("https://arxiv.org/pdf/1810.04805v2"),
+    );
+    expect(read.author).toBe("Solo");
+    expect(read.wordCount).toBe(0);
+    expect(read.markdown).toContain("gives no abstract");
   });
 });

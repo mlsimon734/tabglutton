@@ -202,6 +202,42 @@ describe("CLI and environment precedence", () => {
     });
   });
 
+  describe("routes", () => {
+    const env = { HOME: "/home/michael" };
+    const withConfig = (json: string) =>
+      loadConfig([], env, runtime({ "/home/michael/.config/tabglutton/config.json": json }));
+
+    test("defaults to on, into Routes/ beside the mirror, with a Tracker note", async () => {
+      expect((await parsed([])).routes).toEqual({
+        enabled: true,
+        folder: "Routes",
+        tracker: "Tracker",
+      });
+    });
+
+    test("follows digestMirror's shape, plus the tracker's name", async () => {
+      expect((await withConfig('{"routes":{"enabled":false}}')).routes).toEqual({
+        enabled: false,
+        folder: "Routes",
+        tracker: "Tracker",
+      });
+      expect(
+        (await withConfig('{"routes":{"folder":"Inbox/Topics/","tracker":"Deadlines"}}')).routes,
+      ).toEqual({ enabled: true, folder: "Inbox/Topics", tracker: "Deadlines" });
+    });
+
+    test("refuses what digestMirror refuses, and a tracker that is not a bare note name", async () => {
+      await expect(withConfig('{"routes":{"folder":"../out"}}')).rejects.toThrow(
+        /"routes.folder".*inside the vault/,
+      );
+      await expect(withConfig('{"routes":{"enabled":1}}')).rejects.toThrow(/routes.enabled/);
+      await expect(withConfig('{"routes":{"vault":"x"}}')).rejects.toThrow(/routes.vault/);
+      await expect(withConfig('{"routes":{"tracker":"a/b"}}')).rejects.toThrow(/routes.tracker/);
+      await expect(withConfig('{"routes":{"tracker":7}}')).rejects.toThrow(/routes.tracker/);
+      await expect(withConfig('{"routes":[]}')).rejects.toThrow(/must be an object/);
+    });
+  });
+
   // The spawned hub reads its token from stdin, so resolving one here would at
   // best be redundant work and at worst a `tokenCommand` blocking forever on a
   // locked secret manager in a process with no terminal.

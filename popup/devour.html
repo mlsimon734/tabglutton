@@ -21,16 +21,18 @@
         </div>
 
         <div class="header-filters">
-          <!-- Shown only once a digest exists. Digest mode swaps the queue for
-               the agent's report and hides every control that acts on a
-               queue selection. -->
-          <div id="view-switch" class="seg" role="group" aria-label="View" hidden>
+          <!-- Digest and Recent swap the queue for a document and hide every
+               control that acts on a queue selection. `v` steps through. -->
+          <div id="view-switch" class="seg" role="group" aria-label="View (v)">
             <button type="button" class="seg-btn is-on" data-view="tabs" aria-pressed="true">
               Tabs
             </button>
             <button type="button" class="seg-btn" data-view="digest" aria-pressed="false">
               Digest
-              <span id="digest-unseen" class="count-badge" hidden>0</span>
+              <span id="digest-waiting" class="count-badge" hidden>0</span>
+            </button>
+            <button type="button" class="seg-btn" data-view="recent" aria-pressed="false">
+              Recent
             </button>
           </div>
 
@@ -76,8 +78,16 @@
         </div>
 
         <div class="header-controls">
-          <span id="selection-summary" class="selection-summary">0 of 0 chosen</span>
-          <button id="select-all" type="button" class="select-toggle quiet">Select all</button>
+          <span id="selection-summary" class="selection-summary"></span>
+          <button
+            id="select-all"
+            type="button"
+            class="select-toggle quiet"
+            title="Select every tab the filter shows (a)"
+            aria-keyshortcuts="a"
+          >
+            Select all
+          </button>
           <button
             id="open-options"
             type="button"
@@ -100,8 +110,6 @@
           </button>
         </div>
       </header>
-
-      <div id="warning" class="warning" hidden></div>
     </div>
 
     <main class="cockpit-main u-rail-host">
@@ -110,8 +118,9 @@
           <p id="empty-title">No tabs in scope.</p>
           <p id="empty-sub" class="muted"></p>
         </div>
-        <ul id="groups"></ul>
+        <ul id="groups" aria-label="Tabs"></ul>
         <div id="digest" class="digest" hidden></div>
+        <div id="recent" class="digest recent" hidden></div>
       </section>
 
       <aside class="inspector" aria-label="Inspector">
@@ -127,7 +136,7 @@
     </div>
 
     <div id="chrome-bottom" class="chrome chrome-bottom">
-      <section id="devour-failures" class="devour-failures" hidden aria-live="polite">
+      <section id="devour-failures" class="devour-failures" hidden aria-label="Devour failures">
         <header class="devour-failures-header">
           <span class="devour-failures-title">
             Devour failures
@@ -143,7 +152,7 @@
 
       <!-- Nothing is moved that this panel did not show: Apply sends exactly
            the plan rendered here, and closing the panel discards it. -->
-      <section id="group-preview" class="group-preview" hidden aria-live="polite">
+      <section id="group-preview" class="group-preview" hidden aria-label="Group preview">
         <header class="group-preview-header">
           <span class="group-preview-title">
             Group preview
@@ -160,18 +169,18 @@
 
       <footer class="action-bar">
         <div class="action-cluster">
-          <button
-            id="clip-current"
-            type="button"
-            class="primary"
-            disabled
-            title="Devour selected tabs into Obsidian and close them"
-          >
+          <button id="clip-current" type="button" class="primary" disabled aria-keyshortcuts="d">
             <span class="primary-label">Devour</span>
             <span id="clip-count" class="count-badge" hidden>0</span>
           </button>
           <button id="copy-urls" type="button" disabled>Copy URLs</button>
-          <button id="dedup" type="button" disabled title="Close duplicate tabs">
+          <button
+            id="dedup"
+            type="button"
+            disabled
+            title="Close duplicate tabs, keeping one copy of each (⇧D)"
+            aria-keyshortcuts="Shift+D"
+          >
             Dedup
             <span id="dedup-count" class="count-badge" hidden>0</span>
           </button>
@@ -183,27 +192,46 @@
             Group
           </button>
           <span class="action-divider" aria-hidden="true"></span>
-          <button id="close-selected" type="button" class="danger" disabled>Close</button>
+          <button id="close-selected" type="button" class="danger" disabled aria-keyshortcuts="x">
+            Close
+          </button>
         </div>
         <div class="kbd-legend kbd-legend-digest" aria-hidden="true">
           <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
-          <span class="kbd-hint"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd>section</span>
-          <span class="kbd-hint"><kbd>x</kbd>tick</span>
+          <span class="kbd-hint"><kbd>1</kbd>–<kbd>5</kbd>fate</span>
+          <span class="kbd-hint"><kbd>⇧</kbd><kbd>1</kbd>–<kbd>5</kbd>whole group</span>
+          <span class="kbd-hint"><kbd>l</kbd>group by</span>
           <span class="kbd-hint"><kbd>↵</kbd>show</span>
+          <span class="kbd-hint"><kbd>v</kbd>view</span>
+        </div>
+        <div class="kbd-legend kbd-legend-recent" aria-hidden="true">
+          <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
+          <span class="kbd-hint"><kbd>↵</kbd>expand</span>
+          <span class="kbd-hint"><kbd>u</kbd>undo</span>
+          <span class="kbd-hint"><kbd>v</kbd>view</span>
         </div>
         <div class="kbd-legend kbd-legend-tabs" aria-hidden="true">
           <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
-          <span class="kbd-hint"><kbd>space</kbd>toggle</span>
+          <span class="kbd-hint"><kbd>space</kbd>select</span>
+          <span class="kbd-hint"><kbd>↵</kbd>show</span>
           <span class="kbd-hint"><kbd>d</kbd>devour</span>
           <span class="kbd-hint"><kbd>x</kbd>close</span>
+          <span id="kbd-bookmark" class="kbd-hint" hidden><kbd>b</kbd>bookmark</span>
+          <span class="kbd-hint"><kbd>⇧</kbd><kbd>D</kbd>dedup</span>
           <span class="kbd-hint"><kbd>/</kbd>filter</span>
+          <span class="kbd-hint"><kbd>v</kbd>view</span>
         </div>
       </footer>
     </div>
 
-    <div id="toast" class="toast" hidden role="status" aria-live="polite">
-      <span id="toast-text"></span>
-      <button id="toast-undo" type="button">Undo</button>
+    <!-- Always rendered, so its first message is heard: see toast.ts. -->
+    <div id="announce" class="sr-only" role="status" aria-live="polite"></div>
+    <div id="toast" class="toast" hidden>
+      <span id="toast-text" class="toast-text"></span>
+      <span class="toast-timer" aria-hidden="true"></span>
+      <button id="toast-undo" class="toast-undo" type="button" aria-keyshortcuts="u">
+        Undo<kbd aria-hidden="true">u</kbd>
+      </button>
     </div>
 
     <script type="module" src="devour.js"></script>

@@ -6,12 +6,8 @@
 // `obsidian://` launch from a successful one, so it could never know when to
 // switch, and the destination is a setting the user picks.
 
-import {
-  clipNotePath,
-  sanitizePathSegment,
-  type ClipPayload,
-  type FilePlatform,
-} from "./clip-format.js";
+import { clipNotePath, type ClipPayload } from "./clip-format.js";
+import { sanitizePathSegment, type FilePlatform } from "./path-segment.js";
 import type { SiteRule } from "./site-rules.js";
 import { IS_CHROME } from "./target.js";
 

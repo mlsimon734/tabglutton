@@ -6,10 +6,12 @@ import {
   asRecord,
   CONFIG_DIR_NAME,
   DEFAULT_TOKEN_FILE_NAME,
+  digestTopicProblem,
   errorMessage,
   isBridgePort,
 } from "../../src/bridge-protocol.js";
 import { DEFAULT_DIGEST_MIRROR, type DigestMirrorConfig } from "./digest-mirror.js";
+import { DEFAULT_DIGEST_ROUTES, type DigestRoutesConfig } from "./digest-routes.js";
 
 export type TokenResolver = () => Promise<string>;
 
@@ -37,6 +39,11 @@ type TokenConfig = {
    * into `Digests/` in the vault the extension files clips into.
    */
   digestMirror: DigestMirrorConfig;
+  /**
+   * Where `digest_report`'s note and track lines go, and whether they are
+   * written. On by default, into `Routes/` in the same vault as the mirror.
+   */
+  routes: DigestRoutesConfig;
 };
 
 export type GulletConfig =
@@ -55,6 +62,9 @@ export const USAGE = `tabglutton-gullet — Tabglutton's agent bridge sidecar
   --token  shared token from Tabglutton's options page (env TABGLUTTON_TOKEN)
 
   --no-detach  serve the browser from this process instead of a detached hub
+
+  bunx tabglutton-gullet skill [install claude|codex]
+               print the /digest skill, or install it for Claude Code or Codex
 
 By default the first Gullet that finds no hub running starts one that outlives
 it, and attaches to it as a peer; later sessions attach to the same hub. That is
@@ -88,6 +98,7 @@ interface FileConfig {
   tokenCommand?: string;
   detach?: boolean;
   digestMirror?: DigestMirrorConfig;
+  routes?: DigestRoutesConfig;
 }
 
 export interface TokenCommandResult {
@@ -128,6 +139,7 @@ export async function loadConfig(
     detach: (flags.detach ?? fileConfig.detach ?? true) && flags.detachedHub !== true,
     detachedHub: flags.detachedHub ?? false,
     digestMirror: fileConfig.digestMirror ?? DEFAULT_DIGEST_MIRROR,
+    routes: fileConfig.routes ?? DEFAULT_DIGEST_ROUTES,
   };
 
   // The spawner hands the token over stdin rather than argv, which `ps` would
@@ -160,7 +172,7 @@ export async function loadConfig(
   return assembleConfig(selection, mode, "", tokenFileResolver(tokenFile, runtime.cwd, runtime));
 }
 
-type HubMode = Pick<TokenConfig, "detach" | "detachedHub" | "digestMirror">;
+type HubMode = Pick<TokenConfig, "detach" | "detachedHub" | "digestMirror" | "routes">;
 
 function assembleConfig(
   selection: "auto" | number,
@@ -279,7 +291,14 @@ async function readFileConfig(path: string, runtime: ConfigRuntime): Promise<Fil
     );
   }
 
-  const allowed = new Set(["port", "tokenFile", "tokenCommand", "detach", "digestMirror"]);
+  const allowed = new Set([
+    "port",
+    "tokenFile",
+    "tokenCommand",
+    "detach",
+    "digestMirror",
+    "routes",
+  ]);
   const unknown = Object.keys(parsedConfig).find((key) => !allowed.has(key));
   if (unknown !== undefined) throw new ConfigError(`Unknown key "${unknown}" in ${path}.`);
 
@@ -308,6 +327,9 @@ async function readFileConfig(path: string, runtime: ConfigRuntime): Promise<Fil
   if (parsedConfig.digestMirror !== undefined) {
     config.digestMirror = parseDigestMirrorConfig(parsedConfig.digestMirror, path);
   }
+  if (parsedConfig.routes !== undefined) {
+    config.routes = parseRoutesConfig(parsedConfig.routes, path);
+  }
   config.tokenFile = nonEmptyString("tokenFile", "path");
   config.tokenCommand = nonEmptyString("tokenCommand", "command");
   if (config.tokenFile !== undefined && config.tokenCommand !== undefined) {
@@ -317,23 +339,32 @@ async function readFileConfig(path: string, runtime: ConfigRuntime): Promise<Fil
 }
 
 /**
- * `{ enabled?, folder? }`. A relative folder lives in the vault and may not climb
- * out of it; an absolute one is used as given. `~/` is the home directory.
+ * `{ enabled?, folder?, ...extra }` for a key that writes into a folder: the
+ * mirror's and the routes'. A relative folder lives in the vault and may not
+ * climb out of it; an absolute one is used as given. `~/` is the home
+ * directory. Returns the object for the caller's extra keys.
  */
-function parseDigestMirrorConfig(raw: unknown, path: string): DigestMirrorConfig {
+function parseFolderConfig(
+  raw: unknown,
+  key: string,
+  extra: readonly string[],
+  defaults: { enabled: boolean; folder: string },
+  path: string,
+): { enabled: boolean; folder: string; obj: Record<string, unknown> } {
   const obj = asRecord(raw);
-  if (!obj) throw new ConfigError(`"digestMirror" in ${path} must be an object.`);
-  const unknown = Object.keys(obj).find((key) => key !== "enabled" && key !== "folder");
+  if (!obj) throw new ConfigError(`"${key}" in ${path} must be an object.`);
+  const known = new Set(["enabled", "folder", ...extra]);
+  const unknown = Object.keys(obj).find((k) => !known.has(k));
   if (unknown !== undefined) {
-    throw new ConfigError(`Unknown key "digestMirror.${unknown}" in ${path}.`);
+    throw new ConfigError(`Unknown key "${key}.${unknown}" in ${path}.`);
   }
   if (obj.enabled !== undefined && typeof obj.enabled !== "boolean") {
-    throw new ConfigError(`"digestMirror.enabled" in ${path} must be true or false.`);
+    throw new ConfigError(`"${key}.enabled" in ${path} must be true or false.`);
   }
-  let folder = DEFAULT_DIGEST_MIRROR.folder;
+  let folder = defaults.folder;
   if (obj.folder !== undefined) {
     if (typeof obj.folder !== "string" || obj.folder.trim() === "") {
-      throw new ConfigError(`"digestMirror.folder" in ${path} must be a non-empty path.`);
+      throw new ConfigError(`"${key}.folder" in ${path} must be a non-empty path.`);
     }
     folder = obj.folder.trim();
     if (folder === "~" || folder.startsWith("~/")) folder = join(homedir(), folder.slice(1));
@@ -341,12 +372,46 @@ function parseDigestMirrorConfig(raw: unknown, path: string): DigestMirrorConfig
       folder = folder.replace(/^\/+|\/+$/g, "");
       if (folder === "" || folder.split(/[\\/]/).some((part) => part === "..")) {
         throw new ConfigError(
-          `"digestMirror.folder" in ${path} must stay inside the vault, or be an absolute path.`,
+          `"${key}.folder" in ${path} must stay inside the vault, or be an absolute path.`,
         );
       }
     }
   }
-  return { enabled: obj.enabled ?? DEFAULT_DIGEST_MIRROR.enabled, folder };
+  return { enabled: obj.enabled ?? defaults.enabled, folder, obj };
+}
+
+function parseDigestMirrorConfig(raw: unknown, path: string): DigestMirrorConfig {
+  const { enabled, folder } = parseFolderConfig(
+    raw,
+    "digestMirror",
+    [],
+    DEFAULT_DIGEST_MIRROR,
+    path,
+  );
+  return { enabled, folder };
+}
+
+/**
+ * `{ enabled?, folder?, tracker? }`: `folder` as for `digestMirror`, and
+ * `tracker` the name of the note track lines go to, held to the same rules
+ * as a topic (`digestTopicProblem`).
+ */
+function parseRoutesConfig(raw: unknown, path: string): DigestRoutesConfig {
+  const { enabled, folder, obj } = parseFolderConfig(
+    raw,
+    "routes",
+    ["tracker"],
+    DEFAULT_DIGEST_ROUTES,
+    path,
+  );
+  let tracker = DEFAULT_DIGEST_ROUTES.tracker;
+  if (obj.tracker !== undefined) {
+    const problem =
+      typeof obj.tracker === "string" ? digestTopicProblem(obj.tracker) : "must be a string";
+    if (problem) throw new ConfigError(`"routes.tracker" in ${path} ${problem}.`);
+    tracker = obj.tracker as string;
+  }
+  return { enabled, folder, tracker };
 }
 
 /**

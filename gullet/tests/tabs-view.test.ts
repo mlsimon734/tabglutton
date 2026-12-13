@@ -84,6 +84,32 @@ describe("renderTabs()", () => {
     expect(view.tabs[2]).not.toHaveProperty("clipped");
   });
 
+  test("passes dupOf through, and only on a duplicate", () => {
+    const view = renderTabs([
+      makeTab({ id: 1, url: "https://a.test/" }),
+      makeTab({ id: 2, url: "https://a.test/", dupOf: 1 }),
+    ]);
+    expect(view.tabs[0]).not.toHaveProperty("dupOf");
+    expect(view.tabs[1]?.dupOf).toBe(1);
+  });
+
+  test("passes provenance through, with the opener shortened like any URL", () => {
+    const [known, unknown] = renderTabs([
+      makeTab({
+        id: 1,
+        url: "https://a.test/",
+        openedAt: 5,
+        openedFrom: `https://www.x.com/home?utm_source=feed&p=${"a".repeat(400)}`,
+      }),
+      makeTab({ id: 2, url: "https://b.test/" }),
+    ]).tabs;
+    expect(known?.openedAt).toBe(5);
+    expect(known?.openedFrom?.startsWith("https://x.com/home?p=")).toBe(true);
+    expect(known?.openedFrom?.length).toBeLessThanOrEqual(200);
+    expect(unknown).not.toHaveProperty("openedAt");
+    expect(unknown).not.toHaveProperty("openedFrom");
+  });
+
   test("keeps windowId per tab once a listing spans two windows", () => {
     const view = renderTabs([
       makeTab({ id: 1, url: "https://a.test/", windowId: 7 }),

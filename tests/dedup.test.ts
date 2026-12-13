@@ -1,5 +1,12 @@
 import { describe, test, expect } from "bun:test";
-import { groupDuplicates, pickKeeper, type Tab } from "../src/dedup.js";
+import {
+  duplicateKeepers,
+  groupDuplicates,
+  pickKeeper,
+  zenMirrorCopies,
+  zenStandIns,
+  type Tab,
+} from "../src/dedup.js";
 
 function makeTab(partial: Partial<Tab>): Tab {
   return partial as Tab;
@@ -183,7 +190,7 @@ const ZEN_SYNCED: Tab[] = [
 /** What Dedup would close: every tab of a set but its keeper. */
 function closes<T extends Tab>(groups: { tabs: T[] }[]): number[] {
   return groups
-    .flatMap((g) => g.tabs.filter((t) => t.id !== pickKeeper(g.tabs).id).map((t) => t.id!))
+    .flatMap((g) => g.tabs.filter((t) => t.id !== pickKeeper(g.tabs, {}).id).map((t) => t.id!))
     .sort((a, b) => a - b);
 }
 
@@ -290,51 +297,165 @@ describe("groupDuplicates with Zen's synced windows", () => {
 describe("pickKeeper", () => {
   test("returns the only tab when given one", () => {
     const only = makeTab({ id: 1, url: "https://example.com/a" });
-    expect(pickKeeper([only])).toBe(only);
+    expect(pickKeeper([only], {})).toBe(only);
   });
 
   test("picks the tab with the highest lastAccessed", () => {
     const a = makeTab({ id: 1, lastAccessed: 100 });
     const b = makeTab({ id: 2, lastAccessed: 500 });
     const c = makeTab({ id: 3, lastAccessed: 300 });
-    expect(pickKeeper([a, b, c])).toBe(b);
+    expect(pickKeeper([a, b, c], {})).toBe(b);
   });
 
   test("treats missing lastAccessed as 0", () => {
     const a = makeTab({ id: 1 });
     const b = makeTab({ id: 2, lastAccessed: 1 });
-    expect(pickKeeper([a, b])).toBe(b);
+    expect(pickKeeper([a, b], {})).toBe(b);
   });
 
-  test("on tie, active beats inactive", () => {
-    const a = makeTab({ id: 1, lastAccessed: 100, active: false });
-    const b = makeTab({ id: 2, lastAccessed: 100, active: true });
-    expect(pickKeeper([a, b])).toBe(b);
+  test("a pinned copy survives a loose copy used since (#92)", () => {
+    const pinned = makeTab({
+      id: 1,
+      url: "https://mail.example.com/",
+      lastAccessed: 1000,
+      pinned: true,
+    });
+    const loose = makeTab({ id: 2, url: "https://mail.example.com/", lastAccessed: 2000 });
+    const [set] = groupDuplicates([pinned, loose], {});
+    expect(pickKeeper(set!.tabs, {})).toBe(pinned);
   });
 
-  test("on tie with both inactive, pinned beats unpinned", () => {
-    const a = makeTab({ id: 1, lastAccessed: 100, active: false, pinned: false });
-    const b = makeTab({ id: 2, lastAccessed: 100, active: false, pinned: true });
-    expect(pickKeeper([a, b])).toBe(b);
+  test("the active copy survives one used more recently", () => {
+    const active = makeTab({ id: 1, lastAccessed: 100, active: true });
+    const fresh = makeTab({ id: 2, lastAccessed: 999 });
+    expect(pickKeeper([fresh, active], {})).toBe(active);
   });
 
-  test("on tie with both active and both pinned, first wins (deterministic)", () => {
-    const a = makeTab({ id: 1, lastAccessed: 100, active: true, pinned: true });
-    const b = makeTab({ id: 2, lastAccessed: 100, active: true, pinned: true });
-    expect(pickKeeper([a, b])).toBe(a);
+  test("pinned outranks active", () => {
+    const active = makeTab({ id: 1, lastAccessed: 999, active: true });
+    const pinned = makeTab({ id: 2, lastAccessed: 1, pinned: true });
+    expect(pickKeeper([active, pinned], {})).toBe(pinned);
   });
 
-  test("higher lastAccessed wins even if losing tab is active+pinned", () => {
-    const stale = makeTab({ id: 1, lastAccessed: 999_999, active: false, pinned: false });
-    const fresh = makeTab({ id: 2, lastAccessed: 1, active: true, pinned: true });
-    expect(pickKeeper([fresh, stale])).toBe(stale);
+  test("the clean copy survives a tracked copy used since (#92)", () => {
+    const clean = makeTab({ id: 1, url: "https://a.example.com/post", lastAccessed: 1000 });
+    const tracked = makeTab({
+      id: 2,
+      url: "https://a.example.com/post?utm_source=x",
+      lastAccessed: 2000,
+    });
+    const [set] = groupDuplicates([clean, tracked], {});
+    expect(pickKeeper(set!.tabs, {})).toBe(clean);
+  });
+
+  test("a user's own strip params count as tracking", () => {
+    const clean = makeTab({ id: 1, url: "https://a.com/x", lastAccessed: 1 });
+    const tagged = makeTab({ id: 2, url: "https://a.com/x?from=feed", lastAccessed: 9 });
+    expect(pickKeeper([clean, tagged], {})).toBe(tagged);
+    expect(pickKeeper([clean, tagged], { extraStripParams: ["from"] })).toBe(clean);
+  });
+
+  test("an active tracked copy still outranks a clean background one", () => {
+    const clean = makeTab({ id: 1, url: "https://a.com/x", lastAccessed: 1 });
+    const tracked = makeTab({ id: 2, url: "https://a.com/x?utm_medium=e", active: true });
+    expect(pickKeeper([clean, tracked], {})).toBe(tracked);
   });
 
   test("deterministic across input order for identical inputs", () => {
     const a = makeTab({ id: 1, lastAccessed: 100 });
     const b = makeTab({ id: 2, lastAccessed: 100 });
     const c = makeTab({ id: 3, lastAccessed: 100 });
-    expect(pickKeeper([a, b, c])).toBe(a);
-    expect(pickKeeper([c, b, a])).toBe(c);
+    expect(pickKeeper([a, b, c], {})).toBe(a);
+    expect(pickKeeper([c, b, a], {})).toBe(c);
+  });
+});
+
+describe("zenStandIns", () => {
+  test("finds every blank copy whose page another window shows, in the measured windows", () => {
+    // 8, 23, 24, 25, 27, 29 and 31 read about:blank while window 17 or 65
+    // shows their page at the same index; 8 is not even discarded. The new
+    // tab at index 9 is blank in both windows, so neither copy is flagged.
+    expect([...zenStandIns(ZEN_SYNCED)].sort((a, b) => a - b)).toEqual([8, 23, 24, 25, 27, 29, 31]);
+  });
+
+  test("a blank tab alone at its index is the user's own", () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, index: 0, url: "about:blank", discarded: true }),
+      makeTab({ id: 2, windowId: 1, index: 1, url: "https://a.com/" }),
+      makeTab({ id: 3, windowId: 2, index: 1, url: "about:blank" }),
+    ];
+    expect([...zenStandIns(tabs)]).toEqual([3]);
+  });
+
+  test("a page in the same window does not make a blank tab a stand-in", () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, index: 0, url: "about:blank" }),
+      makeTab({ id: 2, windowId: 1, index: 0, url: "https://a.com/" }),
+    ];
+    expect(zenStandIns(tabs).size).toBe(0);
+  });
+});
+
+describe("zenMirrorCopies", () => {
+  test("lists a page once when its copies agree, and leaves every disagreeing index whole", () => {
+    // Only P4 (index 15) has two copies on one address: 6 discarded in window
+    // 17, 19 loaded in window 65, so 19 is listed. ESS, PIN, D2, P2 and P5 have
+    // a copy on an old address, so both copies stay; the settings page is not
+    // a web page; blank copies are stand-ins, not mirrors.
+    expect([...zenMirrorCopies(ZEN_SYNCED, {})]).toEqual([6]);
+  });
+
+  test("after a session restore every page is listed once", () => {
+    const restored = [0, 4, 5, 6].flatMap((index) => [
+      zen(100 + index, 3, index, `R${index}`, `Page ${index}`, 1792574216581, true),
+      zen(200 + index, 9, index, `R${index}`, `Page ${index}`, 1792574216581, true),
+    ]);
+    // Every copy discarded with equal lastAccessed: the first window's stays.
+    expect([...zenMirrorCopies(restored, {})].sort((a, b) => a - b)).toEqual([200, 204, 205, 206]);
+  });
+
+  test("keeps the active copy, then a loaded one, then the most recent", () => {
+    const at = (id: number, windowId: number, extra: Partial<Tab>) =>
+      makeTab({ id, windowId, index: 0, url: "https://a.com/x", ...extra });
+    expect([
+      ...zenMirrorCopies([at(1, 1, { lastAccessed: 9 }), at(2, 2, { active: true })], {}),
+    ]).toEqual([1]);
+    expect([
+      ...zenMirrorCopies([at(1, 1, { lastAccessed: 9, discarded: true }), at(2, 2, {})], {}),
+    ]).toEqual([1]);
+    expect([
+      ...zenMirrorCopies([at(1, 1, { lastAccessed: 9 }), at(2, 2, { lastAccessed: 3 })], {}),
+    ]).toEqual([2]);
+  });
+
+  // The kept copy is what an agent closes, and its URL is what the undo log
+  // records: collapsing only agreeing copies is what makes that the page's own.
+  test("the copy kept carries the page's address, never a stale one", () => {
+    const tabs = [
+      makeTab({ id: 1, windowId: 1, index: 2, url: "https://a.com/old", lastAccessed: 9 }),
+      makeTab({ id: 2, windowId: 2, index: 2, url: "https://a.com/new", lastAccessed: 1 }),
+    ];
+    expect(zenMirrorCopies(tabs, {}).size).toBe(0);
+  });
+});
+
+describe("duplicateKeepers", () => {
+  test("maps every duplicate to the copy Dedup keeps, and leaves keepers and singles out", () => {
+    const tabs = [
+      makeTab({ id: 1, index: 0, url: "https://a.com/x?utm_source=feed", lastAccessed: 9 }),
+      makeTab({ id: 2, index: 1, url: "https://a.com/x", lastAccessed: 1 }),
+      makeTab({ id: 3, index: 2, url: "https://a.com/x", lastAccessed: 5, pinned: true }),
+      makeTab({ id: 4, index: 3, url: "https://b.com/" }),
+    ];
+    // Pinned outranks the clean address and recency.
+    expect([...duplicateKeepers(tabs, {})]).toEqual([
+      [1, 3],
+      [2, 3],
+    ]);
+  });
+
+  test("on Zen, names only the real duplicate across the measured windows", () => {
+    // Without the synced windows, copies would point at each other.
+    expect([...duplicateKeepers(ZEN_SYNCED, {}, ZEN_SYNCED)]).toEqual([[11, 28]]);
   });
 });

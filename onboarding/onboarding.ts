@@ -1,7 +1,16 @@
 // `browser` is global: native on Firefox; on Chrome the bundle entry loads the
 // webextension-polyfill global first (see writePolyfillGlobal in build.ts). A
 // bare "webextension-polyfill" import here would not set the global anyway.
-import { type ClipDestination, loadSettings, saveSettings } from "../src/storage.js";
+import { prettifyShortcut } from "../popup/lib.js";
+import {
+  landingStep,
+  shortcutsFrom,
+  stepMark,
+  visibleSteps,
+  type Destination,
+  type Shortcuts,
+  type StepKey,
+} from "../src/onboarding-steps.js";
 import {
   DOWNLOADS_REFUSED,
   DOWNLOADS_REVOKED,
@@ -9,18 +18,10 @@ import {
   requestDownloads,
 } from "../src/permissions.js";
 import { BUILT_IN_RULES } from "../src/site-rules.js";
+import { loadSettings, saveSettings } from "../src/storage.js";
+import { closeOwnPage } from "../src/tab-close.js";
 import { IS_CHROME } from "../src/target.js";
 import { vaultWarningFor } from "../src/vault-warning.js";
-
-/**
- * The walkthrough is a *sequence of keys*, not a count: the `obsidian` step is
- * the one page that bootstraps the external-protocol grant (see
- * `docs/ENGINEERING.md` §Obsidian launch), so it has to disappear entirely for
- * someone filing to plain files rather than sit there as a dead screen. Every
- * ordinal the user sees is derived from the visible sequence.
- */
-const STEP_KEYS = ["welcome", "destination", "obsidian", "rules"] as const;
-type StepKey = (typeof STEP_KEYS)[number];
 
 const stepperItems = document.querySelectorAll<HTMLLIElement>("[data-step-indicator]");
 const panels = document.querySelectorAll<HTMLElement>(".panel");
@@ -35,31 +36,25 @@ const vaultBlock = document.getElementById("vaultBlock") as HTMLElement;
 const vaultInput = document.getElementById("obsidianVault") as HTMLInputElement;
 const vaultWarning = document.getElementById("vaultWarning") as HTMLParagraphElement;
 const approveLink = document.getElementById("approveLink") as HTMLAnchorElement;
-const rulesList = document.getElementById("rulesList") as HTMLUListElement;
-const rulesScopeObsidian = document.getElementById("rulesScopeObsidian") as HTMLParagraphElement;
-const rulesScopeFile = document.getElementById("rulesScopeFile") as HTMLParagraphElement;
+const foldersWhere = document.getElementById("foldersWhere") as HTMLElement;
+const foldersExamples = document.getElementById("foldersExamples") as HTMLElement;
+const popupKey = document.getElementById("popupKey") as HTMLElement;
+const fullViewKey = document.getElementById("fullViewKey") as HTMLElement;
+const shortcutNote = document.getElementById("shortcutNote") as HTMLParagraphElement;
+const bridgeLink = document.getElementById("bridgeLink") as HTMLAnchorElement;
 
 let currentStep: StepKey = "welcome";
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
-function selectedDestination(): ClipDestination {
+function selectedDestination(): Destination {
   return [...destinationRadios].find((radio) => radio.checked)?.value === "file"
     ? "file"
     : "obsidian";
 }
 
-function visibleSteps(): StepKey[] {
-  const filing = selectedDestination();
-  return STEP_KEYS.filter((key) => key !== "obsidian" || filing === "obsidian");
-}
-
 function showStep(requested: StepKey): void {
-  const steps = visibleSteps();
-  // A step can leave the sequence under the user's feet, and only the
-  // destination choice can do that — so that is where to land if the step being
-  // shown is no longer one of them. Without this `indexOf` returns -1 and the
-  // nav reads as the first slot while showing a panel that is not in the list.
-  const step = steps.includes(requested) ? requested : "destination";
+  const steps = visibleSteps(selectedDestination());
+  const step = landingStep(requested, steps);
   currentStep = step;
   const index = steps.indexOf(step);
   for (const panel of panels) {
@@ -69,29 +64,17 @@ function showStep(requested: StepKey): void {
     else panel.removeAttribute("data-active");
   }
   for (const item of stepperItems) {
-    const itemIndex = steps.indexOf(item.dataset.stepIndicator as StepKey);
-    item.hidden = itemIndex === -1;
-    item.removeAttribute("data-active");
-    item.removeAttribute("data-done");
-    if (itemIndex === index) item.setAttribute("data-active", "");
-    else if (itemIndex !== -1 && itemIndex < index) item.setAttribute("data-done", "");
+    const mark = stepMark(item.dataset.stepIndicator as StepKey, step, steps);
+    item.hidden = mark === null;
+    item.dataset.mark = mark ?? "";
+    if (mark === "current") item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
   }
   backBtn.hidden = index === 0;
   nextBtn.hidden = index === steps.length - 1;
   doneBtn.hidden = index !== steps.length - 1;
-  renumberSteps();
   updateNextEnabled();
   if (step === "obsidian") refreshApproveLink();
-}
-
-/** Headings carry the ordinal of their place in the *visible* sequence. */
-function renumberSteps(): void {
-  const steps = visibleSteps();
-  for (const panel of panels) {
-    const ordinal = panel.querySelector(".step-ordinal");
-    const index = steps.indexOf(panel.dataset.step as StepKey);
-    if (ordinal && index !== -1) ordinal.textContent = `Step ${index + 1}`;
-  }
 }
 
 function updateNextEnabled(): void {
@@ -105,11 +88,9 @@ function updateNextEnabled(): void {
 function applyDestination(): void {
   const filing = selectedDestination();
   vaultBlock.hidden = filing === "file";
-  rulesScopeObsidian.hidden = filing === "file";
-  rulesScopeFile.hidden = filing === "obsidian";
-  // The choice rewrites the sequence itself — which stepper pills exist, what
-  // the later ones are numbered, whether Next is blocked — so re-run the step
-  // rather than patching the pieces and leaving the pills a step behind.
+  foldersWhere.textContent = filing === "file" ? "in your download folder" : "in your vault";
+  // The choice rewrites the sequence itself — which steps exist, whether Next is
+  // blocked — so re-run the step rather than patching the pieces.
   showStep(currentStep);
 }
 
@@ -171,42 +152,57 @@ function refreshApproveLink(): void {
   if (vault) {
     approveLink.href = `obsidian://open?vault=${encodeURIComponent(vault)}`;
     approveLink.removeAttribute("aria-disabled");
-    approveLink.textContent = `Open "${vault}" in Obsidian`;
+    approveLink.textContent = `Open “${vault}” in Obsidian`;
   } else {
     approveLink.href = "#";
     approveLink.setAttribute("aria-disabled", "true");
-    approveLink.textContent = "Enter a vault name on the destination step first";
+    approveLink.textContent = "Name your vault on the previous step first";
   }
 }
 
-function renderRules(): void {
-  rulesList.innerHTML = "";
-  for (const rule of BUILT_IN_RULES) {
-    const li = document.createElement("li");
-    const hosts = document.createElement("span");
-    hosts.className = "rule-host";
-    hosts.textContent = rule.hostMatches.join(", ");
-    const arrow = document.createElement("span");
-    arrow.className = "rule-arrow";
-    arrow.textContent = "→";
-    const folder = document.createElement("span");
-    folder.className = "rule-folder";
-    folder.textContent = `Clippings/${rule.subfolder}/`;
-    li.append(hosts, arrow, folder);
-    rulesList.append(li);
+function renderFolders(): void {
+  foldersExamples.replaceChildren(
+    ...BUILT_IN_RULES.flatMap((rule, i) => {
+      const code = document.createElement("code");
+      code.textContent = `${rule.subfolder}/`;
+      const sep =
+        i === 0 ? [] : [document.createTextNode(i === BUILT_IN_RULES.length - 1 ? " and " : ", ")];
+      return [...sep, code];
+    }),
+  );
+}
+
+/** A keycap, or nothing when the shortcut is unbound. */
+function renderKey(slot: HTMLElement, raw: string | null): void {
+  if (!raw) {
+    slot.replaceChildren();
+    return;
   }
-  const fallback = document.createElement("li");
-  const fhost = document.createElement("span");
-  fhost.className = "rule-host";
-  fhost.textContent = "everything else";
-  const farrow = document.createElement("span");
-  farrow.className = "rule-arrow";
-  farrow.textContent = "→";
-  const ffolder = document.createElement("span");
-  ffolder.className = "rule-folder";
-  ffolder.textContent = "Clippings/";
-  fallback.append(fhost, farrow, ffolder);
-  rulesList.append(fallback);
+  const kbd = document.createElement("kbd");
+  kbd.className = "keycap";
+  kbd.textContent = prettifyShortcut(raw);
+  slot.replaceChildren(kbd);
+}
+
+async function renderShortcuts(): Promise<void> {
+  let keys: Shortcuts = { popup: null, fullView: null };
+  try {
+    keys = shortcutsFrom(await browser.commands.getAll());
+  } catch {
+    // No answer is the same as no binding: say where to set one.
+  }
+  renderKey(popupKey, keys.popup);
+  renderKey(fullViewKey, keys.fullView);
+  const unbound = [keys.popup ? null : "the popup", keys.fullView ? null : "the full view"].filter(
+    (name): name is string => name !== null,
+  );
+  shortcutNote.hidden = unbound.length === 0;
+  if (unbound.length > 0) {
+    const where = IS_CHROME
+      ? "chrome://extensions/shortcuts"
+      : "about:addons → the gear menu → Manage Extension Shortcuts";
+    shortcutNote.textContent = `No shortcut is set for ${unbound.join(" or ")}. Pick one at ${where}.`;
+  }
 }
 
 vaultInput.addEventListener("input", () => {
@@ -220,7 +216,7 @@ vaultInput.addEventListener("input", () => {
 });
 
 function step(offset: number): void {
-  const steps = visibleSteps();
+  const steps = visibleSteps(selectedDestination());
   const next = steps[steps.indexOf(currentStep) + offset];
   if (next) showStep(next);
 }
@@ -228,17 +224,33 @@ function step(offset: number): void {
 backBtn.addEventListener("click", () => step(-1));
 nextBtn.addEventListener("click", () => step(1));
 
-doneBtn.addEventListener("click", async () => {
-  doneBtn.disabled = true;
+/** What Done persists, and what leaving for the bridge setup persists too. */
+async function finish(): Promise<void> {
   await saveSettings({
     clipDestination: selectedDestination(),
     obsidianVault: vaultInput.value.trim(),
     onboardingComplete: true,
   });
+}
+
+// The bridge link opens Settings in this tab: the walkthrough is over once the
+// person has chosen to go there, so it is finished first rather than left to
+// greet them again.
+bridgeLink.addEventListener("click", (e) => {
+  e.preventDefault();
+  void (async () => {
+    await finish();
+    window.location.assign(bridgeLink.href);
+  })();
+});
+
+doneBtn.addEventListener("click", async () => {
+  doneBtn.disabled = true;
+  await finish();
   try {
     const current = await browser.tabs.getCurrent();
     if (current?.id !== undefined) {
-      await browser.tabs.remove(current.id);
+      await closeOwnPage(current.id);
       return;
     }
   } catch {
@@ -257,7 +269,7 @@ function applyTargetCopy(): void {
   if (chromeStep3) chromeStep3.hidden = false;
 }
 
-/** Same inline-SVG fetch the popup, cockpit and options headers use. */
+/** Same inline-SVG fetch the popup, full view and Settings headers use. */
 async function loadLogoMark(): Promise<void> {
   const logoMark = document.getElementById("logo-mark");
   if (!logoMark) return;
@@ -277,6 +289,7 @@ async function loadLogoMark(): Promise<void> {
 async function init(): Promise<void> {
   applyTargetCopy();
   void loadLogoMark();
+  void renderShortcuts();
   const settings = await loadSettings();
   for (const radio of destinationRadios) {
     radio.checked = radio.value === settings.clipDestination;
@@ -298,7 +311,7 @@ async function init(): Promise<void> {
   }
   applyDestination();
   updateVaultWarning();
-  renderRules();
+  renderFolders();
   refreshApproveLink();
   showStep("welcome");
 }

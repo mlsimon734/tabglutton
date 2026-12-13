@@ -7,7 +7,7 @@
 // is the conservative rule set, so an unanswerable platform costs a slightly
 // over-sanitized file name, never a clip.
 
-import type { FilePlatform } from "./clip-format.js";
+import type { FilePlatform } from "./path-segment.js";
 
 let cached: Promise<FilePlatform> | null = null;
 

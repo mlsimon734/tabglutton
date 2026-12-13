@@ -87,8 +87,8 @@ describe("digestReceipt", () => {
       [
         rec(A),
         rec(B),
-        rec(C, { fate: "worth-it", userFate: "close" }),
-        rec("https://d.test/", { fate: "worth-it", userFate: "close" }),
+        rec(C, { fate: "track", userFate: "close" }),
+        rec("https://d.test/", { fate: "track", userFate: "close" }),
         rec("https://e.test/", { fate: "close", userFate: "could-not-read" }),
       ],
       { openedAt: T, closes: [close(T + 4 * MIN, [0, 1, 2, 3])] },
@@ -99,7 +99,7 @@ describe("digestReceipt", () => {
       undone: 0,
       moved: 3,
       moves: [
-        { from: "worth-it", to: "close", count: 2 },
+        { from: "track", to: "close", count: 2 },
         { from: "close", to: "could-not-read", count: 1 },
       ],
       reviewMs: 4 * MIN,
@@ -218,7 +218,12 @@ describe("withReopen", () => {
 });
 
 describe("withUndone", () => {
-  const batch: UndoBatch = { id: "b1", closedAt: T, entries: [entry(A), entry(B), entry(C)] };
+  const batch: UndoBatch = {
+    id: "b1",
+    closedAt: T,
+    by: "digest",
+    entries: [entry(A), entry(B), entry(C)],
+  };
 
   test("marks what came back and withdraws reopens the Undo itself caused", () => {
     const r = record([rec(A), rec(B), rec(C)], {

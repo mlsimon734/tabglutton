@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { createTaskPool, createTaskQueue, delay } from "../src/serialize.js";
+import { createBatchedStore, createTaskPool, createTaskQueue, delay } from "../src/serialize.js";
 
 /** A promise plus the handles to settle it later, so a test can control timing. */
 function deferred<T>(): {
@@ -267,4 +267,80 @@ describe("createTaskPool", () => {
     expect(() => createTaskPool(-1)).toThrow(RangeError);
     expect(() => createTaskPool(1.5)).toThrow(RangeError);
   });
+});
+
+describe("createBatchedStore", () => {
+  function store(initial: number[]) {
+    let value = initial;
+    let reads = 0;
+    let writes = 0;
+    const update = createBatchedStore<number[]>(
+      async () => {
+        reads += 1;
+        await Promise.resolve();
+        return value;
+      },
+      async (next) => {
+        writes += 1;
+        value = next;
+      },
+    );
+    return { update, stats: () => ({ reads, writes, value }) };
+  }
+
+  test("forty changes in one tick are one read and one write, applied in order", async () => {
+    const { update, stats } = store([]);
+    await Promise.all(Array.from({ length: 40 }, (_, i) => update((s) => [...s, i])));
+    expect(stats()).toEqual({
+      reads: 1,
+      writes: 1,
+      value: Array.from({ length: 40 }, (_, i) => i),
+    });
+  });
+
+  test("a change arriving during a write lands in the next batch", async () => {
+    const { update, stats } = store([]);
+    const first = update((s) => [...s, 1]);
+    await first;
+    await update((s) => [...s, 2]);
+    expect(stats()).toEqual({ reads: 2, writes: 2, value: [1, 2] });
+  });
+
+  test("a throwing change is rejected alone, and the rest of its batch lands", async () => {
+    const { update, stats } = store([]);
+    const results = await Promise.allSettled([
+      update((s) => [...s, 1]),
+      update(() => {
+        throw new Error("bad change");
+      }),
+      update((s) => [...s, 3]),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
+    expect(stats().value).toEqual([1, 3]);
+  });
+
+  test("skips the write when nothing changed", async () => {
+    const { update, stats } = store([1]);
+    await update((s) => s);
+    expect(stats()).toMatchObject({ reads: 1, writes: 0 });
+  });
+});
+
+test("createBatchedStore rejects the whole batch when the read fails, and recovers", async () => {
+  let fail = true;
+  let value = 0;
+  const update = createBatchedStore<number>(
+    async () => {
+      if (fail) throw new Error("storage unavailable");
+      return value;
+    },
+    async (next) => {
+      value = next;
+    },
+  );
+  const first = await Promise.allSettled([update((n) => n + 1), update((n) => n + 1)]);
+  expect(first.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+  fail = false;
+  await update((n) => n + 1);
+  expect(value).toBe(1);
 });

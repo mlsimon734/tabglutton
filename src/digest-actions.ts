@@ -1,21 +1,18 @@
 // What the Digest panel's buttons do. Every action re-resolves its items against
 // a fresh listing at click time (`planDigestAction`), looks at each tab once more
 // right before touching it (`recheckTarget`), and reports per item what it did.
-// The destructive half goes through the bridge's own `tabs_close` and
-// `undo_close`, so every undo invariant holds with no second implementation
+// The destructive half goes through `src/tab-close.ts`, the one closer every
+// surface shares, so every undo invariant holds with no second implementation
 // (docs/ENGINEERING.md §Undo invariants). Move to top only reorders; it keeps
 // the positions it moved tabs from on the digest, and its Undo puts them back.
 
-import {
-  DIGEST_FATES,
-  type DigestFate,
-  type TabsCloseResult,
-  type UndoCloseResult,
-} from "./bridge-protocol.js";
+import { DIGEST_FATES, type DigestFate, type UndoCloseResult } from "./bridge-protocol.js";
 import {
   buildDigestView,
+  effectiveFate,
   planDigestAction,
   recheckTarget,
+  sectionAction,
   summarizeDigest,
   withClose,
   withMove,
@@ -26,7 +23,6 @@ import {
   type DigestSummary,
   type DigestTarget,
   type DigestView,
-  type FileDestination,
   type LiveTab,
 } from "./digest.js";
 import { digestReceipt } from "./digest-receipt.js";
@@ -34,18 +30,24 @@ import { announceDigestsChanged, readDigests, toLiveTab, updateDigest } from "./
 import type { TabPosition } from "./move-to-top.js";
 import type { NormalizeOpts } from "./normalize.js";
 import type { PageFacts } from "./page-facts.js";
+import type { CloseOutcome } from "./tab-close.js";
 import type { UndoBatch } from "./undo-log.js";
 
 export type GetDigestsMessage = { type: "get-digests"; digestId?: string; view?: boolean };
 export type DigestSeenMessage = { type: "digest-seen"; digestId: string };
+/**
+ * Move rows to a section: one row from the keys or its checkbox, a whole group
+ * from a lens. One message and one store write however many rows it names.
+ */
 export type DigestSetFateMessage = {
   type: "digest-set-fate";
   digestId: string;
-  index: number;
-  /** null returns the row to the agent's fate. */
+  indexes: number[];
+  /** null returns each row to the agent's fate. */
   fate: DigestFate | null;
 };
-export type DigestActMessage = { type: "digest-act"; digestId: string; action: DigestAction };
+/** Run a section's button: the section is named by its fate, and the fate decides the action. */
+export type DigestActMessage = { type: "digest-act"; digestId: string; fate: DigestFate };
 export type DigestUndoMessage = { type: "digest-undo"; digestId: string };
 /** Put the latest Move to top's tabs back where they were. */
 export type DigestUndoMoveMessage = { type: "digest-undo-move"; digestId: string };
@@ -70,6 +72,7 @@ export interface GetDigestsResponse {
 export type DigestActResponse =
   | {
       ok: true;
+      fate: DigestFate;
       action: DigestAction;
       /** Items moved or closed. */
       done: number;
@@ -83,8 +86,10 @@ export interface DigestActionDeps {
   liveTabs: () => Promise<LiveTab[]>;
   getTab: (tabId: number) => Promise<LiveTab | null>;
   readUndoLog: () => Promise<UndoBatch[]>;
-  closeTabs: (tabIds: number[]) => Promise<TabsCloseResult>;
-  undoClose: (batchId: string) => Promise<UndoCloseResult>;
+  /** Close as one batch recorded as this digest's. */
+  closeTabs: (tabIds: number[], digestId: string) => Promise<CloseOutcome>;
+  /** Null when the batch is already gone. */
+  undoClose: (batchId: string) => Promise<UndoCloseResult | null>;
   /**
    * Move these tabs, in this order, to the head of their window's unpinned
    * tabs. Answers where each sat before and which ones the engine really put
@@ -97,7 +102,6 @@ export interface DigestActionDeps {
   /** Put moved tabs back at their recorded indexes. */
   restoreOrder: (from: TabPosition[]) => Promise<{ restored: number; skipped: number }>;
   pageFacts: () => Promise<PageFacts[]>;
-  fileTo: () => FileDestination;
   focusTab: (tabId: number) => Promise<void>;
   openUrl: (url: string) => Promise<void>;
 }
@@ -122,7 +126,7 @@ export class DigestActions {
       case "digest-set-fate":
         return this.setFate(msg);
       case "digest-act":
-        return this.act(msg.digestId, msg.action);
+        return this.act(msg.digestId, msg.fate);
       case "digest-undo":
         return this.undo(msg.digestId);
       case "digest-undo-move":
@@ -143,10 +147,7 @@ export class DigestActions {
       this.deps.readUndoLog(),
       this.deps.pageFacts().catch(() => []),
     ]);
-    const view = buildDigestView(record, live, log, this.deps.opts(), {
-      facts,
-      fileTo: this.deps.fileTo(),
-    });
+    const view = buildDigestView(record, live, log, this.deps.opts(), { facts });
     const receipt = digestReceipt(record, Date.now());
     return receipt ? { ...view, receipt } : view;
   }
@@ -169,36 +170,46 @@ export class DigestActions {
   }
 
   /**
-   * Move a row. A row a close already took (and whose tab is still gone) is
+   * Move rows. A row a close already took (and whose tab is still gone) is
    * locked: moving it would describe something that already happened as
-   * something that has not. Unticking a close row is this same move, to
-   * could-not-read; ticking it again returns it to the agent's fate.
+   * something that has not, so it is left where it is and the rest move.
+   * Unticking a close row is this same move, to could-not-read; ticking it
+   * again returns it to the agent's fate. `moved` counts the rows whose
+   * section changed.
    */
-  private async setFate(msg: DigestSetFateMessage): Promise<{ ok: boolean }> {
+  private async setFate(msg: DigestSetFateMessage): Promise<{ ok: boolean; moved: number }> {
+    const refused = { ok: false, moved: 0 };
     const fate = msg.fate;
-    if (fate !== null && !(DIGEST_FATES as readonly string[]).includes(fate)) return { ok: false };
+    if (fate !== null && !(DIGEST_FATES as readonly string[]).includes(fate)) return refused;
+    if (!Array.isArray(msg.indexes) || msg.indexes.length === 0) return refused;
+    if (!msg.indexes.every((i) => Number.isInteger(i))) return refused;
     const record = await this.find(msg.digestId);
-    if (!record || !Number.isInteger(msg.index)) return { ok: false };
+    if (!record) return refused;
     const view = await this.view(record);
-    const row = view.items[msg.index];
-    if (!row || row.locked) return { ok: false };
+    const wanted = new Set(msg.indexes.filter((i) => view.items[i] && !view.items[i]?.locked));
+    if (wanted.size === 0) return refused;
+    let moved = 0;
     const updated = await updateDigest(record.id, (current) => {
-      const item = current.items[msg.index];
-      if (!item) return null;
-      const items = [...current.items];
-      const { userFate: _previous, ...rest } = item;
-      items[msg.index] = fate === null || fate === item.fate ? rest : { ...rest, userFate: fate };
-      return { ...current, items };
+      moved = 0;
+      const items = current.items.map((item, index) => {
+        if (!wanted.has(index)) return item;
+        const { userFate: _previous, ...rest } = item;
+        const next = fate === null || fate === item.fate ? rest : { ...rest, userFate: fate };
+        if (effectiveFate(next) !== effectiveFate(item)) moved += 1;
+        return next;
+      });
+      return moved === 0 ? null : { ...current, items };
     });
-    return { ok: updated !== null };
+    return updated === null ? refused : { ok: true, moved };
   }
 
-  async act(id: string, action: DigestAction): Promise<DigestActResponse> {
-    if (action !== "top" && action !== "close") return { ok: false, error: "Unknown action." };
+  async act(id: string, fate: DigestFate): Promise<DigestActResponse> {
+    const action = (DIGEST_FATES as readonly string[]).includes(fate) ? sectionAction(fate) : null;
+    if (action === null) return { ok: false, error: "That section has no action." };
     const record = await this.find(id);
     if (!record) return { ok: false, error: "That digest is no longer stored." };
     const opts = this.deps.opts();
-    const plan = planDigestAction(record, action, await this.deps.liveTabs(), opts);
+    const plan = planDigestAction(record, fate, await this.deps.liveTabs(), opts);
 
     // The last look, immediately before acting: anything that navigated, got
     // pinned, or became active since the plan is left alone and says why.
@@ -224,47 +235,31 @@ export class DigestActions {
         console.warn("[tabglutton] digest: could not record a move", String(err?.name ?? "")),
       );
       announceDigestsChanged();
-      return { ok: true, action, done, outcomes };
+      return { ok: true, fate, action, done, outcomes };
     } else if (targets.length > 0) {
       // Intent first. If the write after the close is lost, the panel finds the
       // batch again from this `startedAt` and the undo log (`findCloseBatch`);
       // if this write fails, nothing has been closed yet.
       const intent = await updateDigest(record.id, (current) =>
-        withClose(current, { startedAt, outcomes: [] }),
+        withClose(current, { startedAt, fate, outcomes: [] }),
       );
       if (!intent) return { ok: false, error: "That digest is no longer stored." };
       const ids = targets.map((t) => t.tabId);
-      let result: TabsCloseResult | null = null;
-      try {
-        result = await this.deps.closeTabs(ids);
-      } catch {
-        // `tabs_close` throws when nothing at all could be closed. Its code does
-        // not say which tabs are gone — `not-found` also covers tabs that have
-        // not committed a URL yet — so ask the browser, tab by tab.
-        for (const t of targets) {
-          const still = await this.deps.getTab(t.tabId).catch(() => null);
-          outcomes.push({ index: t.index, outcome: still ? "failed" : "gone" });
-        }
+      const result = await this.deps.closeTabs(ids, record.id);
+      if (result.batchId !== null) batchId = result.batchId;
+      const missing = new Set(result.missing);
+      const open = new Set([...result.skipped, ...result.refused]);
+      for (const t of targets) {
+        const outcome = missing.has(t.tabId) ? "gone" : open.has(t.tabId) ? "failed" : "closed";
+        outcomes.push({ index: t.index, outcome });
       }
-      if (result) {
-        batchId = result.batchId;
-        const missing = new Set(result.missing ?? []);
-        const skipped = new Set(result.skipped ?? []);
-        for (const t of targets) {
-          const outcome = missing.has(t.tabId)
-            ? "gone"
-            : skipped.has(t.tabId)
-              ? "failed"
-              : "closed";
-          outcomes.push({ index: t.index, outcome });
-        }
-        done = result.closed;
-      }
+      done = result.closed;
     }
 
     outcomes.sort((a, b) => a.index - b.index);
     const entry: DigestActionRecord = {
       startedAt,
+      fate,
       at: Date.now(),
       ...(batchId ? { batchId } : {}),
       outcomes,
@@ -274,7 +269,7 @@ export class DigestActions {
       console.warn("[tabglutton] digest: could not record an action", String(err?.name ?? "")),
     );
     announceDigestsChanged();
-    return { ok: true, action, done, outcomes, ...(batchId ? { batchId } : {}) };
+    return { ok: true, fate, action, done, outcomes, ...(batchId ? { batchId } : {}) };
   }
 
   /**
@@ -342,15 +337,12 @@ export class DigestActions {
     if (!record) return { ok: false, restored: 0, failed: 0 };
     const undo = (await this.view(record)).undo;
     if (!undo) return { ok: false, restored: 0, failed: 0 };
-    try {
-      const result = await this.deps.undoClose(undo.batchId);
-      announceDigestsChanged();
-      return { ok: true, restored: result.restored, failed: result.failed };
-    } catch {
-      // Double-clicked, or undone from an agent session first: `withUndoLog`
-      // re-read the log inside its lock and found the batch already gone.
-      return { ok: false, restored: 0, failed: 0 };
-    }
+    const result = await this.deps.undoClose(undo.batchId);
+    // Null: double-clicked, or undone from elsewhere first — the undo re-read
+    // the log inside its lock and found the batch already gone.
+    if (!result) return { ok: false, restored: 0, failed: 0 };
+    announceDigestsChanged();
+    return { ok: true, restored: result.restored, failed: result.failed };
   }
 
   /**
