@@ -4,6 +4,15 @@ All notable changes to Tabglutton are documented here.
 
 ## [0.5.5](https://github.com/mlsimon734/tabglutton/compare/v0.5.4...v0.5.5) (unreleased)
 
+A digest now routes every tab to where it belongs, and the agent gets a `/digest` skill that
+produces one the way Tabglutton is built for: keep a tab only for a reason it can check, settle
+most tabs from facts, ask you a few questions, and remember the answers. Around it, every close
+can now be undone, the full view gains a week of history, and the popup leads with your backlog
+and works from the keyboard. The bridge protocol and the manifest's permissions are unchanged.
+No running hub has to be stopped: a 0.5.5 Gullet retires an older one when it arrives. The new
+digest needs both the extension and Gullet at 0.5.5, and the skill is installed (or updated)
+with `bunx tabglutton-gullet skill install claude` or `codex`.
+
 ### Features
 
 - **Every tab in a digest leaves with a route, not just a verdict.** An agent's digest now
@@ -29,10 +38,21 @@ All notable changes to Tabglutton are documented here.
   to `5` move the focused row between the sections.
 
   Digests you already have are kept: Worth your time becomes Track and File becomes Note. Those
-  Note rows have no line in any note, so they stay open until you move them to Close. Both the
-  extension and Gullet need updating; a current Gullet refuses to send a digest to an older
-  extension, and says how to fix it.
+  Note rows have no line in any note, so they stay open until you move them to Close. A current
+  Gullet refuses to send a digest to an older extension, and says how to fix it.
 
+- **The `/digest` skill keeps tabs for a reason, and can be installed.** The skill an agent
+  follows to digest your tabs was rewritten around what the by-hand runs found: agents keep too
+  much and close well. A tab is kept only when the agent can check its link to something you
+  already do, and the reason says what it checked; a tab that is merely new to you becomes a
+  question. Questions come a few per run, one per cluster of related tabs, and your answers are
+  kept as dated lines in an `Interests.md` note in your vault, shown to you before they are
+  written, so the same question is not asked twice. Duplicates, already-clipped pages, X posts
+  and tabs opened from a feed post are settled from facts before anything is read, and a tab
+  used in the last day is left for tomorrow. `bunx tabglutton-gullet skill install claude` (or
+  `codex`) puts it where Claude Code or Codex look for skills; `skill` alone prints it. A note
+  topic that is the tracker note's name is now refused rather than mixing its line into the
+  tracker.
 - **A digest can be reviewed by site or by topic, and a whole group moved at once.** The
   Digest panel's head has a Verdict | Site | Topic switch (`l` steps through it). Grouped by
   site or topic, each row ends in its fate, and the group you are in offers "All N to" each
@@ -41,39 +61,66 @@ All notable changes to Tabglutton are documented here.
   one change, counted once per row that actually moved, and it never takes a row that is
   already closed or moved to top. Close and Move to top are still the only acts on tabs, and
   the route rules still decide what Close takes.
-- **The Digest panel reads at a glance.** The headline is the sitting's name and times read
-  "4:57–9:04 PM". Each row says where it stands in plain text: "line in LLM evals.md",
-  "agent says saved", "moved to top". Only what needs you stands out: a row held open is in
-  bold, a failed line in red, and nothing else uses red or looks like a button. Section heads
-  are in sentence case with one short line about what happens to the section. Below 880px the
-  expanded row no longer repeats its title, status and the agent's reason.
-- **A digest stays announced until you act on it.** The popup's "Digest ready" line and the
-  full view's Digest count used to go quiet once the panel was opened; they now stay until
-  something is closed or moved to top, and an opened digest reads "nothing closed or moved
-  yet".
 - **Every close can be undone, not just an agent's.** Closing a row, Close on a selection
   (`x` in the full view), Dedup, Devour and an auto-close site rule now record what they close
   in the same undo log an agent's closes go to, and each says so in a toast with an Undo:
   click it, press `u`, or ⌘Z / Ctrl+Z, for ten seconds. Devour's toast also carries the run's
-  result ("Saved 12, 2 failed"), which used to flash on the button and vanish. The log keeps
-  far more than before (3,000 tabs, was 500), and an agent's `undo_close` with no batch id now
-  reopens only what an agent closed, never your own closes.
+  result ("Clipped 12, 2 failed"), which used to flash on the button and vanish. The duplicate
+  notice after Dedup gives the same ten seconds (it was six), with a thin line along its foot
+  in place of a countdown. The log keeps far more than before (3,000 tabs, was 500), and an
+  agent's `undo_close` with no batch id now reopens only what an agent closed, never your own
+  closes.
 - **The full view has a Recent view: what happened to your tabs this week.** A third segment
   after Tabs and Digest (`v` steps through them) lists the last seven days by day, newest first:
   each close with who made it (you, Dedup, Devour, a site rule, an agent, or a digest's Close)
   and an Undo while it can still be undone, each run of clips with where it went, and what came
   of each digest. `j`/`k` move, Enter opens a close or a clip run to its tabs, `u` undoes the
   close you are on. A clip is "Clipped", with a tick only where Tabglutton saw the note land;
-  it never says a page is in your vault.
-- **An agent can attach the PDF of an ACM Digital Library paper.** When the paper's page is
-  open and loaded in a tab, Tabglutton fetches the PDF from inside that tab and attaches it to
-  the item in Zotero. With no such tab, the agent is told to open the paper's page and try
-  again. Tabglutton never opens, wakes or reloads a tab for this.
-- **An agent's read of a very long page no longer fills its context.** `tab_read` returns at
-  most 50,000 characters of markdown by default, cut on a paragraph or line break, and says so
-  with `truncated` and the page's full length; an agent that wants the whole of one page passes
-  a larger `maxChars`. A typical page still arrives whole. Before, a long YouTube transcript
-  arrived whole too.
+  it never says a page is in your vault. Times read "9:16 PM".
+- **The popup leads with your backlog and one next step.** Above the list, one line says how
+  many tabs there are, how many are unloaded and how many nobody has touched in a month, and
+  one button offers the next thing worth doing: review a waiting digest, close duplicates,
+  undo the close you just made, or open the full view. It replaces the "Select all · 0 of N
+  chosen" row, the Dedup button in the title bar and the digest strip, so the list starts
+  higher. Select all and the selected count moved to the bottom bar. Dedup stays one press
+  away even when something else leads: the Duplicates section carries its own Dedup button, and
+  the full view shows one Dedup button.
+- **Rows show when a tab was last used and whether it is loaded.** Each row in the popup and
+  the full view ends in a short age (`7h`, `3d`, `2mo`), with a hollow dot for an unloaded tab,
+  and the full view's inspector says when the tab was last used and opened, and from where.
+  Pins, keep marks and ages line up in fixed columns.
+- **The popup works from the keyboard.** Tab into the list, then `j`/`k` move, `J`/`K` jump a
+  group, space selects, `a` selects everything shown, `↵` switches to the tab, `d` Devours, `x`
+  closes the selection (or the focused tab), `⇧D` closes duplicates, `/` filters and `esc`
+  clears the selection. The full view's Tabs pane answers the same keys, so `↵` there now
+  shows the tab, as it does in Digest, instead of selecting it; space selects. Screen readers
+  hear the focused row with its state, the row buttons are named after their tab, and Devour's
+  progress and result are announced.
+- **The Digest panel reads at a glance.** The headline is the sitting's name and times read
+  "4:57–9:04 PM". Each row says where it stands in plain text: "line in LLM evals.md",
+  "agent says saved", "moved to top". Only what needs you stands out: a row held open is in
+  bold, a failed line in red, and nothing else uses red or looks like a button. Section heads
+  are in sentence case with one short line about what happens to the section. Below 880px the
+  expanded row no longer repeats its title, status and the agent's reason.
+- **A digest stays announced until you act on it.** The popup's offer to review a digest and
+  the full view's Digest count used to go quiet once the panel was opened; they now stay until
+  something is closed or moved to top, and an opened digest becomes "Finish digest".
+- **The first-run walkthrough introduces Tabglutton as it is now.** Four short steps: what
+  happens to a tab (kept, noted, saved or closed, with every close undoable and listed in
+  Recent), where saved pages go and which folders they land in, the Obsidian prompt only if you
+  chose Obsidian, and where to find the popup and the full view, with your own shortcuts read
+  from the browser and a link into the agent bridge setup. The header is just the wordmark and
+  a plain stepper; the "Setup" label, the capital step chips and the "STEP 1 — WELCOME" line
+  are gone.
+- **Settings follow the order you set Tabglutton up in.** Where pages go comes first, then
+  site rules, papers, the agent bridge and duplicates. The bridge is four numbered steps shown
+  only while it is on: your token (made for you when you switch the bridge on without one),
+  the command that saves it where Gullet looks, the line that adds Gullet to Claude Code or
+  Codex, and a status that says what to do when it is not connected, such as "No Gullet found.
+  Start an agent session that has it (step 3), or run `bunx tabglutton-gullet` in a terminal."
+  The page names Gullet once as Tabglutton's agent connector and no longer says "sidecar" or
+  "hub". The scope choice loses its hint about a workspace heuristic that no longer exists, and
+  the page says where the digest and routes folders are set (Gullet's `config.json`).
 - **An agent knows which tabs are duplicates, and which copy stays.** Each duplicate in an
   agent's tab list names the tab Dedup would keep in its place, worked out over every tab with
   the same rule Dedup uses, so an agent no longer proposes closing a "group of duplicates" that
@@ -88,76 +135,18 @@ All notable changes to Tabglutton are documented here.
   and glanced at today no longer looks new, and a post can be read together with the feed it
   came from. Pages that were already open, and restored tabs, show nothing rather than a guess.
   Nothing new is asked of the browser. ([#81](https://github.com/mlsimon734/tabglutton/issues/81))
-- **The popup leads with your backlog and one next step.** Above the list, one line says how
-  many tabs there are, how many are unloaded and how many nobody has touched in a month, and
-  one button offers the next thing worth doing: review a waiting digest, close duplicates,
-  undo the close you just made, or open the full view. It replaces the "Select all · 0 of N
-  chosen" row, the Dedup button in the title bar and the digest strip, so the list starts
-  higher. Select all and the selected count moved to the bottom bar. Dedup stays one press
-  away even when something else leads: the Duplicates section carries its own Dedup button.
-- **Rows show when a tab was last used and whether it is loaded.** Each row in the popup and
-  the full view ends in a short age (`7h`, `3d`, `2mo`), with a hollow dot for an unloaded tab,
-  and the full view's inspector says when the tab was last used and opened, and from where.
-  Pins, keep marks and ages line up in fixed columns.
-- **The popup works from the keyboard.** Tab into the list, then `j`/`k` move, `J`/`K` jump a
-  group, space selects, `a` selects everything shown, `↵` switches to the tab, `d` Devours, `x`
-  closes the selection (or the focused tab), `⇧D` closes duplicates, `/` filters and `esc`
-  clears the selection. The full view's Tabs pane answers the same keys, so `↵` there now
-  shows the tab, as it does in Digest, instead of selecting it; space selects. Screen readers
-  hear the focused row with its state, the row buttons are named after their tab, and Devour's
-  progress and result are announced.
-
-- **The first-run walkthrough introduces Tabglutton as it is now.** Four short steps: what
-  happens to a tab (kept, noted, saved or closed, with every close undoable and listed in
-  Recent), where saved pages go and which folders they land in, the Obsidian prompt only if you
-  chose Obsidian, and where to find the popup and the full view, with your own shortcuts read
-  from the browser and a link into the agent bridge setup. The header is just the wordmark and
-  a plain stepper; the "Setup" label, the capital step chips and the "STEP 1 — WELCOME" line
-  are gone.
-
-- **Settings follow the order you set Tabglutton up in.** Where pages go comes first, then
-  site rules, papers, the agent bridge and duplicates. The bridge is four numbered steps shown
-  only while it is on: your token (made for you when you switch the bridge on without one),
-  the command that saves it where Gullet looks, the line that adds Gullet to Claude Code or
-  Codex, and a status that says what to do when it is not connected, such as "No Gullet found.
-  Start an agent session that has it (step 3), or run `bunx tabglutton-gullet` in a terminal."
-  The page names Gullet once as Tabglutton's agent connector and no longer says "sidecar" or
-  "hub". The scope choice loses its hint about a workspace heuristic that no longer exists, and
-  the page says where the digest and routes folders are set (Gullet's `config.json`).
-
-- **The duplicate notice gives you as long to undo as the toast does.** After Dedup it says
-  "Closed 7" with Undo for 10 seconds, where it used to be 6, and a thin line along its foot
-  runs down instead of a countdown in the button.
+- **An agent's read of a very long page no longer fills its context.** `tab_read` returns at
+  most 50,000 characters of markdown by default, cut on a paragraph or line break, and says so
+  with `truncated` and the page's full length; an agent that wants the whole of one page passes
+  a larger `maxChars`. A typical page still arrives whole. Before, a long YouTube transcript
+  arrived whole too.
+- **An agent can attach the PDF of an ACM Digital Library paper.** When the paper's page is
+  open and loaded in a tab, Tabglutton fetches the PDF from inside that tab and attaches it to
+  the item in Zotero. With no such tab, the agent is told to open the paper's page and try
+  again. Tabglutton never opens, wakes or reloads a tab for this.
 
 ### Fixes
 
-- **Buttons look disabled the same way everywhere.** A disabled Devour used to be a faded
-  accent, a disabled Close a faded pink and a disabled Copy URLs nearly enabled; all three are
-  now plain grey. Only one button is filled at a time.
-- **Failure messages say what to do.** "Couldn't read the page — open it, then Retry", "No
-  vault — set one in Settings" and so on, instead of a bare reason. Devour's tooltip names
-  where clips go, from your destination setting. The popup says "selected", "Settings",
-  "Devouring" and "Clipped 12" where it said "chosen", "Options", "Clipping" and "Saved 12".
-- **Row text no longer shows between and under the full view's bottom buttons**, and the
-  inspector wraps long paths at slashes instead of mid-word.
-- **Placeholder and failure text meet AA contrast in both themes.**
-
-- **The Digest panel's result is said once.** After a Close, the section head shows the
-  result and Undo, the toast carries the same Undo, and the folded line only offers to show the
-  closed rows; "none of these are open in this workspace" no longer replaces a result. The
-  toast's remaining time is a thin line that drains, not a number that read as a count.
-- **A long site name no longer prints over the title in a digest row**, and Move to top no
-  longer changes the height of the rows it moved.
-- **The keyboard stays on the row you are on.** `j`/`k` move real focus in Digest and Recent,
-  and a change of fate keeps focus on the row, or on the next one when the row leaves its
-  section.
-- **Recent's times read "9:16 PM"**, without a leading zero, and its heading is shorter.
-
-- **The full view shows its Digest segment as soon as it opens.** The digest list was fetched
-  only once the Digest view was shown or the page came back from the background, so a full view
-  opened on Tabs hid the segment and its unread badge until then.
-- **A screen reader hears the Undo toast once.** Its countdown was part of the announced text,
-  so the whole toast was read out again every second.
 - **Dedup keeps the copy you meant to keep.** A pinned tab (a Zen essential among them) is now
   always the copy that survives, then the tab you are looking at, then the copy without
   `utm_source` or other tracking params, and only then the one used most recently. Before,
@@ -188,22 +177,45 @@ All notable changes to Tabglutton are documented here.
   answer. Before, one request that never got an answer held up every paper filed after it until
   Tabglutton was reloaded. Connecting to Zotero still waits as long as you take to answer its
   dialog.
-- **Zen is called Zen.** An agent's connection list and Copy diagnostics now name Zen, with its
-  version, instead of Firefox. The popup's "workspace heuristic looks broken" warning is gone:
-  it never appeared on current Zen, and on Zen it would have appeared for everyone.
-  ([#123](https://github.com/mlsimon734/tabglutton/issues/123))
 - **An agent reading a PDF tab is told what it is.** A paper's PDF on arXiv, OpenReview, ACL
   Anthology or PMLR now reads as the paper's title, authors, date and abstract, taken from its
   abstract page and marked as the abstract rather than the paper's text, whether the tab is
   loaded or not. Any other PDF fails with a message saying the browser's PDF viewer cannot be
   read, instead of one that suggested a missing permission.
   ([#95](https://github.com/mlsimon734/tabglutton/issues/95))
+- **Zen is called Zen.** An agent's connection list and Copy diagnostics now name Zen, with its
+  version, instead of Firefox. The popup's "workspace heuristic looks broken" warning is gone:
+  it never appeared on current Zen, and on Zen it would have appeared for everyone.
+  ([#123](https://github.com/mlsimon734/tabglutton/issues/123))
 - **An agent's tool descriptions say what the tools do.** `tab_read` told agents a discarded
   tab needed the user, while its error said to wake it with `tabs_load`; `includeHidden`
   promised other Zen workspaces' tabs, which are absent rather than hidden; `digest_report`
   still said the user groups the shortlist; and `tabs_close` explained `skipped` only as "still
   loading". A clip whose close did not happen now always says why in a sentence under
   `closeSkipped`, where it used to be a sentence, a list of ids or a bare `true`.
+- **The full view shows its Digest segment as soon as it opens.** The digest list was fetched
+  only once the Digest view was shown or the page came back from the background, so a full view
+  opened on Tabs hid the segment and its unread badge until then.
+- **The Digest panel's result is said once.** After a Close, the section head shows the
+  result and Undo, the toast carries the same Undo, and the folded line only offers to show the
+  closed rows; "none of these are open in this workspace" no longer replaces a result. The
+  toast's remaining time is a thin line that drains, not a number that read as a count.
+- **A long site name no longer prints over the title in a digest row**, and Move to top no
+  longer changes the height of the rows it moved.
+- **The keyboard stays on the row you are on.** `j`/`k` move real focus in Digest, and a change
+  of fate keeps focus on the row, or on the next one when the row leaves its section.
+- **A screen reader hears the Undo toast once.** Its countdown was part of the announced text,
+  so the whole toast was read out again every second.
+- **Buttons look disabled the same way everywhere.** A disabled Devour used to be a faded
+  accent, a disabled Close a faded pink and a disabled Copy URLs nearly enabled; all three are
+  now plain grey. Only one button is filled at a time.
+- **Failure messages say what to do.** "Couldn't read the page — open it, then Retry", "No
+  vault — set one in Settings" and so on, instead of a bare reason. Devour's tooltip names
+  where clips go, from your destination setting. The popup says "selected", "Settings",
+  "Devouring" and "Clipped 12" where it said "chosen", "Options", "Clipping" and "Saved 12".
+- **Row text no longer shows between and under the full view's bottom buttons**, and the
+  inspector wraps long paths at slashes instead of mid-word.
+- **Placeholder and failure text meet AA contrast in both themes.**
 
 ## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
 
