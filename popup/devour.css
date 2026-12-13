@@ -1425,29 +1425,32 @@ body.initial-load .section-head {
    queue selection goes, and so does the inspector: the digest is one document,
    read top to bottom, with an action per section. */
 .kbd-legend-digest,
+.kbd-legend-recent,
 .digest[hidden] {
   display: none;
 }
 
-body.digest-mode .header-search,
-body.digest-mode #clip-filter,
-body.digest-mode .selection-summary,
-body.digest-mode #select-all,
-body.digest-mode .action-cluster,
-body.digest-mode .kbd-legend-tabs,
-body.digest-mode #group-preview,
-body.digest-mode #devour-failures,
-body.digest-mode .inspector {
+/* `doc-mode` is either document view, the Digest or Recent. */
+body.doc-mode .header-search,
+body.doc-mode #clip-filter,
+body.doc-mode .selection-summary,
+body.doc-mode #select-all,
+body.doc-mode .action-cluster,
+body.doc-mode .kbd-legend-tabs,
+body.doc-mode #group-preview,
+body.doc-mode #devour-failures,
+body.doc-mode .inspector {
   display: none;
 }
 
-body.digest-mode .kbd-legend-digest {
+body.digest-mode .kbd-legend-digest,
+body.recent-mode .kbd-legend-recent {
   display: inline-flex;
 }
 
-/* The legend is the bar's only capsule in digest mode, so it drops the gap it
-   kept from the action cluster. */
-body.digest-mode .kbd-legend {
+/* The legend is the bar's only capsule in a document view, so it drops the gap
+   it kept from the action cluster. */
+body.doc-mode .kbd-legend {
   margin-left: 0;
 }
 
@@ -2105,6 +2108,83 @@ body.digest-mode .kbd-legend {
 
 .dk-fold button {
   margin-left: auto;
+}
+
+/* ---- Recent: the Digest panel's document, sections and rows, one line per event ---- */
+
+.dk-row.recent-row {
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: center;
+  padding-block: 7px;
+  cursor: pointer;
+}
+
+.dk-row.recent-row.is-digest {
+  cursor: default;
+}
+
+.recent-time {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-tiny);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.recent-tx {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.recent-tx .dk-title {
+  flex: none;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.recent-by {
+  min-width: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recent-by strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.recent-expand {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.recent-pages {
+  list-style: none;
+  margin: 0;
+  padding: 2px var(--space-3) var(--space-3) calc(72px + 2 * var(--space-3));
+  display: flex;
+  flex-direction: column;
+}
+
+.recent-page {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 3px 0;
+}
+
+.recent-page .dk-title {
+  font-size: var(--fs-small);
+  font-weight: 450;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---- the pane, and its narrow-width stand-in ---- */

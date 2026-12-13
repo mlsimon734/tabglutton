@@ -7,7 +7,12 @@ import { readFileSync } from "node:fs";
 // stripped first so the reason for the rule can be written down beside it.
 const SINKS =
   /\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment)\b/;
-const FILES = ["popup/digest-panel.ts", "popup/devour.ts", "popup/popup.ts"];
+const FILES = [
+  "popup/digest-panel.ts",
+  "popup/recent-panel.ts",
+  "popup/devour.ts",
+  "popup/popup.ts",
+];
 
 function code(path: string): string {
   return readFileSync(new URL(`../${path}`, import.meta.url), "utf8")

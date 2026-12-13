@@ -21,16 +21,18 @@
         </div>
 
         <div class="header-filters">
-          <!-- Shown only once a digest exists. Digest mode swaps the queue for
-               the agent's report and hides every control that acts on a
-               queue selection. -->
-          <div id="view-switch" class="seg" role="group" aria-label="View" hidden>
+          <!-- Digest and Recent swap the queue for a document and hide every
+               control that acts on a queue selection. `v` steps through. -->
+          <div id="view-switch" class="seg" role="group" aria-label="View (v)">
             <button type="button" class="seg-btn is-on" data-view="tabs" aria-pressed="true">
               Tabs
             </button>
             <button type="button" class="seg-btn" data-view="digest" aria-pressed="false">
               Digest
               <span id="digest-unseen" class="count-badge" hidden>0</span>
+            </button>
+            <button type="button" class="seg-btn" data-view="recent" aria-pressed="false">
+              Recent
             </button>
           </div>
 
@@ -110,6 +112,7 @@
         </div>
         <ul id="groups"></ul>
         <div id="digest" class="digest" hidden></div>
+        <div id="recent" class="digest recent" hidden></div>
       </section>
 
       <aside class="inspector" aria-label="Inspector">
@@ -188,6 +191,12 @@
           <span class="kbd-hint"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd>section</span>
           <span class="kbd-hint"><kbd>x</kbd>tick</span>
           <span class="kbd-hint"><kbd>↵</kbd>show</span>
+        </div>
+        <div class="kbd-legend kbd-legend-recent" aria-hidden="true">
+          <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
+          <span class="kbd-hint"><kbd>↵</kbd>expand</span>
+          <span class="kbd-hint"><kbd>u</kbd>undo</span>
+          <span class="kbd-hint"><kbd>v</kbd>view</span>
         </div>
         <div class="kbd-legend kbd-legend-tabs" aria-hidden="true">
           <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>

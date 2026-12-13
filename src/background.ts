@@ -36,6 +36,7 @@ import { digestReceipt, reopenWatchList, type ReopenWatch } from "./digest-recei
 import { noteDigestReopen, onDigestsWritten, readDigests, toLiveTab } from "./digest-store.js";
 import { landedAtTop, restoreSequence, topIndex, type TabPosition } from "./move-to-top.js";
 import { readPageFacts, recordPageFacts } from "./page-facts-store.js";
+import { recentDays, type RecentDay } from "./recent.js";
 import {
   dupNoticeAfterReopen,
   planDupNotice,
@@ -142,10 +143,12 @@ export type CloseDuplicatesMessage = { type: "close-duplicates" };
 export type CloseTabsMessage = { type: "close-tabs"; tabIds: number[] };
 export type FocusTabMessage = { type: "focus-tab"; tabId: number };
 /**
- * Reopen close batches by id — the toast's Undo. Accepted from the popup and
- * the full view only (`undoMessageAllowed`).
+ * Reopen close batches by id — the toast's Undo, and Recent's. Accepted from
+ * the popup and the full view only (`undoMessageAllowed`).
  */
 export type UndoCloseMessage = { type: "undo-close"; batchIds: string[] };
+/** The full view's Recent: the last week of closes, clips and digests (`src/recent.ts`). */
+export type GetRecentMessage = { type: "get-recent" };
 /**
  * The duplicate notice's own close/undo, which carry a nonce because the frame
  * that sends them is embedded in an untrusted page. The popup's
@@ -171,6 +174,7 @@ export type IncomingMessage =
   | CloseTabsMessage
   | FocusTabMessage
   | UndoCloseMessage
+  | GetRecentMessage
   | DupNoticeActMessage
   | OpenCockpitMessage
   | GetBridgeStatusMessage
@@ -2110,6 +2114,17 @@ async function undoForUser(batchIds: readonly string[]): Promise<UndoCloseRespon
   return out;
 }
 
+/** Recent, from the three records that hold it; nothing here is stored anew. */
+async function recentForUser(): Promise<RecentDay[]> {
+  await settingsReady;
+  const [undoLog, clipMemory, digests] = await Promise.all([
+    readUndoLog(),
+    loadClipMemory(),
+    readDigests(),
+  ]);
+  return recentDays({ undoLog, clipMemory, digests }, Date.now(), normalizeOptsFrom(settings));
+}
+
 /**
  * The Digest panel's surface. Agent-written text reaches it, and so does any
  * page that can send this extension a message — `notice/dup-notice.html` is
@@ -2307,7 +2322,7 @@ async function restoreTabOrder(
 const POPUP_URL = browser.runtime.getURL("popup/popup.html");
 
 /**
- * Undo answers the popup and the full view, and no other page:
+ * Undo and Recent answer the popup and the full view, and no other page:
  * `notice/dup-notice.html` is web-accessible, so any site can frame it, and its
  * own Undo goes through the nonce-checked `dup-notice-act` instead.
  */
@@ -2431,6 +2446,9 @@ browser.runtime.onMessage.addListener(
       case "undo-close":
         if (!undoMessageAllowed(sender)) return undefined;
         return undoForUser(Array.isArray(msg.batchIds) ? msg.batchIds : []);
+      case "get-recent":
+        if (!undoMessageAllowed(sender)) return undefined;
+        return recentForUser();
       case "dup-notice-act": {
         // The frame lives in a page nothing here controls, so it proves itself
         // before it is allowed to close or restore anything.

@@ -693,7 +693,10 @@ async function runDedup(): Promise<void> {
   try {
     const res = await sendMessage<CloseDuplicatesResponse>({ type: "close-duplicates" });
     await refresh();
-    if (res?.batchId) showUndoToast(`Closed ${res.closed} duplicates`, [res.batchId]);
+    if (res?.batchId)
+      showUndoToast(`Closed ${res.closed} ${res.closed === 1 ? "duplicate" : "duplicates"}`, [
+        res.batchId,
+      ]);
   } finally {
     if (labelEl) labelEl.textContent = original;
     renderDedupBadge();

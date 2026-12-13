@@ -387,6 +387,13 @@ export class DigestPanel {
     return this.list.filter((d) => d.openedAt === undefined).length;
   }
 
+  /** Show this digest next time the panel renders (Recent's Open). */
+  select(digestId: string): void {
+    this.selectedId = digestId;
+    this.focusedIndex = null;
+    this.showClosed = false;
+  }
+
   setActive(active: boolean): void {
     this.active = active;
     if (active) void this.refresh();

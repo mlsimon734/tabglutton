@@ -11,6 +11,7 @@ import type {
 import type { SyncedTab } from "../src/dedup.js";
 import { planGrouping, plannedTabCount, type GroupingPlan } from "../src/grouping.js";
 import { DigestPanel } from "./digest-panel.js";
+import { RecentPanel } from "./recent-panel.js";
 import { clipMarkFor } from "../src/clip-memory.js";
 import { openOptionsUi } from "../src/open-options.js";
 import { CLIP_ORIGINS, DOWNLOADS_GONE, requestOrigins } from "../src/permissions.js";
@@ -56,6 +57,13 @@ import {
 } from "./lib.js";
 import { mountToast } from "./toast.js";
 
+type CockpitView = "tabs" | "digest" | "recent";
+
+/** What the address's hash asks for. */
+function viewFromHash(hash: string): CockpitView {
+  return hash === "#digest" ? "digest" : hash === "#recent" ? "recent" : "tabs";
+}
+
 interface CockpitState {
   scopedTabs: PopupTab[];
   /** Every window's tabs on Zen, so duplicate sets pair synced copies as the background does. */
@@ -73,8 +81,8 @@ interface CockpitState {
   stickyOrder: string[] | null;
   /** The grouping plan on preview. Apply sends exactly this; Cancel drops it. */
   groupPlan: GroupingPlan | null;
-  /** The queue of tabs, or an agent's digest (`#digest`). */
-  view: "tabs" | "digest";
+  /** The queue of tabs, an agent's digest (`#digest`), or the last week (`#recent`). */
+  view: CockpitView;
   /**
    * X posts bookmarked (or being bookmarked) from their rows, this visit only:
    * what the page said when Tabglutton clicked, not a claim about X now.
@@ -117,6 +125,7 @@ const groupCancelBtn = document.getElementById("group-cancel") as HTMLButtonElem
 const viewSwitchEl = document.getElementById("view-switch") as HTMLDivElement;
 const digestEl = document.getElementById("digest") as HTMLDivElement;
 const digestUnseenEl = document.getElementById("digest-unseen") as HTMLSpanElement;
+const recentEl = document.getElementById("recent") as HTMLDivElement;
 
 /** Holds async list rewrites while a pointer is down (lib.ts `createPressGate`). */
 const listGate = createPressGate();
@@ -135,7 +144,7 @@ const state: CockpitState = {
   focusedTabId: null,
   stickyOrder: null,
   groupPlan: null,
-  view: location.hash === "#digest" ? "digest" : "tabs",
+  view: viewFromHash(location.hash),
   xBookmarks: new Map(),
 };
 
@@ -144,14 +153,32 @@ const digestPanel = new DigestPanel(digestEl, {
   onList: () => renderViewSwitch(),
 });
 
+const recentPanel = new RecentPanel(recentEl, {
+  toast: (text, undo) => toast.show(text, undo),
+  openDigest: (digestId) => {
+    digestPanel.select(digestId);
+    setView("digest");
+  },
+  onUndone: () => void refresh(),
+});
+
+/** The views `v` steps through: Digest only once there is a digest to show. */
+function views(): CockpitView[] {
+  return digestPanel.hasDigests || state.view === "digest"
+    ? ["tabs", "digest", "recent"]
+    : ["tabs", "recent"];
+}
+
 /**
- * The switch appears once there is a digest to switch to, and stays while the
- * Digest view is showing so there is always a way back.
+ * Tabs and Recent are always there; Digest appears once there is a digest to
+ * switch to, and stays while it is showing so there is always a way back.
  */
 function renderViewSwitch(): void {
-  viewSwitchEl.hidden = !digestPanel.hasDigests && state.view !== "digest";
+  const shown = views();
   for (const btn of viewSwitchEl.querySelectorAll<HTMLButtonElement>(".seg-btn")) {
-    const on = btn.dataset.view === state.view;
+    const view = btn.dataset.view as CockpitView;
+    const on = view === state.view;
+    btn.hidden = !shown.includes(view);
     btn.classList.toggle("is-on", on);
     btn.setAttribute("aria-pressed", String(on));
   }
@@ -160,23 +187,33 @@ function renderViewSwitch(): void {
   digestUnseenEl.textContent = String(unseen);
 }
 
-function setView(view: "tabs" | "digest"): void {
+function setView(view: CockpitView): void {
   state.view = view;
-  const digest = view === "digest";
-  document.body.classList.toggle("digest-mode", digest);
-  digestEl.hidden = !digest;
-  groupsEl.hidden = digest;
-  if (digest) {
+  const doc = view !== "tabs";
+  document.body.classList.toggle("doc-mode", doc);
+  document.body.classList.toggle("digest-mode", view === "digest");
+  document.body.classList.toggle("recent-mode", view === "recent");
+  digestEl.hidden = view !== "digest";
+  recentEl.hidden = view !== "recent";
+  groupsEl.hidden = doc;
+  if (doc) {
     emptyEl.hidden = true;
     discardGroupPreview();
   }
-  const hash = digest ? "#digest" : "";
+  const hash = doc ? `#${view}` : "";
   if (location.hash !== hash) {
     history.replaceState(null, "", `${location.pathname}${location.search}${hash}`);
   }
-  digestPanel.setActive(digest);
+  digestPanel.setActive(view === "digest");
+  recentPanel.setActive(view === "recent");
   renderViewSwitch();
   render();
+}
+
+/** `v`: the next view along, wrapping. */
+function cycleView(): void {
+  const list = views();
+  setView(list[(list.indexOf(state.view) + 1) % list.length] ?? "tabs");
 }
 
 /** Buttons carry the state; `aria-pressed` is what a screen reader reads off. */
@@ -1016,8 +1053,8 @@ function currentGroups(): TabGroup[] {
 }
 
 function render(): void {
-  if (state.view === "digest") {
-    // The queue's controls act on a selection the digest does not have.
+  if (state.view !== "tabs") {
+    // The queue's controls act on a selection the documents do not have.
     document.body.classList.remove("inspecting");
     return;
   }
@@ -1253,7 +1290,10 @@ async function runDedup(): Promise<void> {
   try {
     const res = await sendMessage<CloseDuplicatesResponse>({ type: "close-duplicates" });
     await refresh();
-    if (res?.batchId) showUndoToast(`Closed ${res.closed} duplicates`, [res.batchId]);
+    if (res?.batchId)
+      showUndoToast(`Closed ${res.closed} ${res.closed === 1 ? "duplicate" : "duplicates"}`, [
+        res.batchId,
+      ]);
   } finally {
     dedupBtn.textContent = original;
     renderDedupBadge();
@@ -1307,7 +1347,7 @@ document.addEventListener("keydown", (e) => {
     (tag === "INPUT" && !digestTick) || tag === "TEXTAREA" || target?.isContentEditable === true;
 
   if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) {
-    if (inField || state.view === "digest") return;
+    if (inField || state.view !== "tabs") return;
     e.preventDefault();
     filterInput.focus();
     filterInput.select();
@@ -1317,9 +1357,25 @@ document.addEventListener("keydown", (e) => {
     filterInput.blur();
     return;
   }
+  // In Recent, `u` is for the focused close; the toast still answers ⌘/Ctrl+Z.
+  const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+  if (!inField && plain && state.view === "recent" && e.key === "u" && recentPanel.undoFocused()) {
+    e.preventDefault();
+    return;
+  }
   if (toast.handleKey(e, inField)) return;
   if (inField) return;
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!plain) return;
+  if (e.key === "v") {
+    e.preventDefault();
+    cycleView();
+    return;
+  }
+  if (state.view === "recent") {
+    if (target?.tagName === "BUTTON" && e.key === "Enter") return;
+    if (recentPanel.handleKey(e.key)) e.preventDefault();
+    return;
+  }
   if (state.view === "digest") {
     // `d` is not bound here and `x` only ticks a row in or out of Close, so a
     // stray key cannot close a section.
@@ -1472,15 +1528,17 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   void refresh();
   void digestPanel.refresh();
+  void recentPanel.refresh();
 });
 
 viewSwitchEl.addEventListener("click", (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".seg-btn");
   const next = btn?.dataset.view;
-  if (next === "tabs" || next === "digest") setView(next);
+  if (next === "tabs" || next === "digest" || next === "recent") setView(next);
 });
 // `openCockpit("digest")` on a reused tab changes only the hash.
-window.addEventListener("hashchange", () => {
-  setView(location.hash === "#digest" ? "digest" : "tabs");
-});
+window.addEventListener("hashchange", () => setView(viewFromHash(location.hash)));
 setView(state.view);
+// The Digest segment and its badge need the list even when the view opens on
+// another segment; `setActive` fetches it only for the Digest view itself.
+if (state.view !== "digest") void digestPanel.refresh();
