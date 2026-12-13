@@ -1169,6 +1169,37 @@ describe("digest_report", () => {
     expect(sent.map((x) => x.method)).toEqual(["digest_report"]);
   });
 
+  test("a note topic naming the tracker note is refused before anything is sent", async () => {
+    const { call, sent } = caller([routed], () => stored({ state: "pending" }), {
+      trackerNote: "Tracker",
+    });
+    const clash = {
+      items: [
+        {
+          tabId: 1,
+          url: "https://a.test/",
+          title: "A",
+          fate: "track",
+          reason: "r",
+          topic: "Tracker",
+        },
+        {
+          tabId: 2,
+          url: "https://b.test/",
+          title: "B",
+          fate: "note",
+          reason: "r",
+          topic: "tracker",
+        },
+      ],
+    };
+    const result = await call("digest_report", clash);
+    expect(result.isError).toBe(true);
+    expect(payload(result)).toMatchObject({ error: "bad-request" });
+    expect(JSON.stringify(payload(result))).toContain("items[1].topic");
+    expect(sent).toEqual([]);
+  });
+
   test("an agent cannot call digest_mirror", async () => {
     const { call, sent } = caller([zen], () => ({}));
     const result = await call("digest_mirror", { digestId: ID, state: "written", file: "/x" });

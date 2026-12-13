@@ -117,6 +117,7 @@ export async function main(
       clientInfo: () => clientInfo,
       mirrorDigest,
       routeDigest,
+      trackerNote: config.routes.tracker,
     }),
   });
 

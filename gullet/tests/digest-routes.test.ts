@@ -10,6 +10,7 @@ import {
   hasMarker,
   routeLine,
   routeMarker,
+  trackerTopicProblem,
   type DigestRoutesFs,
 } from "../src/digest-routes.js";
 
@@ -29,6 +30,24 @@ function item(overrides: Partial<DigestNoteItem> = {}): DigestNoteItem {
 function digest(items: DigestNoteItem[], id = ID): DigestNoteSource {
   return { id, receivedAt: 1, reporter: {}, sitting: { sources: [] }, items };
 }
+
+describe("trackerTopicProblem", () => {
+  test("only a note's topic, in any case, collides with the tracker", () => {
+    expect(trackerTopicProblem([{ fate: "note", topic: "LLM evals" }], "Tracker")).toBeNull();
+    expect(trackerTopicProblem([{ fate: "track", topic: "Tracker" }], "Tracker")).toBeNull();
+    expect(trackerTopicProblem([{ fate: "close", topic: "tracker" }], "Tracker")).toBeNull();
+    expect(
+      trackerTopicProblem(
+        [
+          { fate: "note", topic: "a" },
+          { fate: "note", topic: "TRACKER" },
+        ],
+        "Tracker",
+      ),
+    ).toContain("items[1].topic");
+    expect(trackerTopicProblem("not a list", "Tracker")).toBeNull();
+  });
+});
 
 describe("routeLine", () => {
   test("a note line, a to-try checkbox, and a track task with its due date", () => {

@@ -41,7 +41,7 @@ import {
 import type { McpTool, McpToolResult } from "./mcp.js";
 import type { ClipVerifier } from "./clip-verify.js";
 import { isDigestNoteSource, type DigestMirror } from "./digest-mirror.js";
-import type { DigestRouter } from "./digest-routes.js";
+import { trackerTopicProblem, type DigestRouter } from "./digest-routes.js";
 import { GULLET_VERSION } from "./version.js";
 import type { ObsidianVaultLookup } from "./obsidian-vaults.js";
 import { selectAll, selectOne, type ConnectionSummary } from "./select.js";
@@ -97,6 +97,8 @@ export interface ToolContext {
    * without it the lines are never attempted, so note rows stay open.
    */
   routeDigest?: DigestRouter;
+  /** The tracker note's name, which no `note` item's topic may take. */
+  trackerNote?: string;
 }
 
 export interface McpClientInfo {
@@ -343,7 +345,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
       `Every item gets one fate. Pinned and active tabs are never offered, so there is no "keep".\n` +
       `- \`track\` — a deadline, or in progress. Stays open (the user can move it to the top of its window), and Gullet adds a line to the tracker note; \`due\` (YYYY-MM-DD) when there is a date.\n` +
       `- \`readwise\` — the user will read or watch it start to finish. Save it to Readwise yourself with your own Readwise tools, then report \`readwise: "saved"\`. The row closes only with that claim, and the user sees it as your claim, never as checked. Without Readwise tools, or if the save failed, leave \`readwise\` out and the row stays open.\n` +
-      `- \`note\` — the user might need it again for something they already do. \`topic\` is required: the running note Gullet appends one line to (one note per topic, never per tab). \`try: true\` makes the line a checkbox, "to try". The row closes only once Gullet has written the line.\n` +
+      `- \`note\` — the user might need it again for something they already do. \`topic\` is required: the running note Gullet appends one line to (one note per topic, never per tab), and never the tracker note's name. \`try: true\` makes the line a checkbox, "to try". The row closes only once Gullet has written the line.\n` +
       `- \`close\` — read and judged.\n` +
       `- \`could-not-read\` — the reading never reached the content; add \`unreadable\`. Left open.\n\n` +
       `\`topic\` may be set on any item (the panel will group by it) and is a bare note name: at most ${DIGEST_LIMITS.topic} characters, none of / \\ : * ? " < > | # ^ [ ], no leading dot and no trailing dot or space. Reuse the user's existing topic names. Limits are refused, never truncated: \`reason\` is one line of at most ${DIGEST_LIMITS.reason} characters for every fate (it becomes the note line), \`title\` ≤ ${DIGEST_LIMITS.title}, \`quote\` ≤ ${DIGEST_LIMITS.quote}, at most ${DIGEST_LIMITS.items} items and ${DIGEST_LIMITS.paramsBytes / 1000} KB in all. On \`bad-request\`, fix the field it names and send the report again.\n\n` +
@@ -500,6 +502,10 @@ async function route(
   if (name === "tab_clip") {
     parseTabClipParams(params);
     await validateVaultOverride(ctx, params.vault);
+  }
+  if (name === "digest_report" && ctx.trackerNote !== undefined) {
+    const problem = trackerTopicProblem(params.items, ctx.trackerNote);
+    if (problem) throw new BridgeRequestError("bad-request", problem);
   }
   const maxChars = name === "tab_read" ? parseMaxChars(params.maxChars) : undefined;
   const summaries = await ctx.connections();

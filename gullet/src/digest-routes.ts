@@ -90,6 +90,35 @@ export function routeLine(item: DigestNoteItem, digestId: string, index: number)
   return `- ${box}[${title}](${markdownLinkUrl(item.url)}) — ${escapeMarkdownInline(item.reason)}${due} ${routeMarker(digestId, index)}`;
 }
 
+/**
+ * Whether two note names are one file. The default file systems on macOS and
+ * Windows ignore case, so `tracker` and `Tracker` are the same note there.
+ */
+function sameNoteName(a: string, b: string): boolean {
+  return a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
+}
+
+/**
+ * Why a report's `note` item would land its line in the tracker note, or null.
+ * Checked on the raw report before it is sent, because a topic is a file name
+ * and this one is taken: the line would sit among the track lines and read as
+ * a task. Refused like any other bad field, so the agent renames the topic and
+ * nothing is stored.
+ */
+export function trackerTopicProblem(items: unknown, tracker: string): string | null {
+  if (!Array.isArray(items)) return null;
+  for (const [index, raw] of items.entries()) {
+    const item = raw as { fate?: unknown; topic?: unknown } | null;
+    if (
+      item?.fate === "note" &&
+      typeof item.topic === "string" &&
+      sameNoteName(item.topic, tracker)
+    )
+      return `items[${index}].topic "${item.topic}" is the tracker note, where track lines go; name the topic's note something else`;
+  }
+  return null;
+}
+
 /** Whether `content` already holds the line this marker ends. */
 export function hasMarker(content: string, marker: string): boolean {
   return content.split(/\r?\n/).some((line) => line.trimEnd().endsWith(` ${marker}`));
