@@ -47,7 +47,7 @@ tools appear under that namespace, and the token is `TABGLUTTON_TOKEN`. `GULLET_
    command = "bunx"
    args = ["tabglutton-gullet"]
    startup_timeout_sec = 30
-   tool_timeout_sec = 120
+   tool_timeout_sec = 240
    ```
 
    Claude Desktop/Cowork and clients that accept the standard JSON shape:
@@ -279,11 +279,12 @@ sessions; the wait covers that gap.
 
 **Tool calls cancelled by the client.** A first call can legitimately hold for the 45s
 connect wait, and a slow method holds for its own 45s request budget after that — ~90s
-worst case for one tool call. Most MCP clients default to a 60s deadline (the MCP
-TypeScript SDK and Codex both do); give your client at least 100s or a slow-but-healthy
-call surfaces as a bare cancellation instead of an answer. Claude Code: `MCP_TOOL_TIMEOUT`
+for most tools. `tab_clip` and `zotero_attach_pdf` get 180s instead, since filing a paper
+waits on Zotero and its PDF download, so one of those can hold ~225s. Most MCP clients
+default to a 60s deadline (the MCP TypeScript SDK and Codex both do); give your client at
+least 240s or a slow-but-healthy call surfaces as a bare cancellation instead of an answer. Claude Code: `MCP_TOOL_TIMEOUT`
 (milliseconds). Codex: `tool_timeout_sec` per server — this repo's `.codex/config.toml`
-sets it to 120.
+sets it to 240.
 
 **The browser dials but nothing reaches Gullet.** If the extension's console shows a
 WebSocket close code of **1015** and Gullet logs nothing at all, the extension CSP is

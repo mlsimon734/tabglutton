@@ -76,7 +76,7 @@ export function agentSnippets(portMode: "auto" | "fixed", fixedPort: number): Ag
         `command = "${GULLET_COMMAND}"`,
         `args = [${args.map((a) => JSON.stringify(a)).join(", ")}]`,
         "startup_timeout_sec = 30",
-        "tool_timeout_sec = 120",
+        "tool_timeout_sec = 240",
       ].join("\n"),
     },
   ];
