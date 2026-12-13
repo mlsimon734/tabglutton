@@ -374,6 +374,28 @@ export function clipSummary(res: ClipSelectedTabsResponse): string {
  * What an Undo did, for the toast that follows it. Nothing at all means the
  * batch had already gone — undone elsewhere, or aged out of the log.
  */
+/** A time of day as people write it: "9:16 PM", never "09:16 PM". */
+export function clockTime(ms: number, locale?: string): string {
+  return new Date(ms).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+}
+
+/** "4:46–8:53 PM": the day-half is said once when both ends share it. */
+export function clockRange(from: number, to: number, locale?: string): string {
+  const a = clockTime(from, locale);
+  const b = clockTime(to, locale);
+  if (a === b) return a;
+  // The space before "PM" is U+202F in current ICU, so it is matched, not typed.
+  const tail = /\s\D+$/u.exec(a)?.[0];
+  if (tail && b.endsWith(tail)) return `${a.slice(0, -tail.length)}–${b}`;
+  return `${a}–${b}`;
+}
+
+/** "Dec 12, 9:40 PM". */
+export function dayAndClock(ms: number, locale?: string): string {
+  const day = new Date(ms).toLocaleDateString(locale, { day: "numeric", month: "short" });
+  return `${day}, ${clockTime(ms, locale)}`;
+}
+
 export function reopenedText(res: { restored: number; failed: number }): string {
   if (res.restored === 0 && res.failed === 0) return "Nothing to reopen — already undone";
   if (res.failed === 0) return `Reopened ${res.restored}`;

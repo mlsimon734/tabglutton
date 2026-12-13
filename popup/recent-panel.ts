@@ -23,7 +23,14 @@ import {
   type RecentDay,
   type RecentEvent,
 } from "../src/recent.js";
-import { clipMarkLabel, clipMarkTitle, hostInitial, reopenedText, sendMessage } from "./lib.js";
+import {
+  clipMarkLabel,
+  clipMarkTitle,
+  clockTime,
+  hostInitial,
+  reopenedText,
+  sendMessage,
+} from "./lib.js";
 
 export interface RecentPanelHost {
   toast: (text: string, undo?: () => void) => void;
@@ -49,10 +56,6 @@ function button(className: string, text: string, title?: string): HTMLButtonElem
   b.type = "button";
   if (title) b.title = title;
   return b;
-}
-
-function clock(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
 /** Host and path of a page, for a row with no title; never a link. */
@@ -108,20 +111,20 @@ export class RecentPanel {
     const head = el("header", "digest-head");
     const bar = el("div", "digest-titlebar");
     const closes = events.filter((e) => e.kind === "close").length;
-    bar.append(
-      el("h2", "digest-title", "Recent"),
-      el(
-        "span",
-        "digest-meta",
-        `Last ${RECENT_DAYS} days · ${closes} ${closes === 1 ? "close" : "closes"} still undoable`,
-      ),
-    );
+    bar.append(el("h2", "digest-title", "Recent"));
     head.append(
       bar,
       el(
         "p",
+        "digest-meta",
+        closes === 0
+          ? `Last ${RECENT_DAYS} days`
+          : `Last ${RECENT_DAYS} days · ${closes} ${closes === 1 ? "close" : "closes"} still undoable`,
+      ),
+      el(
+        "p",
         "digest-provenance",
-        "What closed and who closed it, what was clipped, and what came of each digest. A close stays here, with its Undo, while the undo log holds it.",
+        "What closed, what was clipped, and what came of each digest. A close can be undone while it is listed.",
       ),
     );
     doc.append(head);
@@ -144,7 +147,7 @@ export class RecentPanel {
       const sectionHead = el("div", "section-head");
       sectionHead.append(
         el("h3", "section-title", dayLabel(day.start, now)),
-        el("span", "count-badge", String(day.events.length)),
+        el("span", "section-count", String(day.events.length)),
       );
       section.append(sectionHead);
       const rows = el("ul", "digest-rows");
@@ -186,7 +189,7 @@ export class RecentPanel {
       acts.append(open);
     }
 
-    li.append(el("span", "recent-time", clock(event.at)), tx, acts);
+    li.append(el("span", "recent-time", clockTime(event.at)), tx, acts);
     li.addEventListener("click", (e) => {
       if ((e.target as HTMLElement).closest("button")) return;
       this.focus(key);
@@ -313,9 +316,11 @@ export class RecentPanel {
       const event = events[next];
       if (!event) return false;
       this.focus(eventKey(event));
-      this.root
-        .querySelector<HTMLElement>(`.recent-row[data-key="${eventKey(event)}"]`)
-        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      const row = this.root.querySelector<HTMLElement>(
+        `.recent-row[data-key="${eventKey(event)}"]`,
+      );
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       return true;
     }
     // A row holding DOM focus is the one the key is for.

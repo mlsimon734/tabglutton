@@ -4,6 +4,8 @@ import {
   clipMarkLabel,
   clipMarkTitle,
   clipSummary,
+  clockRange,
+  clockTime,
   computeDedupCount,
   createPressGate,
   extraTabIds,
@@ -563,5 +565,23 @@ describe("createPressGate", () => {
     gate.press();
     gate.release();
     expect(tasks).toHaveLength(0);
+  });
+});
+
+describe("clock times", () => {
+  // Local wall-clock times, so the expected strings do not depend on the zone.
+  const at = (h: number, m: number) => new Date(2026, 11, 12, h, m).getTime();
+
+  test("no leading zero on the hour", () => {
+    expect(clockTime(at(9, 16), "en-US")).toMatch(/^9:16\sAM$/u);
+    expect(clockTime(at(21, 5), "en-US")).toMatch(/^9:05\sPM$/u);
+  });
+
+  test("a range says its day-half once when both ends share it", () => {
+    const plain = (s: string) => s.replace(/\s/gu, " ");
+    expect(plain(clockRange(at(16, 46), at(20, 53), "en-US"))).toBe("4:46–8:53 PM");
+    expect(plain(clockRange(at(11, 30), at(13, 0), "en-US"))).toBe("11:30 AM–1:00 PM");
+    expect(plain(clockRange(at(9, 0), at(9, 0), "en-US"))).toBe("9:00 AM");
+    expect(clockRange(at(9, 0), at(17, 30), "en-GB")).toBe("9:00–17:30");
   });
 });
