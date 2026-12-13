@@ -761,7 +761,7 @@ async function reportDigest(
     void ctx
       .request(connectionId, "digest_mirror", {
         digestId: note.id,
-        ...(written ?? {}),
+        ...written,
         ...(lines.length > 0 ? { lines } : {}),
       })
       .catch(() => {});
