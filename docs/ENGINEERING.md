@@ -1,6 +1,6 @@
 # Engineering notes
 
-Verbatim histories migrated out of `AGENTS.md` on 2026-08-12 and 2026-09-01 (its git history holds the original placement). Each section is the measured story behind a one-line invariant that stayed in `AGENTS.md` — read the matching section before changing the code it describes. Nothing here is advisory garnish: most entries exist because a plausible simplification once undid the fix they describe.
+Verbatim histories migrated out of `AGENTS.md` on 2026-08-12 and 2026-09-01 (its git history holds the original placement). Each section is the measured story behind a one-line invariant that stayed in `AGENTS.md` or one of the nested guides (`src/`, `gullet/`) — read the matching section before changing the code it describes. Nothing here is advisory garnish: most entries exist because a plausible simplification once undid the fix they describe.
 
 ## Icons
 
