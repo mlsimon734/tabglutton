@@ -369,7 +369,7 @@ capability the extension does not already have through its own UI.
 
 Paste one per field. **The console asks about what the uploaded package declares, so check
 the zip rather than working from this list or from `main`.** Both host entries are
-`optional_host_permissions` on Chrome (see the host-permission rules in `AGENTS.md`) and
+`optional_host_permissions` on Chrome (see the host-permission rules in `src/AGENTS.md`) and
 both still want a justification; `downloads` is in neither list for `0.3.1`.
 
 ```sh

@@ -175,7 +175,7 @@ export interface McpTransport {
  * any pipe's atomic-write size. Node's Writable does queue chunks in call order,
  * which would make that safe on its own, but this is Bun's implementation over a
  * pipe and this area has already cost us days on an assumed platform behaviour
- * (see the CSP and reconnect-delay notes in AGENTS.md). So writes are serialized
+ * (see the CSP notes in AGENTS.md and the reconnect-delay ones in src/AGENTS.md). So writes are serialized
  * explicitly and the ordering guarantee is ours, not the runtime's.
  */
 export async function serveStdio(
