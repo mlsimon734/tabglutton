@@ -262,7 +262,7 @@ tree. `manifest.json` describes the Firefox shape and is patched in memory for C
 | `gullet/`                                    | MCP server + loopback WebSocket hub (zero dependencies) |
 | `popup/` · `options/` · `onboarding/`        | UI surfaces, sharing one token system                   |
 
-Contributor notes are in [`AGENTS.md`](AGENTS.md) — including a fairly brutal catalogue of
+Contributor notes are in [`AGENTS.md`](AGENTS.md) and the guides it links — including a fairly brutal catalogue of
 cross-browser behaviours that cost real debugging time (Chrome minting new tab ids on
 discard, Gecko's failed-WebSocket reconnect penalty, CSP silently upgrading `ws://` to
 `wss://`, and more).
