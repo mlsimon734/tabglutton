@@ -2,6 +2,15 @@
 
 All notable changes to Tabglutton are documented here.
 
+## [0.5.3](https://github.com/mlsimon734/tabglutton/compare/v0.5.2...v0.5.3) (unreleased)
+
+### Features
+
+- **The full view keeps up with your tabs.** Open, close, move, or retitle a tab anywhere and the
+  list follows within about a quarter of a second, with no reload. Your scroll position, selection,
+  and inspected tab stay where they were. The full view also now always lists its own window when
+  scoped to the current window, rather than whichever window was focused last.
+
 ## [0.5.2](https://github.com/mlsimon734/tabglutton/compare/v0.5.1...v0.5.2) (2026-11-02)
 
 Three threads. Route papers to Zotero now saves straight into Zotero 10 and no longer needs a

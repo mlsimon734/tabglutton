@@ -26,8 +26,10 @@ import {
   clipMarkTitle,
   clipSummary,
   computeDedupCount,
+  createCoalescer,
   createPressGate,
   dropClosedRows,
+  rebuildInPlace,
   extraTabIds,
   hostInitial,
   hostOf,
@@ -120,6 +122,11 @@ const digestUnseenEl = document.getElementById("digest-unseen") as HTMLSpanEleme
 
 /** Holds async list rewrites while a pointer is down (lib.ts `createPressGate`). */
 const listGate = createPressGate();
+/** The list scrolls in `.queue`, or in `.cockpit-main` once the layout narrows. */
+const listScrollers = [
+  document.querySelector<HTMLElement>(".queue"),
+  document.querySelector<HTMLElement>(".cockpit-main"),
+] as const;
 
 const state: CockpitState = {
   scopedTabs: [],
@@ -977,21 +984,39 @@ function render(): void {
   renderInspector();
 }
 
-async function refresh(): Promise<void> {
+/** Answers land in any order, so only the latest request's answer may be used. */
+let refreshSeq = 0;
+/** The last answer used, so an event that changed nothing shown costs no rebuild. */
+let lastListing = "";
+/** A caller asked for a rebuild that has not landed, so no answer may skip it. */
+let rebuildOwed = false;
+
+/**
+ * `live` is a refresh nothing on this page asked for: a tab changed elsewhere. It
+ * skips the rebuild when the answer is unchanged, which also covers the tab events
+ * of this page's own closes, and holds the scroll position when it does rebuild.
+ */
+async function refresh(live = false): Promise<void> {
+  const seq = ++refreshSeq;
+  rebuildOwed ||= !live;
   const res = await sendMessage<GetScopedTabsResponse>({ type: "get-scoped-tabs" });
-  if (!res) return;
+  if (!res || seq !== refreshSeq) return;
+  const listing = JSON.stringify([res.tabs, res.syncedElsewhere, res.settings]);
+  if (!rebuildOwed && listing === lastListing) return;
+  rebuildOwed = false;
+  lastListing = listing;
   state.scopedTabs = res.tabs;
   state.syncedWindows = res.syncedElsewhere && [...res.tabs, ...res.syncedElsewhere];
   state.settings = res.settings;
-  const live = new Set(state.scopedTabs.map((t) => t.id));
+  const open = new Set(state.scopedTabs.map((t) => t.id));
   for (const id of state.selected) {
-    if (!live.has(id)) state.selected.delete(id);
+    if (!open.has(id)) state.selected.delete(id);
   }
-  if (state.focusedTabId !== null && !live.has(state.focusedTabId)) {
+  if (state.focusedTabId !== null && !open.has(state.focusedTabId)) {
     state.focusedTabId = null;
   }
   // The rebuild lands whenever the round trip does; never under a pressed button.
-  listGate.run(render);
+  listGate.run(live ? () => rebuildInPlace(listScrollers, groupsEl, render) : render);
 }
 
 async function closeTabs(tabIds: number[]): Promise<void> {
@@ -1413,9 +1438,7 @@ async function loadLogoMark(): Promise<void> {
 browser.runtime.onMessage.addListener((raw: unknown): void => {
   if (!raw || typeof raw !== "object") return;
   const msg = raw as { type?: string; completed?: number; total?: number };
-  if (msg.type === "refresh-cockpit") {
-    void refresh();
-  } else if (msg.type === "digests-changed") {
+  if (msg.type === "digests-changed") {
     digestPanel.refreshSoon();
   } else if (
     msg.type === "clip-progress" &&
@@ -1433,14 +1456,8 @@ trackChromeHeights(
   document.getElementById("chrome-top"),
   document.getElementById("chrome-bottom"),
 );
-trackScrollLift(document.body, [
-  document.querySelector<HTMLElement>(".queue"),
-  document.querySelector<HTMLElement>(".cockpit-main"),
-]);
-mountScrollRail(document.getElementById("scroll-rail"), [
-  document.querySelector<HTMLElement>(".queue"),
-  document.querySelector<HTMLElement>(".cockpit-main"),
-]);
+trackScrollLift(document.body, [...listScrollers]);
+mountScrollRail(document.getElementById("scroll-rail"), [...listScrollers]);
 document.body.classList.add("initial-load");
 void refresh().then(() => {
   requestAnimationFrame(() => {
@@ -1454,6 +1471,35 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   void refresh();
   void digestPanel.refresh();
+});
+
+// Follow tabs changed anywhere else. A hidden page skips the work because the
+// listener above catches it up on return.
+const liveList = createCoalescer(
+  () => {
+    if (!document.hidden) void refresh(true);
+  },
+  { quietMs: 250, ceilingMs: 1000 },
+);
+const listChanged = (): void => liveList.poke();
+browser.tabs.onCreated.addListener(listChanged);
+browser.tabs.onRemoved.addListener(listChanged);
+browser.tabs.onMoved.addListener(listChanged);
+browser.tabs.onAttached.addListener(listChanged);
+browser.tabs.onDetached.addListener(listChanged);
+browser.tabs.onReplaced.addListener(listChanged);
+browser.tabs.onUpdated.addListener((_id, change) => {
+  if (
+    change.url !== undefined ||
+    change.title !== undefined ||
+    change.favIconUrl !== undefined ||
+    change.pinned !== undefined ||
+    change.discarded !== undefined ||
+    change.hidden !== undefined ||
+    change.status === "complete"
+  ) {
+    listChanged();
+  }
 });
 
 viewSwitchEl.addEventListener("click", (e) => {
