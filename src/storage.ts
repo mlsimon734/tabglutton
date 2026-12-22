@@ -27,6 +27,10 @@ export interface Settings {
   dupNoticeEnabled: boolean;
   /** Duplicate tabs — the badge's number — at which the notice appears. */
   dupNoticeThreshold: number;
+  /** The popup offers to close X posts untouched for a week. See `popup/suggestions.ts`. */
+  suggestOldPosts: boolean;
+  /** The popup offers a prompt that has an agent digest one old sitting. */
+  suggestSittings: boolean;
   /** Obsidian, or plain markdown files in the browser's download folder. */
   clipDestination: ClipDestination;
   obsidianVault: string;
@@ -88,6 +92,8 @@ const DEFAULTS: Readonly<Settings> = Object.freeze({
   scope: IS_CHROME ? "current-window" : "hidden-false",
   dupNoticeEnabled: false,
   dupNoticeThreshold: DEFAULT_DUP_NOTICE_THRESHOLD,
+  suggestOldPosts: false,
+  suggestSittings: false,
   clipDestination: "obsidian",
   obsidianVault: "",
   clippingsBaseFolder: "Clippings",

@@ -148,6 +148,12 @@ with `bunx tabglutton-gullet skill install claude` or `codex`.
   open and loaded in a tab, Tabglutton fetches the PDF from inside that tab and attaches it to
   the item in Zotero. With no such tab, the agent is told to open the paper's page and try
   again. Tabglutton never opens, wakes or reloads a tab for this.
+- **The popup can suggest what to clear, if you ask it to.** Two switches in Settings, both off.
+  One offers to close X posts you have not touched for a week, once there are 10 or more. The
+  other finds your biggest sitting, tabs last used close together more than a day ago, and copies a
+  prompt that has your agent digest them; it needs the agent bridge. Suggestions appear only
+  when you open the popup and are worked out from what the browser already knows, with no model.
+  Look lists just the tabs one is about, closes can be undone, and × turns that suggestion off.
 
 ### Fixes
 

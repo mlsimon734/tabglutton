@@ -13,7 +13,13 @@ import type { GetDigestsResponse } from "../src/digest-actions.js";
 import { openOptionsUi } from "../src/open-options.js";
 import { CLIP_ORIGINS, DOWNLOADS_GONE, requestOrigins } from "../src/permissions.js";
 import type { RecentDay } from "../src/recent.js";
-import { clipNeedsPageAccess, hasClipDestination, type Settings } from "../src/storage.js";
+import {
+  clipNeedsPageAccess,
+  hasClipDestination,
+  normalizeOptsFrom,
+  saveSettings,
+  type Settings,
+} from "../src/storage.js";
 import {
   backlogHeadline,
   dedupInSection,
@@ -43,6 +49,7 @@ import {
   type ListCommand,
   type TabGroup,
 } from "./lib.js";
+import { suggestions, type Suggestion } from "./suggestions.js";
 import {
   focusAfterClose,
   focusRow,
@@ -74,9 +81,12 @@ interface PopupState {
   /** The newest digest still waiting on the user, for the headline. */
   digest: DigestSummary | null;
   lastClose: LastClose | null;
+  /** Look: the list shows only the tabs this suggestion is about. */
+  looking: Suggestion["setting"] | null;
 }
 
 const groupsEl = document.getElementById("groups") as HTMLUListElement;
+const suggestionsEl = document.getElementById("suggestions") as HTMLUListElement;
 const emptyEl = document.getElementById("empty") as HTMLDivElement;
 const emptyTitleEl = document.getElementById("empty-title") as HTMLParagraphElement;
 const emptySubEl = document.getElementById("empty-sub") as HTMLParagraphElement;
@@ -109,6 +119,9 @@ const listFocus = createFocusClaim(groupsEl);
 /** The row ids the list showed last, so a rebuild can hand a gone row's focus on. */
 let renderedIds: number[] = [];
 
+/** The suggestions on screen. Set by `render`, before the list that Look narrows. */
+let offered: Suggestion[] = [];
+
 /** What the headline's button does right now. */
 let nextAction: NextAction | null = null;
 
@@ -126,6 +139,7 @@ const state: PopupState = {
   stickyOrder: null,
   digest: null,
   lastClose: null,
+  looking: null,
 };
 
 function renderEmpty(groups: TabGroup[]): void {
@@ -266,10 +280,101 @@ function renderDevourFailures(): void {
   );
 }
 
+/** Rebuilt only when what is offered changes, so a button keeps focus through a refresh. */
+function renderSuggestions(): void {
+  const settings = state.settings;
+  const next =
+    settings && state.filter.trim() === ""
+      ? suggestions(
+          state.scopedTabs,
+          settings,
+          state.syncedWindows !== undefined,
+          normalizeOptsFrom(settings),
+          Date.now(),
+        )
+      : [];
+  if (!next.some((s) => s.setting === state.looking)) state.looking = null;
+  const same = JSON.stringify(next) === JSON.stringify(offered);
+  offered = next;
+  if (!same) suggestionsEl.replaceChildren(...offered.map(renderSuggestion));
+  suggestionsEl.hidden = offered.length === 0;
+  for (const look of suggestionsEl.querySelectorAll<HTMLButtonElement>("[data-look]")) {
+    const on = look.dataset.look === state.looking;
+    look.textContent = on ? "Show all" : "Look";
+    look.setAttribute("aria-pressed", String(on));
+  }
+}
+
+function renderSuggestion(s: Suggestion): HTMLLIElement {
+  const li = document.createElement("li");
+  li.className = "suggestion";
+  const text = document.createElement("div");
+  text.className = "suggestion-text";
+  const title = document.createElement("p");
+  title.className = "suggestion-title";
+  title.textContent = s.title;
+  const detail = document.createElement("p");
+  detail.className = "suggestion-detail";
+  detail.textContent = s.detail;
+  text.append(title, detail);
+
+  const button = (label: string, className: string, run: (b: HTMLButtonElement) => void) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = className;
+    b.textContent = label;
+    b.addEventListener("click", () => run(b));
+    return b;
+  };
+  const look = button("Look", "quiet", () => {
+    state.looking = state.looking === s.setting ? null : s.setting;
+    state.stickyOrder = null;
+    render();
+  });
+  look.dataset.look = s.setting;
+  look.title = "List only these tabs";
+  const act =
+    s.kind === "close"
+      ? button(`Close ${s.tabIds.length}`, "danger", (b) => {
+          listFocus.takeFrom(b);
+          void closeTabs(s.tabIds);
+        })
+      : button("Copy prompt", "", () => void copyPrompt(s.prompt));
+  const dismiss = button("×", "icon", (b) => {
+    listFocus.takeFrom(b);
+    void stopSuggesting(s.setting);
+  });
+  dismiss.title = "Stop suggesting this";
+  dismiss.setAttribute("aria-label", `Stop suggesting this: ${s.title}`);
+  li.append(text, look, act, dismiss);
+  return li;
+}
+
+async function copyPrompt(prompt: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(prompt);
+    toast.show("Copied. Paste it into your agent.");
+  } catch (err) {
+    console.warn("[tabglutton] clipboard failed", err);
+    toast.show("Copy failed");
+  }
+}
+
+/** Dismissing is the switch in Settings, so there is one place that says what is on. */
+async function stopSuggesting(setting: Suggestion["setting"]): Promise<void> {
+  await saveSettings({ [setting]: false });
+  if (state.settings) state.settings = { ...state.settings, [setting]: false };
+  state.stickyOrder = null;
+  render();
+  toast.show("Turned off. Settings turns it back on.");
+}
+
 /** The one place the list model is built, so every reader sees the same duplicate sets. */
 function currentGroups(): TabGroup[] {
+  const looked = offered.find((s) => s.setting === state.looking);
+  const only = looked && new Set(looked.tabIds);
   return visibleGroups(
-    state.scopedTabs,
+    only ? state.scopedTabs.filter((t) => only.has(t.id)) : state.scopedTabs,
     state.filter,
     state.settings,
     state.stickyOrder,
@@ -279,6 +384,7 @@ function currentGroups(): TabGroup[] {
 }
 
 function render(): void {
+  renderSuggestions();
   const groups = currentGroups();
   if (state.stickyOrder === null) {
     state.stickyOrder = groups.map((g) => g.key);
@@ -600,8 +706,12 @@ function runCommand(cmd: ListCommand): boolean {
       return true;
     case "clear":
       // With nothing selected, Escape is the browser's: it closes the popup.
-      if (!state.selected.size) return false;
-      state.selected.clear();
+      if (!state.selected.size && state.looking === null) return false;
+      if (state.selected.size) state.selected.clear();
+      else {
+        state.looking = null;
+        state.stickyOrder = null;
+      }
       render();
       return true;
     case "filter":

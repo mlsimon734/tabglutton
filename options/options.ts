@@ -81,6 +81,8 @@ const vaultWarning = document.getElementById("vaultWarning") as HTMLParagraphEle
 const downloadsWarning = document.getElementById("downloadsWarning") as HTMLParagraphElement;
 const scopeRadios = document.querySelectorAll<HTMLInputElement>('input[name="scope"]');
 const dupNoticeEnabled = document.getElementById("dupNoticeEnabled") as HTMLInputElement;
+const suggestOldPosts = document.getElementById("suggestOldPosts") as HTMLInputElement;
+const suggestSittings = document.getElementById("suggestSittings") as HTMLInputElement;
 const dupNoticeThreshold = document.getElementById("dupNoticeThreshold") as HTMLInputElement;
 const dupNoticeThresholdRow = document.getElementById("dupNoticeThresholdRow") as HTMLDivElement;
 const dupNoticeWarning = document.getElementById("dupNoticeWarning") as HTMLParagraphElement;
@@ -158,6 +160,8 @@ async function load(): Promise<void> {
   }
   dupNoticeEnabled.checked = settings.dupNoticeEnabled;
   dupNoticeThreshold.value = String(settings.dupNoticeThreshold);
+  suggestOldPosts.checked = settings.suggestOldPosts;
+  suggestSittings.checked = settings.suggestSittings;
   // The notice is injected into web pages, so it is only real while the site
   // grant behind it is — and on Chrome that grant is optional and revocable.
   // Same shape as the file destination below: revert, say why, persist, so the
@@ -243,6 +247,8 @@ async function save(): Promise<void> {
     scope,
     dupNoticeEnabled: dupNoticeEnabled.checked,
     dupNoticeThreshold: parseThreshold(dupNoticeThreshold.value),
+    suggestOldPosts: suggestOldPosts.checked,
+    suggestSittings: suggestSittings.checked,
     clipDestination,
     obsidianVault: obsidianVault.value.trim(),
     clippingsBaseFolder: clippingsBaseFolder.value.trim(),
@@ -329,6 +335,8 @@ function queueSave(): void {
 for (const el of [
   stripFragment,
   bridgeAllowTabLoad,
+  suggestOldPosts,
+  suggestSittings,
   ...scopeRadios,
   ...clipModeRadios,
   ...optionsInTabRadios,

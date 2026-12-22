@@ -336,6 +336,13 @@ navigation reports its URL, when Zen's synced copy of a new tab commits, and whe
 first event of a session comes); the route writer, which has never written into a real vault;
 and the whole branch in Firefox and Zen, where nothing on it has run.
 
+**2026-12-22.** The maintainer asked for suggestions the user controls, against the vendor
+assistants' unprompted ones. Decided: each kind is a switch, off by default; a suggestion shows
+only in the popup the user opened, says why, and is dismissed for good; facts only, no model. A
+629-tab backlog that day held 149 X posts untouched for a week and 354 tabs in 24 runs of eight
+or more last used together, against 5 duplicates. Rules learned from the user's own closes are
+the next candidate, and need the close to record whether the tab was ever visited.
+
 ## Sources (landscape, read 2026-10-19)
 
 - OpenAI, [ChatGPT Chrome extension](https://learn.chatgpt.com/docs/chrome-extension) — help
