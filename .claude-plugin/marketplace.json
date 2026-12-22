@@ -1,0 +1,6 @@
+{
+  "name": "tabglutton",
+  "owner": { "name": "mlsimon734" },
+  "description": "Tabglutton's agent bridge: triage, file, and close your open browser tabs.",
+  "plugins": [{ "name": "tabglutton", "source": "./gullet" }]
+}

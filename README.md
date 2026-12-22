@@ -148,15 +148,20 @@ off.
 The agent half is a skill, `/digest`, that ships with Gullet. It teaches the agent to keep
 tabs for a reason it can check against your projects, to settle most tabs from facts before
 reading any, and to ask you a few batched questions about the rest, remembering your answers
-in an `Interests.md` note in your vault. Install it once for your agent, and again after
-updating Gullet:
+in an `Interests.md` note in your vault. The plugin adds the skill and Gullet to your agent
+together:
 
 ```sh
-bunx tabglutton-gullet skill install claude   # Claude Code: ~/.claude/skills/digest/
-bunx tabglutton-gullet skill install codex    # Codex: ~/.agents/skills/digest/
+# Claude Code
+claude plugin marketplace add mlsimon734/tabglutton
+claude plugin install tabglutton@tabglutton
+
+# Codex
+codex plugin marketplace add mlsimon734/tabglutton
+codex plugin add tabglutton@tabglutton
 ```
 
-Then ask for it: `/digest` in Claude Code, `$digest` in Codex, or just "digest my tabs".
+Then ask for it: "digest my tabs", or `/tabglutton:digest` in Claude Code.
 
 **It is deliberately hard to make this dangerous.** The bridge is off until you enable it.
 It binds loopback only, authenticates with a shared token that never crosses the wire

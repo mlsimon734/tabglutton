@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "tabglutton": {
+      "command": "bunx",
+      "args": ["tabglutton-gullet"],
+      "startup_timeout_sec": 30,
+      "tool_timeout_sec": 240
+    }
+  }
+}

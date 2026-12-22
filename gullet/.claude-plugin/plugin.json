@@ -1,0 +1,8 @@
+{
+  "name": "tabglutton",
+  "version": "0.5.4",
+  "description": "Read, file, and close your open browser tabs through the Tabglutton extension, and triage a backlog with the digest skill.",
+  "homepage": "https://github.com/mlsimon734/tabglutton/tree/main/gullet#readme",
+  "repository": "https://github.com/mlsimon734/tabglutton",
+  "license": "MIT"
+}

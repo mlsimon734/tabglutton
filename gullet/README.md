@@ -32,7 +32,24 @@ tools appear under that namespace, and the token is `TABGLUTTON_TOKEN`. `GULLET_
    and writes the secret to `~/.config/tabglutton/token` with mode `0600` (under
    `$XDG_CONFIG_HOME` instead when set). The token does not go into an MCP config.
 
-3. **Register Gullet with your agent.** Pick the shape your client accepts.
+3. **Register Gullet with your agent.** In Claude Code and Codex, the plugin adds the server
+   and the `/digest` skill together. Bun still has to be installed.
+
+   ```sh
+   # Claude Code
+   claude plugin marketplace add mlsimon734/tabglutton
+   claude plugin install tabglutton@tabglutton
+
+   # Codex
+   codex plugin marketplace add mlsimon734/tabglutton
+   codex plugin add tabglutton@tabglutton
+   ```
+
+   If you registered Gullet by hand before, remove that entry first (`claude mcp remove
+   tabglutton --scope user`, or the `[mcp_servers.tabglutton]` table in Codex's config), or
+   the agent sees every tool twice.
+
+   To register only the server, or for any other client, pick the shape it accepts.
 
    Claude Code, for every project:
 
@@ -90,19 +107,10 @@ appends to one file of yours, an `Interests.md` note in your Obsidian vault, and
 your own answers, shown to you first; it asks where that note is when it cannot find
 exactly one.
 
-Install it where your agent looks for personal skills:
-
-```sh
-bunx tabglutton-gullet skill install claude   # writes ~/.claude/skills/digest/SKILL.md
-bunx tabglutton-gullet skill install codex    # writes ~/.agents/skills/digest/SKILL.md
-```
-
-Both agents pick up a new skill without a restart (Claude Code: `/reload-skills` if it does
-not appear). Run it in Claude Code as `/digest`, in Codex as `$digest`, or by asking for a
-digest of your tabs. The command replaces an older copy, so run it again after updating
-Gullet. `bunx tabglutton-gullet skill` prints the skill instead, for a project-level install
-(`.claude/skills/digest/SKILL.md` or `.agents/skills/digest/SKILL.md` in a repository) or
-for reading it first.
+The plugin in step 3 installs it. Ask for a digest of your tabs, or run `/tabglutton:digest` in
+Claude Code. For an agent without plugins, copy
+[`skills/digest/SKILL.md`](https://github.com/mlsimon734/tabglutton/blob/main/gullet/skills/digest/SKILL.md)
+to wherever it looks for skills.
 
 ## Configuration
 
