@@ -63,9 +63,6 @@ export const USAGE = `tabglutton-gullet — Tabglutton's agent bridge sidecar
 
   --no-detach  serve the browser from this process instead of a detached hub
 
-  bunx tabglutton-gullet skill [install claude|codex]
-               print the /digest skill, or install it for Claude Code or Codex
-
 By default the first Gullet that finds no hub running starts one that outlives
 it, and attaches to it as a peer; later sessions attach to the same hub. That is
 what lets the browser hold a connection that predates your agent session. The
