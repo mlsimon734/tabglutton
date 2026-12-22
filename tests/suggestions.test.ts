@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PopupTab } from "../src/background.js";
+import type { SyncedTab } from "../src/dedup.js";
 import {
   MAX_SITTING,
   MIN_OLD_POSTS,
@@ -42,8 +43,8 @@ const sitting = (n: number, endedAgo: number, from = 1): PopupTab[] =>
   Array.from({ length: n }, (_, i) =>
     tab(from + i, { lastAccessed: NOW - endedAgo - (n - 1 - i) * 60_000 }),
   );
-const run = (tabs: PopupTab[], settings = all, zen = false) =>
-  suggestions(tabs, settings, zen, opts, NOW);
+const run = (tabs: PopupTab[], settings = all, synced?: SyncedTab[]) =>
+  suggestions(tabs, settings, synced, opts, NOW);
 
 describe("suggestions", () => {
   test("nothing is offered until its switch is on", () => {
@@ -58,8 +59,8 @@ describe("suggestions", () => {
 });
 
 describe("old X posts", () => {
-  const close = (tabs: PopupTab[], zen = false) =>
-    run(tabs, { ...all, suggestSittings: false }, zen)[0];
+  const close = (tabs: PopupTab[], synced?: SyncedTab[]) =>
+    run(tabs, { ...all, suggestSittings: false }, synced)[0];
 
   test("counts posts untouched for a week, from the minimum up", () => {
     expect(close(posts(MIN_OLD_POSTS - 1))).toBeUndefined();
@@ -78,9 +79,24 @@ describe("old X posts", () => {
 
   test("on Zen a page's synced copies count, and close, once", () => {
     const copies = posts(10).map((t) => ({ ...t, id: t.id + 500, windowId: 2 }));
-    expect(close([...posts(10), ...copies], true)?.tabIds).toHaveLength(10);
+    expect(close([...posts(10), ...copies], [...posts(10), ...copies])?.tabIds).toHaveLength(10);
     // Elsewhere two tabs on one post are two tabs.
     expect(close([...posts(10), ...copies])?.tabIds).toHaveLength(20);
+  });
+
+  test("on Zen a page in use in any window is in use, listed here or not", () => {
+    const here = posts(12);
+    const there = (extra: Partial<SyncedTab>): SyncedTab => ({ ...here[0]!, ...extra });
+    const offered = (copy: SyncedTab) => close(here, [...here, copy])?.tabIds;
+    expect(offered(there({ active: true }))).not.toContain(1);
+    expect(offered(there({ pinned: true }))).not.toContain(1);
+    expect(offered(there({ lastAccessed: NOW - HOUR }))).not.toContain(1);
+    // It has moved on over there; this window's copy is only stale.
+    expect(offered(there({ url: "https://b.test/next", lastAccessed: NOW - HOUR }))).not.toContain(
+      1,
+    );
+    // A blank stand-in's date says nothing.
+    expect(offered(there({ url: "about:blank", lastAccessed: NOW }))).toContain(1);
   });
 });
 

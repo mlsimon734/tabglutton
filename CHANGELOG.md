@@ -157,6 +157,8 @@ with `bunx tabglutton-gullet skill install claude` or `codex`.
 
 ### Fixes
 
+- **The popup no longer keeps showing closed tabs on Zen.** With window sync on, closing a tab
+  left its copy from another window in the list until the popup was reopened.
 - **Dedup keeps the copy you meant to keep.** A pinned tab (a Zen essential among them) is now
   always the copy that survives, then the tab you are looking at, then the copy without
   `utm_source` or other tracking params, and only then the one used most recently. Before,

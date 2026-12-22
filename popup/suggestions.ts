@@ -4,7 +4,7 @@
 // timer, nothing outside the popup. Pure, beside `backlog.ts`.
 
 import type { PopupTab } from "../src/background.js";
-import { zenMirrorCopies } from "../src/dedup.js";
+import { zenMirrorCopies, type SyncedTab } from "../src/dedup.js";
 import type { NormalizeOpts } from "../src/normalize.js";
 import { GRACE_PERIOD_MS, lastTouched } from "../src/page-ledger.js";
 import type { Settings } from "../src/storage.js";
@@ -42,13 +42,32 @@ export type Suggestion =
 
 type Dated = { tab: PopupTab; at: number };
 
-/** Unpinned, inactive and dated, each page once: on Zen, closing one copy closes them all. */
-function candidates(tabs: readonly PopupTab[], zen: boolean, opts: NormalizeOpts): Dated[] {
-  const mirrors = zen ? zenMirrorCopies(tabs, opts) : new Set<number>();
+/**
+ * Unpinned, inactive and dated. On Zen (`syncedWindows` present) closing one
+ * copy of a page closes it in every window, so a page counts once, and it is as
+ * recent, and as much in use, as any copy at its index. That holds even where
+ * the copies' addresses disagree: a stale copy here is a page that has moved on
+ * there, and hiding a suggestion is the safe mistake.
+ */
+function candidates(
+  tabs: readonly PopupTab[],
+  syncedWindows: readonly SyncedTab[] | undefined,
+  opts: NormalizeOpts,
+): Dated[] {
+  const mirrors = syncedWindows ? zenMirrorCopies(tabs, opts) : new Set<number>();
+  const inUse = new Set<number>();
+  const latest = new Map<number, number>();
+  for (const copy of syncedWindows ?? []) {
+    if (copy.active || copy.pinned) inUse.add(copy.index);
+    // A blank stand-in was never looked at, whatever date it carries.
+    if (copy.url === "about:blank") continue;
+    latest.set(copy.index, Math.max(latest.get(copy.index) ?? 0, lastTouched(copy) ?? 0));
+  }
   return tabs.flatMap((tab) => {
-    const at = lastTouched(tab);
-    if (tab.pinned || tab.active || at === undefined || mirrors.has(tab.id)) return [];
-    return [{ tab, at }];
+    const own = lastTouched(tab);
+    if (tab.pinned || tab.active || own === undefined) return [];
+    if (mirrors.has(tab.id) || inUse.has(tab.index)) return [];
+    return [{ tab, at: Math.max(own, latest.get(tab.index) ?? 0) }];
   });
 }
 
@@ -98,7 +117,8 @@ function biggestSitting(dated: readonly Dated[], now: number): Suggestion | null
     // text the user is about to hand an agent as their own words.
     prompt:
       `Use the digest skill on one sitting of my browser tabs: the ${best.length} or so whose ` +
-      `lastAccessed is from ${first.at} to ${last.at} (epoch ms). Leave out pinned and active tabs.`,
+      `lastAccessed (openedAt where there is none) is from ${first.at} to ${last.at} (epoch ms). ` +
+      `Leave out pinned and active tabs.`,
   };
 }
 
@@ -106,12 +126,12 @@ function biggestSitting(dated: readonly Dated[], now: number): Suggestion | null
 export function suggestions(
   tabs: readonly PopupTab[],
   settings: Pick<Settings, SuggestionSetting | "bridgeEnabled">,
-  zen: boolean,
+  syncedWindows: readonly SyncedTab[] | undefined,
   opts: NormalizeOpts,
   now: number,
 ): Suggestion[] {
   if (!settings.suggestOldPosts && !settings.suggestSittings) return [];
-  const dated = candidates(tabs, zen, opts);
+  const dated = candidates(tabs, syncedWindows, opts);
   return [
     settings.suggestOldPosts ? oldPosts(dated, now) : null,
     // Without the bridge no agent can see the tabs, so there is nothing to offer.

@@ -18,8 +18,11 @@ export interface DedupTab {
   index: number;
 }
 
-/** What grouping reads of the synced windows' tabs: an address at a position. */
-export type SyncedTab = Pick<DedupTab, "url" | "index">;
+/**
+ * A synced window's tab: an address at a position, which is all grouping reads,
+ * and whether that copy is in use, which `popup/suggestions.ts` reads.
+ */
+export type SyncedTab = Pick<DedupTab, "url" | "index" | "active" | "pinned" | "lastAccessed">;
 
 export interface DupGroup<T extends DedupTab = Tab> {
   key: string;

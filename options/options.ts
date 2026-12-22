@@ -247,8 +247,6 @@ async function save(): Promise<void> {
     scope,
     dupNoticeEnabled: dupNoticeEnabled.checked,
     dupNoticeThreshold: parseThreshold(dupNoticeThreshold.value),
-    suggestOldPosts: suggestOldPosts.checked,
-    suggestSittings: suggestSittings.checked,
     clipDestination,
     obsidianVault: obsidianVault.value.trim(),
     clippingsBaseFolder: clippingsBaseFolder.value.trim(),
@@ -335,8 +333,6 @@ function queueSave(): void {
 for (const el of [
   stripFragment,
   bridgeAllowTabLoad,
-  suggestOldPosts,
-  suggestSittings,
   ...scopeRadios,
   ...clipModeRadios,
   ...optionsInTabRadios,
@@ -407,6 +403,14 @@ dupNoticeEnabled.addEventListener("change", () => {
     updateDupNotice();
     await save();
   })();
+});
+// Saved alone, never by `save()`: the popup's × writes these too, and a page left
+// open would write its old answer back with the next unrelated change.
+suggestOldPosts.addEventListener("change", () => {
+  void saveSettings({ suggestOldPosts: suggestOldPosts.checked });
+});
+suggestSittings.addEventListener("change", () => {
+  void saveSettings({ suggestSittings: suggestSittings.checked });
 });
 dupNoticeThreshold.addEventListener("input", queueSave);
 // Snap what was typed to what was saved, so the field never shows a value the

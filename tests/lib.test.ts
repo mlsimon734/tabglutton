@@ -385,6 +385,19 @@ describe("the clip filter", () => {
     const groups = visibleGroups(tabs, "a.com", settings, null, "clipped");
     expect(groups.flatMap((g) => g.tabs.map((t) => t.id))).toEqual([1]);
   });
+
+  test("Look keeps a duplicate set whole, so `keep` is still the copy Dedup keeps", () => {
+    const tabs = [
+      tab(1, "a.com", { url: "https://a.com/x", lastAccessed: 1 }),
+      tab(2, "a.com", { url: "https://a.com/x", lastAccessed: 2 }),
+      tab(3, "a.com", { url: "https://a.com/x", lastAccessed: 3, pinned: true }),
+      tab(4, "a.com"),
+    ];
+    const groups = visibleGroups(tabs, "", settings, null, "all", undefined, new Set([1, 2]));
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.tabs.map((t) => t.id).sort()).toEqual([1, 2, 3]);
+    expect(groups[0]?.keeperId).toBe(3);
+  });
 });
 
 describe("the clip mark", () => {

@@ -288,7 +288,7 @@ function renderSuggestions(): void {
       ? suggestions(
           state.scopedTabs,
           settings,
-          state.syncedWindows !== undefined,
+          state.syncedWindows,
           normalizeOptsFrom(settings),
           Date.now(),
         )
@@ -372,14 +372,14 @@ async function stopSuggesting(setting: Suggestion["setting"]): Promise<void> {
 /** The one place the list model is built, so every reader sees the same duplicate sets. */
 function currentGroups(): TabGroup[] {
   const looked = offered.find((s) => s.setting === state.looking);
-  const only = looked && new Set(looked.tabIds);
   return visibleGroups(
-    only ? state.scopedTabs.filter((t) => only.has(t.id)) : state.scopedTabs,
+    state.scopedTabs,
     state.filter,
     state.settings,
     state.stickyOrder,
     "all",
     state.syncedWindows,
+    looked && new Set(looked.tabIds),
   );
 }
 
@@ -417,6 +417,14 @@ async function refresh(): Promise<void> {
   // A close, an undo or a digest action changes what the headline should offer.
   void loadAnnouncements();
 }
+
+// On Zen a page's copies in other windows close a moment after the one that was
+// asked for, so the refresh that follows a close can run before they are gone.
+let removedTimer: ReturnType<typeof setTimeout> | undefined;
+browser.tabs.onRemoved.addListener(() => {
+  clearTimeout(removedTimer);
+  removedTimer = setTimeout(() => void refresh(), 100);
+});
 
 async function focusTab(tabId: number): Promise<void> {
   await sendMessage({ type: "focus-tab", tabId });
