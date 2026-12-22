@@ -32,7 +32,24 @@ tools appear under that namespace, and the token is `TABGLUTTON_TOKEN`. `GULLET_
    and writes the secret to `~/.config/tabglutton/token` with mode `0600` (under
    `$XDG_CONFIG_HOME` instead when set). The token does not go into an MCP config.
 
-3. **Register Gullet with your agent.** Pick the shape your client accepts.
+3. **Register Gullet with your agent.** In Claude Code and Codex, the plugin adds the server
+   and the `/digest` skill together. Bun still has to be installed.
+
+   ```sh
+   # Claude Code
+   claude plugin marketplace add mlsimon734/tabglutton
+   claude plugin install tabglutton@tabglutton
+
+   # Codex
+   codex plugin marketplace add mlsimon734/tabglutton
+   codex plugin add tabglutton@tabglutton
+   ```
+
+   If you registered Gullet by hand before, remove that entry first (`claude mcp remove
+   tabglutton --scope user`, or the `[mcp_servers.tabglutton]` table in Codex's config), or
+   the agent sees every tool twice.
+
+   To register only the server, or for any other client, pick the shape it accepts.
 
    Claude Code, for every project:
 

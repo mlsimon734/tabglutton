@@ -10,6 +10,10 @@ All notable changes to Tabglutton are documented here.
   open and loaded in a tab, Tabglutton fetches the PDF from inside that tab and attaches it to
   the item in Zotero. With no such tab, the agent is told to open the paper's page and try
   again. Tabglutton never opens, wakes or reloads a tab for this.
+- **Claude Code and Codex can install the agent half in two commands.** The repository is now a
+  plugin marketplace, and its one plugin adds Gullet and the `/digest` skill together. Setup is
+  in [`gullet/README.md`](gullet/README.md#setup). Turning the bridge on in the browser and
+  writing the token are unchanged.
 
 ## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
 
