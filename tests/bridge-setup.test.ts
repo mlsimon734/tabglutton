@@ -23,7 +23,14 @@ describe("gulletLaunchCommand", () => {
 });
 
 describe("agentSnippets", () => {
-  test("registers Gullet for Claude Code and Codex with the same args", () => {
+  test("installs the plugin when the port is automatic", () => {
+    expect(agentSnippets("auto", 20317).map((s) => s.text)).toEqual([
+      "claude plugin marketplace add mlsimon734/tabglutton\nclaude plugin install tabglutton@tabglutton",
+      "codex plugin marketplace add mlsimon734/tabglutton\ncodex plugin add tabglutton@tabglutton",
+    ]);
+  });
+
+  test("registers Gullet by hand on a fixed port, which the plugin cannot carry", () => {
     const [claude, codex] = agentSnippets("fixed", 20317);
     expect(claude?.text).toBe(
       "claude mcp add --scope user tabglutton -- bunx tabglutton-gullet --port 20317",
