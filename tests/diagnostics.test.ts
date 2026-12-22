@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   agoLabel,
   BridgeErrorLog,
+  errorName,
   renderDiagnostics,
   type DiagnosticsBackgroundFacts,
   type DiagnosticsFacts,
@@ -266,14 +267,15 @@ describe("renderDiagnostics", () => {
           digests: [
             {
               receivedAt: T0 - 2 * 60 * 60_000,
-              fates: { "worth-it": 6, file: 7, close: 14, "could-not-read": 1 },
+              fates: { track: 6, readwise: 3, note: 4, close: 14, "could-not-read": 1 },
+              lines: { written: 9, failed: 1 },
               receipt: {
                 closed: 14,
                 reopened: 2,
                 undone: 0,
                 moved: 3,
                 moves: [
-                  { from: "worth-it", to: "close", count: 2 },
+                  { from: "track", to: "close", count: 2 },
                   { from: "close", to: "could-not-read", count: 1 },
                 ],
                 reviewMs: 4 * 60_000,
@@ -282,7 +284,8 @@ describe("renderDiagnostics", () => {
             },
             {
               receivedAt: T0 - 3 * 24 * 60 * 60_000,
-              fates: { "worth-it": 2, file: 0, close: 3, "could-not-read": 0 },
+              fates: { track: 2, readwise: 0, note: 0, close: 3, "could-not-read": 0 },
+              lines: { written: 0, failed: 0 },
             },
           ],
         }),
@@ -293,8 +296,8 @@ describe("renderDiagnostics", () => {
     expect(block).toContain(
       [
         "digests (2, newest first)",
-        "  2h ago  28 tabs (worth 6 · file 7 · close 14 · unread 1) · closed 14 after 4 min · reopened 2 (watching) · undone 0 · moved 3: worth-it>close 2, close>could-not-read 1",
-        "  3d ago  5 tabs (worth 2 · file 0 · close 3 · unread 0) · not closed",
+        "  2h ago  28 tabs (track 6 · readwise 3 · note 4 · close 14 · unread 1) · lines 9 (1 failed) · closed 14 after 4 min · reopened 2 (watching) · undone 0 · moved 3: track>close 2, close>could-not-read 1",
+        "  3d ago  5 tabs (track 2 · readwise 0 · note 0 · close 3 · unread 0) · lines 0 · not closed",
         "```",
       ].join("\n"),
     );
@@ -307,5 +310,14 @@ describe("renderDiagnostics", () => {
     );
 
     expect(block).toContain("1 duplicate · 1 window");
+  });
+});
+
+describe("errorName", () => {
+  test("names the error and never carries its message", () => {
+    const err = new TypeError("Invalid tab ID for https://example.com/secret");
+    expect(errorName(err)).toBe("TypeError");
+    expect(errorName("https://example.com/secret")).toBe("string");
+    expect(errorName(undefined)).toBe("undefined");
   });
 });

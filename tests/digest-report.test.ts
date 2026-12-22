@@ -7,6 +7,7 @@ import {
   parseDigestMirrorParams,
   parseDigestReportParams,
   sanitizeDigestText,
+  type DigestLineOutcome,
 } from "../src/bridge-protocol.js";
 
 function item(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -69,17 +70,11 @@ describe("parseDigestReportParams", () => {
     expect(refusal({ items: [item({ tabId: 1.5 })] })).toContain("items[0].tabId");
   });
 
-  test("reason caps depend on fate, at N and N+1", () => {
+  test("a reason is one line for every fate, at N and N+1", () => {
     const at = (n: number) => "x".repeat(n);
-    expect(() =>
-      parseDigestReportParams({ items: [item({ fate: "worth-it", reason: at(800) })] }),
-    ).not.toThrow();
-    expect(refusal({ items: [item({ fate: "worth-it", reason: at(801) })] })).toContain(
-      "limit is 800",
-    );
     expect(() => parseDigestReportParams({ items: [item({ reason: at(240) })] })).not.toThrow();
     expect(refusal({ items: [item({ reason: at(241) })] })).toContain("limit is 240");
-    expect(refusal({ items: [item({ fate: "file", reason: at(241) })] })).toContain("240");
+    expect(refusal({ items: [item({ fate: "track", reason: at(241) })] })).toContain("240");
   });
 
   test("other field caps at N and N+1", () => {
@@ -158,7 +153,7 @@ describe("parseDigestReportParams", () => {
     expect(refusal({ items: [item({ reason: " \n " })] })).toContain("must not be empty");
   });
 
-  test("the whole report is capped at 200 KB, with advice not to split", () => {
+  test("the whole report is capped at 200 KB, with advice on how to split", () => {
     const fat = Array.from({ length: 140 }, (_, i) =>
       item({
         tabId: i,
@@ -168,7 +163,7 @@ describe("parseDigestReportParams", () => {
         filler: "f".repeat(1000),
       }),
     );
-    expect(refusal({ items: fat })).toContain("rather than splitting");
+    expect(refusal({ items: fat })).toContain("several reports, each one honest group");
   });
 
   test("sitting is validated", () => {
@@ -217,5 +212,98 @@ describe("parseDigestMirrorParams", () => {
     expect(() => parseDigestMirrorParams({ digestId: "x", state: "off" })).toThrow();
     expect(() => parseDigestMirrorParams({ digestId: id, state: "pending" })).toThrow();
     expect(() => parseDigestMirrorParams({ digestId: id, state: "written" })).toThrow();
+    expect(() => parseDigestMirrorParams({ digestId: id })).toThrow("state or lines");
+  });
+  test("carries line outcomes, with or without the note's state", () => {
+    const lines: DigestLineOutcome[] = [
+      { index: 0, state: "written", file: "Routes/LLM evals.md", created: true },
+      { index: 2, state: "failed", reason: "no-vault" },
+    ];
+    expect(parseDigestMirrorParams({ digestId: id, lines })).toEqual({ digestId: id, lines });
+    expect(parseDigestMirrorParams({ digestId: id, state: "off", lines: [lines[1]] })).toEqual({
+      digestId: id,
+      state: "off",
+      lines: [lines[1]],
+    });
+  });
+  test("refuses a line outcome outside the closed set", () => {
+    const bad = (line: unknown) => () => parseDigestMirrorParams({ digestId: id, lines: [line] });
+    expect(bad({ index: 0, state: "failed", reason: "EACCES: /secret" })).toThrow("one of");
+    expect(bad({ index: 0, state: "written" })).toThrow("file is required");
+    expect(bad({ index: -1, state: "failed", reason: "off" })).toThrow("item index");
+    expect(bad({ index: 0, state: "pending" })).toThrow();
+  });
+});
+
+describe("route fates", () => {
+  test("the old fate names are refused, naming the five", () => {
+    for (const fate of ["worth-it", "file"]) {
+      expect(refusal({ items: [item({ fate })] })).toBe(
+        "items[0].fate must be one of track, readwise, note, close, could-not-read",
+      );
+    }
+  });
+
+  test("note needs a topic; try, due and readwise belong to one fate each", () => {
+    expect(refusal({ items: [item({ fate: "note" })] })).toContain("topic is required for note");
+    const note = parseDigestReportParams({
+      items: [item({ fate: "note", topic: "LLM evals", try: true })],
+    }).items[0];
+    expect(note).toMatchObject({ fate: "note", topic: "LLM evals", try: true });
+    expect(
+      parseDigestReportParams({ items: [item({ fate: "note", topic: "x", try: false })] }).items[0],
+    ).not.toHaveProperty("try");
+    expect(refusal({ items: [item({ try: true })] })).toContain("try is only for fate note");
+    expect(refusal({ items: [item({ due: "2026-12-20" })] })).toContain(
+      "due is only for fate track",
+    );
+    expect(refusal({ items: [item({ readwise: "saved" })] })).toContain(
+      "readwise is only for fate readwise",
+    );
+    expect(refusal({ items: [item({ fate: "readwise", readwise: "yes" })] })).toContain(
+      'must be "saved"',
+    );
+  });
+
+  test("track takes a real ISO date", () => {
+    const track = parseDigestReportParams({
+      items: [item({ fate: "track", due: "2026-12-20", topic: "Applications" })],
+    }).items[0];
+    expect(track).toMatchObject({ fate: "track", due: "2026-12-20", topic: "Applications" });
+    for (const due of ["2026-02-30", "20/12/2026", "2026-12-20T00:00", ""]) {
+      expect(refusal({ items: [item({ fate: "track", due })] })).toContain("YYYY-MM-DD");
+    }
+  });
+
+  test("a topic is a bare note name, refused rather than rewritten", () => {
+    const ok = (topic: string) =>
+      parseDigestReportParams({ items: [item({ topic })] }).items[0]?.topic;
+    expect(ok("LLM evals")).toBe("LLM evals");
+    expect(ok("t".repeat(DIGEST_LIMITS.topic))).toBe("t".repeat(DIGEST_LIMITS.topic));
+    for (const topic of [
+      "",
+      "t".repeat(DIGEST_LIMITS.topic + 1),
+      "../Secrets",
+      "a/b",
+      "a\\b",
+      "[[Home]]",
+      "#tag",
+      "x^y",
+      "a:b",
+      ".hidden",
+      "trailing.",
+      " padded",
+      "two  spaces",
+      "new\nline",
+      "con",
+      "bidi\u202e",
+    ]) {
+      expect(refusal({ items: [item({ topic })] })).toContain("items[0].topic");
+    }
+  });
+
+  test("the item cap says how to split a big sitting", () => {
+    const many = Array.from({ length: DIGEST_LIMITS.items + 1 }, (_, i) => item({ tabId: i }));
+    expect(refusal({ items: many })).toContain("one honest group of it");
   });
 });

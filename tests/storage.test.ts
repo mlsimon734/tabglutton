@@ -21,7 +21,6 @@ describe("defaults()", () => {
       extraStripParams: [],
       // Chrome forces current-window; Firefox/Zen uses the workspace heuristic.
       scope: IS_CHROME ? "current-window" : "hidden-false",
-      heuristicWarning: false,
       dupNoticeEnabled: false,
       dupNoticeThreshold: 10,
       clipDestination: "obsidian",
@@ -127,7 +126,6 @@ describe("normalizeOptsFrom()", () => {
       stripFragment: false,
       extraStripParams: ["campaign", "ref_x"],
       scope: "current-window",
-      heuristicWarning: true,
       dupNoticeEnabled: true,
       dupNoticeThreshold: 5,
       clipDestination: "obsidian",

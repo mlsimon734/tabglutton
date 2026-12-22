@@ -5,8 +5,8 @@ import {
   normalizeBaseFolder,
   obsidianClipRequest,
   type ClipPayload,
-  type FilePlatform,
 } from "../src/clip-format.js";
+import type { FilePlatform } from "../src/path-segment.js";
 import { BUILT_IN_RULES, type SiteRule } from "../src/site-rules.js";
 
 const githubRule = BUILT_IN_RULES.find((r) => r.id === "github") as SiteRule;

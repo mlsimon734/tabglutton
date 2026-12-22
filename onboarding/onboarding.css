@@ -1,7 +1,14 @@
-/* Onboarding shares the product's tokens. It used to carry its own palette —
-   cool-gray paper and an indigo accent — which made the first screen a new user
-   sees the one screen that looked like a different product. */
+/* Onboarding shares the product's tokens and controls. It used to carry its own
+   palette — cool-gray paper and an indigo accent — and later its own copy of
+   the button and form system; both read as a different product on the first
+   screen a new user sees. */
 @import url("../popup/tokens.css");
+@import url("../popup/controls.css");
+
+:root {
+  /* The sheet is paper, so cards and fields step up from it. */
+  --field-bg: var(--paper-raised);
+}
 
 body {
   min-height: 100vh;
@@ -9,9 +16,9 @@ body {
 }
 
 .surface {
-  max-width: 680px;
+  max-width: 640px;
   margin: 48px auto;
-  padding: 32px 36px 28px;
+  padding: 28px 36px 24px;
   background: var(--paper);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-3);
@@ -36,7 +43,7 @@ body {
   align-items: center;
   gap: var(--space-3);
   margin-bottom: var(--space-6);
-  padding-bottom: var(--space-3);
+  padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -55,15 +62,9 @@ body {
   height: 100%;
 }
 
-.header-text {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  min-width: 0;
-  flex: 1;
-}
-
+/* The wordmark alone: DESIGN.md keeps surface labels out of headers. */
 .title {
+  flex: 1;
   margin: 0;
   font-family: var(--font-display);
   font-size: var(--fs-hero);
@@ -73,84 +74,71 @@ body {
   color: var(--ink);
 }
 
-/* Sentence case past a hairline, matching the cockpit and options headers. */
-.subtitle {
-  margin: 0;
-  font-size: var(--fs-small);
-  color: var(--muted);
-  white-space: nowrap;
-  padding-left: var(--space-3);
-  border-left: 1px solid var(--hairline-strong);
-  align-self: center;
-}
-
-.section-title {
-  font-family: var(--font-ui);
-  font-size: var(--fs-micro);
-  font-weight: 500;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--muted);
-  margin: 0 0 var(--space-4);
-}
-
 /* ---------- stepper ---------- */
 
+/* Plain words in sentence case. Where you are is ink with an accent rule
+   under it, where you have been carries a tick, what is next stays muted. */
 .stepper {
   display: flex;
-  gap: var(--space-1);
+  gap: var(--space-4);
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: var(--fs-micro);
-  font-weight: 500;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
+  font-size: var(--fs-small);
   color: var(--muted);
-  line-height: 1;
+  white-space: nowrap;
 }
 
 .stepper li {
-  padding: 5px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--hover);
-  transition:
-    background var(--duration-fast) var(--easing-soft),
-    color var(--duration-fast) var(--easing-soft);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 0;
+  transition: color var(--duration) var(--easing-soft);
 }
 
-.stepper li[data-active] {
-  background: var(--accent-soft);
-  color: var(--accent);
+.stepper li::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transition: transform var(--duration) var(--easing);
 }
 
-.stepper li[data-done] {
-  color: var(--success);
+.stepper li[data-mark="current"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.stepper li[data-mark="current"]::after {
+  transform: scaleX(1);
+}
+
+.stepper li[data-mark="done"] {
+  color: var(--ink-soft);
+}
+
+/* A tick drawn from two borders, in the text colour. */
+.stepper li[data-mark="done"]::before {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border-left: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(-45deg);
 }
 
 /* ---------- panels ---------- */
 
 .panel {
-  min-height: 280px;
-  animation: panel-in var(--duration-fast) var(--easing) both;
-}
-
-.panel p {
-  margin: 0 0 var(--space-3);
-  text-wrap: pretty;
-}
-
-.panel p:last-child {
-  margin-bottom: 0;
-}
-
-.panel ul {
-  margin: 0 0 var(--space-3);
-  padding-left: var(--space-5);
-}
-
-.panel li {
-  margin-bottom: var(--space-1);
+  min-height: 300px;
+  animation: panel-in var(--duration) var(--easing) both;
 }
 
 @keyframes panel-in {
@@ -164,9 +152,36 @@ body {
   }
 }
 
+.step-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-display);
+  font-weight: 600;
+  letter-spacing: var(--track-display);
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.panel p {
+  margin: 0 0 var(--space-3);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.panel p:last-child {
+  margin-bottom: 0;
+}
+
+.panel .lead {
+  color: var(--ink-soft);
+}
+
 .muted-note {
   font-size: var(--fs-small);
   color: var(--muted);
+}
+
+.panel .muted-note {
+  margin-top: var(--space-4);
 }
 
 .muted-note summary {
@@ -183,20 +198,92 @@ body {
   margin-bottom: var(--space-1);
 }
 
-/* ---------- setting rows (mirrors options.css) ---------- */
+/* The four ways a tab leaves, and the two places to work: a term column and
+   its sentence, ruled like the settings rows they sit beside. */
+.fates,
+.places {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  margin: var(--space-4) 0 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+/* The gutter is padding, not column-gap, so each row's rule runs unbroken. */
+.fates dt,
+.fates dd,
+.places dt,
+.places dd {
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--hairline);
+  line-height: 1.5;
+}
+
+.places {
+  border-bottom: 0;
+}
+
+.fates dt,
+.places dt {
+  padding-right: var(--space-6);
+}
+
+.fates dt,
+.places dt {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.fates dd,
+.places dd {
+  color: var(--ink-soft);
+  text-wrap: pretty;
+}
+
+.place-key {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+}
+
+.place-key:empty {
+  display: none;
+}
+
+/* The full view's keys, as its own legend shows them: a keycap and a word. */
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px var(--space-4);
+  margin-top: var(--space-2);
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.key-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.howto {
+  margin: 0 0 var(--space-3);
+  padding-left: var(--space-5);
+  line-height: 1.55;
+}
+
+.howto li {
+  margin-bottom: var(--space-1);
+}
+
+/* ---------- destination ---------- */
 
 .setting {
   display: grid;
-  grid-template-columns: 1fr;
   gap: var(--gap);
-  padding: var(--space-1) 0 0;
 }
 
-.setting.block {
-  align-items: stretch;
-}
-
-/* Step 2 stacks the destination choice and the vault name it reveals. */
 .setting + .setting {
   margin-top: var(--space-5);
 }
@@ -218,142 +305,25 @@ body {
   line-height: 1.5;
 }
 
-.setting-control {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-}
-
-/* Same control as the options page's destination and port choices. The resting
-   fill is --paper-raised rather than options' --paper: this surface *is* paper,
-   so a card has to step up from it the way the text input and rules list do. */
-.radio-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  width: 100%;
-}
-
-.radio-card {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: 12px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-3);
-  cursor: pointer;
-  background: var(--paper-raised);
-  transition:
-    border-color var(--duration-fast) var(--easing-soft),
-    background var(--duration-fast) var(--easing-soft);
-}
-
-.radio-card:hover {
-  background: var(--hover);
-  border-color: var(--hairline-strong);
-}
-
-.radio-card input[type="radio"] {
-  margin: 3px 0 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.radio-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.radio-card-body strong {
-  font-size: var(--fs-body);
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.radio-card-body small {
-  font-size: var(--fs-small);
-  color: var(--muted);
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
-.radio-card:has(input:checked) {
-  border-color: var(--accent-ring);
-  background: var(--accent-soft);
-}
-
-/* on the tinted selected card, muted-gray reads as washed — darken toward ink */
-.radio-card:has(input:checked) .radio-card-body small {
-  color: var(--ink-soft);
-}
-
-input[type="text"] {
-  font: inherit;
-  font-size: var(--fs-body);
-  color: inherit;
-  background: var(--paper-raised);
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-2);
-  padding: 8px 12px;
-  width: 100%;
-  outline: 0;
-  transition:
-    border-color var(--duration-fast) var(--easing-soft),
-    box-shadow var(--duration-fast) var(--easing-soft);
-}
-
-input[type="text"]:focus {
-  border-color: var(--accent-ring);
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-input::placeholder {
-  color: var(--muted-soft);
-}
-
-.vault-warning {
-  margin: var(--space-2) 0 0;
-  font-size: var(--fs-small);
-  color: var(--danger);
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
-/* The stack already supplies the gap. */
-.radio-stack > .vault-warning {
-  margin-top: 0;
-}
-
-/* The refusal notice stays in the DOM even when there is nothing to say, so it
-   is a live region by the time it has something — `hidden` would take it out of
-   the accessibility tree and the announcement with it. With no content it has
-   no height, and the negative margin cancels the flex gap it would still be
-   allotted, so an empty region costs exactly nothing. */
-.radio-stack > .vault-warning:empty {
-  margin-top: calc(-1 * var(--space-2));
-}
-
 code {
   font-family: var(--font-mono);
-  font-size: var(--fs-small);
+  font-size: var(--fs-tiny);
   background: var(--hover-strong);
   padding: 1px 5px;
   border-radius: var(--radius-1);
 }
 
-/* ---------- link + rules list ---------- */
+/* ---------- Obsidian ---------- */
 
-/* Scoped under `.panel` so it outranks `.panel p`, which was zeroing the top
-   margin and sitting the button flush against the paragraph above it. */
+/* Scoped under `.panel` so it outranks `.panel p`. */
 .panel .link-row {
-  margin: var(--space-5) 0 var(--space-4);
+  margin: var(--space-5) 0 var(--space-2);
 }
 
+/* A link that is the step's one action, so it wears the primary button. */
 .primary-link {
   display: inline-block;
-  padding: 8px 16px;
+  padding: var(--btn-pad);
   border-radius: var(--radius-pill);
   background: var(--accent);
   border: 1px solid var(--accent);
@@ -370,115 +340,56 @@ code {
   border-color: color-mix(in srgb, var(--accent) 90%, var(--ink));
 }
 
+.primary-link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
 .primary-link[aria-disabled="true"] {
   background: transparent;
   border-color: var(--hairline);
-  color: var(--muted);
+  color: var(--muted-soft);
   pointer-events: none;
 }
 
-.rules-list {
-  list-style: none;
-  margin: 0 0 var(--space-3);
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+/* ---------- get started ---------- */
+
+/* The agent is an invitation, not a step: a quiet block under a rule. */
+.agent-callout {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--hairline);
 }
 
-.rules-list li {
-  display: flex;
-  align-items: center;
-  gap: var(--gap);
-  padding: var(--gap) var(--space-3);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-2);
-  background: var(--paper-raised);
+.agent-callout h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--ink);
 }
 
-.rules-list .rule-host {
-  font-family: var(--font-mono);
-  font-size: var(--fs-small);
+.agent-callout p {
+  color: var(--ink-soft);
+  margin-bottom: var(--space-2);
+}
+
+.agent-callout .text-link {
+  font-weight: 500;
   color: var(--accent);
+  text-decoration-color: var(--accent-ring);
 }
 
-.rules-list .rule-arrow {
-  color: var(--muted);
-  font-size: var(--fs-tiny);
-}
-
-.rules-list .rule-folder {
-  font-family: var(--font-mono);
-  font-size: var(--fs-small);
-}
-
-/* ---------- nav buttons ---------- */
+/* ---------- nav ---------- */
 
 .nav-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-7);
+  margin-top: var(--space-6);
   padding-top: var(--space-4);
   border-top: 1px solid var(--hairline);
 }
 
 .nav-spacer {
   flex: 1;
-}
-
-/* The shared pill button system — same shape as popup, cockpit and options. */
-button.primary,
-button.ghost {
-  font: inherit;
-  font-weight: 500;
-  border-radius: var(--radius-pill);
-  padding: 6px 14px;
-  cursor: pointer;
-  transition:
-    background var(--duration-fast) var(--easing-soft),
-    border-color var(--duration-fast) var(--easing-soft),
-    color var(--duration-fast) var(--easing-soft),
-    transform var(--duration-fast) var(--easing);
-}
-
-button.primary:active:not(:disabled),
-button.ghost:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-button.primary {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border: 1px solid var(--accent);
-}
-
-button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 90%, var(--ink));
-  border-color: color-mix(in srgb, var(--accent) 90%, var(--ink));
-}
-
-button.primary:disabled {
-  background: transparent;
-  border-color: var(--hairline);
-  color: var(--muted);
-  cursor: not-allowed;
-}
-
-button.ghost {
-  background: transparent;
-  color: var(--muted);
-  border: 1px solid var(--hairline);
-}
-
-button.ghost:hover {
-  background: var(--hover);
-  border-color: var(--hairline-strong);
-  color: var(--ink);
-}
-
-button.primary:focus-visible,
-button.ghost:focus-visible {
-  outline: 0;
-  box-shadow: 0 0 0 3px var(--accent-ring);
 }

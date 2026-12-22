@@ -7,7 +7,15 @@ import { readFileSync } from "node:fs";
 // stripped first so the reason for the rule can be written down beside it.
 const SINKS =
   /\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment)\b/;
-const FILES = ["popup/digest-panel.ts", "popup/devour.ts", "popup/popup.ts"];
+const FILES = [
+  "popup/digest-panel.ts",
+  "popup/recent-panel.ts",
+  "popup/devour.ts",
+  "popup/popup.ts",
+  // The panel's group-move line carries an agent's topic; rows carry page titles.
+  "popup/toast.ts",
+  "popup/tab-rows.ts",
+];
 
 function code(path: string): string {
   return readFileSync(new URL(`../${path}`, import.meta.url), "utf8")
@@ -35,6 +43,16 @@ describe("pages that render digests use no HTML sinks", () => {
     expect(backgrounds.length).toBeGreaterThan(0);
     for (const b of backgrounds) expect(b).toMatch(/=\s*cssUrl\(/);
     expect(panel).not.toMatch(/\.style\.cssText|\.style\s*=/);
+  });
+
+  // A written line's file is Gullet's report of a path built from an agent's
+  // topic: shown as the status's text and tooltip, never a link or a markup.
+  test("a row status is text and a tooltip, nothing else", () => {
+    const panel = code("popup/digest-panel.ts");
+    const body = /function renderStatus\([\s\S]*?\n\}/.exec(panel)?.[0] ?? "";
+    expect(body).toContain('el("span"');
+    const assigned = [...body.matchAll(/\.(\w+)\s*=(?!=)/g)].map((m) => m[1]);
+    expect(assigned).toEqual(["title"]);
   });
 
   test("no link is built from agent text", () => {

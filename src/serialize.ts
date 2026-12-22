@@ -83,6 +83,59 @@ export function createTaskPool(limit: number): TaskPool {
   };
 }
 
+/** Folds a change into a stored value. See `createBatchedStore`. */
+export type BatchedStore<S> = (change: (state: S) => S) => Promise<void>;
+
+/**
+ * A queue for one stored value that folds every change arriving while a write
+ * is pending into that write: one read, every change applied in call order,
+ * one write. Forty cmd-clicks land as forty tab events within a few
+ * milliseconds, and a read-modify-write each would be forty whole-value writes
+ * of the same key.
+ *
+ * Changes are pure functions of the state. One that throws is rejected to its
+ * own caller and skipped, and the rest of its batch still lands; a read or
+ * write that fails rejects the whole batch, and the next batch starts afresh.
+ * `write` is skipped when no change returned a new value, and is handed the
+ * value it replaces so it can skip whatever part did not change.
+ */
+export function createBatchedStore<S>(
+  read: () => Promise<S>,
+  write: (state: S, before: S) => Promise<void>,
+): BatchedStore<S> {
+  const queue = createTaskQueue();
+  type Pending = { change: (state: S) => S; resolve: () => void; reject: (err: unknown) => void };
+  let batch: Pending[] = [];
+  const flush = async (): Promise<void> => {
+    const taken = batch;
+    batch = [];
+    const applied: Pending[] = [];
+    const refused = new Set<Pending>();
+    try {
+      const before: S = await read();
+      let state: S = before;
+      for (const item of taken) {
+        try {
+          state = item.change(state);
+          applied.push(item);
+        } catch (err) {
+          refused.add(item);
+          item.reject(err);
+        }
+      }
+      if (state !== before) await write(state, before);
+      for (const item of applied) item.resolve();
+    } catch (err) {
+      for (const item of taken) if (!refused.has(item)) item.reject(err);
+    }
+  };
+  return (change) =>
+    new Promise<void>((resolve, reject) => {
+      batch.push({ change, resolve, reject });
+      if (batch.length === 1) void queue(flush);
+    });
+}
+
 /** Here rather than beside its callers because both halves import it — the
  * Obsidian handoff pacing in the extension, the election loop in the sidecar —
  * and this module is the one they already share. */

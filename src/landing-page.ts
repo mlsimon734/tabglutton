@@ -22,7 +22,13 @@ import {
   type SourceResponse,
   type SourceVerdict,
 } from "./paper-source.js";
-import { citationFromSnapshot, parseCitationSnapshot } from "./zotero-item.js";
+import type { TabReadResult } from "./bridge-protocol.js";
+import {
+  citationFromSnapshot,
+  parseCitationSnapshot,
+  type ZoteroCreator,
+  type ZoteroItemData,
+} from "./zotero-item.js";
 const MAX_META_ENTRIES = 400;
 
 /** What the reader hands back: the raw shape `readCitationSnapshot` returns in the tab. */
@@ -181,4 +187,40 @@ function decodeEntities(text: string): string {
     }
     return NAMED_ENTITIES[body.toLowerCase()] ?? whole;
   });
+}
+
+function creatorName(creator: ZoteroCreator): string {
+  return creator.name ?? [creator.firstName, creator.lastName].filter(Boolean).join(" ");
+}
+
+/**
+ * `tab_read`'s answer for a PDF tab on a landing-page host, built from the
+ * citation data its abstract page carries (#95). Marked as the abstract twice,
+ * in `abstractPage` and in the markdown itself, so neither an agent reading the
+ * fields nor one reading only the text takes it for the paper.
+ */
+export function abstractPageRead(
+  item: ZoteroItemData,
+  source: LandingPageSource,
+): Omit<TabReadResult, "tabId" | "url"> & { abstractPage: string } {
+  const author = item.creators.map(creatorName).filter(Boolean).join(", ");
+  const abstract = typeof item.abstractNote === "string" ? item.abstractNote : "";
+  const site = paperHostName(source.host);
+  const markdown = [
+    `# ${item.title}`,
+    ...(author ? [author] : []),
+    "## Abstract",
+    abstract || "_The abstract page gives no abstract._",
+    `_Read from the paper's abstract page on ${site} (${source.landingUrl}), not from the tab: this is the abstract, not the paper's text._`,
+  ].join("\n\n");
+  return {
+    title: item.title,
+    author,
+    published: typeof item.date === "string" ? item.date : "",
+    description: abstract,
+    site,
+    wordCount: abstract.split(/\s+/).filter(Boolean).length,
+    markdown,
+    abstractPage: source.landingUrl,
+  };
 }

@@ -47,7 +47,7 @@ tools appear under that namespace, and the token is `TABGLUTTON_TOKEN`. `GULLET_
    command = "bunx"
    args = ["tabglutton-gullet"]
    startup_timeout_sec = 30
-   tool_timeout_sec = 120
+   tool_timeout_sec = 240
    ```
 
    Claude Desktop/Cowork and clients that accept the standard JSON shape:
@@ -79,6 +79,30 @@ tools appear under that namespace, and the token is `TABGLUTTON_TOKEN`. `GULLET_
 There is no app to launch and no per-session step. Multiple browsers can be connected at
 once — a Zen window and a Chrome profile, say — and each tool call picks one with the
 `browser` argument.
+
+## The `/digest` skill
+
+The tools let an agent work your tabs; the `/digest` skill, which ships in this package, is
+what teaches it to triage them the way Tabglutton is built for: keep a tab only for a reason
+it can check, settle most tabs from facts before reading any, ask you a few questions per
+run about the rest, and hand you a route for every tab with `digest_report`. It reads and
+appends to one file of yours, an `Interests.md` note in your Obsidian vault, and only with
+your own answers, shown to you first; it asks where that note is when it cannot find
+exactly one.
+
+Install it where your agent looks for personal skills:
+
+```sh
+bunx tabglutton-gullet skill install claude   # writes ~/.claude/skills/digest/SKILL.md
+bunx tabglutton-gullet skill install codex    # writes ~/.agents/skills/digest/SKILL.md
+```
+
+Both agents pick up a new skill without a restart (Claude Code: `/reload-skills` if it does
+not appear). Run it in Claude Code as `/digest`, in Codex as `$digest`, or by asking for a
+digest of your tabs. The command replaces an older copy, so run it again after updating
+Gullet. `bunx tabglutton-gullet skill` prints the skill instead, for a project-level install
+(`.claude/skills/digest/SKILL.md` or `.agents/skills/digest/SKILL.md` in a repository) or
+for reading it first.
 
 ## Configuration
 
@@ -148,6 +172,25 @@ at all, which is the way to keep digests when clips go to the download folder:
 }
 ```
 
+A digest's routes are written the same way. For every `note` item Gullet appends one line to
+the topic note the agent named (`Routes/<topic>.md`, created if it is new), and for every
+`track` item one line to the tracker note (`Routes/Tracker.md`): a link to the page and the
+agent's one-line reason, a checkbox for "to try" and for tracked items (with the due date),
+and a block id such as `^tg-0123456789ab-4` that lets a re-sent report find its own line and
+append nothing. Lines are built from the report's checked fields with every markup character
+escaped, never from markdown the agent wrote, and a topic that is not a bare note name is
+refused, and so is a `note` topic that is the tracker note's name. Gullet tells the extension which lines it wrote, and a Note row in the Digest panel
+closes only once its line is written. `routes` follows `digestMirror`: `enabled` and `folder`
+mean the same, in the same vault, and `tracker` names the tracker note:
+
+```jsonc
+{
+  "routes": { "enabled": true, "folder": "Routes", "tracker": "Tracker" },
+}
+```
+
+With `routes.enabled: false` nothing is appended, and Note rows stay open with the reason.
+
 Diagnostics go to **stderr**; stdout is the MCP transport and carries nothing else.
 
 ### The background hub
@@ -172,16 +215,16 @@ hub's diagnostics then come out on that process's stderr with everything else.
 
 ## Tools
 
-| Tool                | What it does                                                                                                                                                                                                                           |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tabs_list`         | Metadata for every open tab — id, title, url, `lastAccessed`, `discarded`, `pinned`, `active`, window, and `hidden` on Firefox/Zen. No page content, so it stays cheap across hundreds of tabs.                                        |
-| `tabs_load`         | Reloads discarded tabs so they can be read, ≤20 per call, a few at a time. Off by default — see below.                                                                                                                                 |
-| `tab_read`          | Extracts one loaded tab as clean markdown via Defuddle.                                                                                                                                                                                |
-| `tab_clip`          | Files a tab exactly as the popup's Devour does — into Obsidian or as a markdown file, per your setting. Reports which, and who confirmed it. Optionally closes it after.                                                               |
-| `tabs_close`        | Closes tabs. Records the batch first and returns a `batchId`.                                                                                                                                                                          |
-| `undo_close`        | Reopens a recorded batch.                                                                                                                                                                                                              |
-| `digest_report`     | Hands Tabglutton an agent's verdict on a sitting's tabs (worth your time / file / close / could not read). Stored and shown in the full view's Digest panel; nothing is closed on receipt. Gullet writes the digest as a note (below). |
-| `zotero_attach_pdf` | Attaches the PDF a Zotero item lacks, from its address or DOI on arXiv, OpenReview, ACL Anthology, PMLR or ACM (ACM needs the paper loaded in a tab). Never adds a second PDF or opens a tab. Needs Route papers to Zotero on.         |
+| Tool                | What it does                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tabs_list`         | Metadata for every open tab — id, title, url, `lastAccessed`, `discarded`, `pinned`, `active`, window, and `hidden` on Firefox/Zen; `dupOf` on a duplicate (the copy Dedup keeps), `clipped`, and `openedAt` / `openedFrom` when known. `domain` pulls one site exactly; `groupBy: "domain"` counts per site. No page content, so it stays cheap across hundreds of tabs. |
+| `tabs_load`         | Reloads discarded tabs so they can be read, ≤20 per call, a few at a time. Off by default — see below.                                                                                                                                                                                                                                                                    |
+| `tab_read`          | Extracts one loaded tab as clean markdown via Defuddle, up to 50,000 characters by default (`maxChars`). A paper PDF on arXiv, OpenReview, ACL Anthology or PMLR answers with its abstract page.                                                                                                                                                                          |
+| `tab_clip`          | Files a tab exactly as the popup's Devour does — into Obsidian or as a markdown file, per your setting. Reports which, and who confirmed it. Optionally closes it after.                                                                                                                                                                                                  |
+| `tabs_close`        | Closes tabs. Records the batch first and returns a `batchId`.                                                                                                                                                                                                                                                                                                             |
+| `undo_close`        | Reopens a recorded batch.                                                                                                                                                                                                                                                                                                                                                 |
+| `digest_report`     | Hands Tabglutton a route for every tab of a sitting (track / readwise / note / close / could not read), at most 150 tabs a report. Stored and shown in the full view's Digest panel; nothing is closed on receipt. Gullet writes the digest as a note and the track and note lines (above).                                                                               |
+| `zotero_attach_pdf` | Attaches the PDF a Zotero item lacks, from its address or DOI on arXiv, OpenReview, ACL Anthology, PMLR or ACM (ACM needs the paper loaded in a tab). Never adds a second PDF or opens a tab. Needs Route papers to Zotero on.                                                                                                                                            |
 
 Deliberately absent: navigate, click, type, evaluate. The agent can read what you already
 chose to open, file it, and clean up — it cannot act as you. Adding anything richer means
@@ -236,11 +279,12 @@ sessions; the wait covers that gap.
 
 **Tool calls cancelled by the client.** A first call can legitimately hold for the 45s
 connect wait, and a slow method holds for its own 45s request budget after that — ~90s
-worst case for one tool call. Most MCP clients default to a 60s deadline (the MCP
-TypeScript SDK and Codex both do); give your client at least 100s or a slow-but-healthy
-call surfaces as a bare cancellation instead of an answer. Claude Code: `MCP_TOOL_TIMEOUT`
+for most tools. `tab_clip` and `zotero_attach_pdf` get 180s instead, since filing a paper
+waits on Zotero and its PDF download, so one of those can hold ~225s. Most MCP clients
+default to a 60s deadline (the MCP TypeScript SDK and Codex both do); give your client at
+least 240s or a slow-but-healthy call surfaces as a bare cancellation instead of an answer. Claude Code: `MCP_TOOL_TIMEOUT`
 (milliseconds). Codex: `tool_timeout_sec` per server — this repo's `.codex/config.toml`
-sets it to 120.
+sets it to 240.
 
 **The browser dials but nothing reaches Gullet.** If the extension's console shows a
 WebSocket close code of **1015** and Gullet logs nothing at all, the extension CSP is

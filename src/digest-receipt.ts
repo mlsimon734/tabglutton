@@ -125,7 +125,7 @@ export function withUndone(
   at: number,
   opts: NormalizeOpts,
 ): DigestRecord | null {
-  const ours = record.closes.filter((close) => findCloseBatch(record, close, [batch], opts));
+  const ours = record.closes.filter((close) => findCloseBatch(record, close, [batch]));
   if (ours.length === 0) return null;
   const back = new Set(
     restored.map((entry) => (entry.url ? normalizeUrl(entry.url, opts) : null)).filter(Boolean),

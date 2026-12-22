@@ -5,22 +5,23 @@
 // break the Firefox background, which tsc emits unbundled — the bare specifier
 // is unresolvable in a Firefox module service worker and aborts registration.
 import { BridgeClient, type BridgeStatus } from "./bridge-client.js";
+import { BridgeMethodRunner, isHttpUrl } from "./bridge-methods.js";
 import {
-  BridgeMethodRunner,
-  isHttpUrl,
+  closeOwnPage,
+  closeTabs,
   queryAllTabs,
   readUndoLog,
   tabUrl,
-} from "./bridge-methods.js";
+  undoClose,
+  type CloseOutcome,
+} from "./tab-close.js";
 import {
   digestCounts,
   type ClipMark,
-  type TabsCloseResult,
-  type UndoCloseResult,
   type ZoteroAttachPdfParams,
   type ZoteroAttachPdfResult,
 } from "./bridge-protocol.js";
-import { getBrowserInfoOnce } from "./browser-info.js";
+import { browserVersionLabel, getBrowserInfoOnce, isZen } from "./browser-info.js";
 import { clipDownloadPath, saveClipFile, type SavedClipFile } from "./clip-file.js";
 import { thinClipVerdict, type ClipGuardReason, type ThinClipVerdict } from "./clip-guard.js";
 import type { DiagnosticsBackgroundFacts } from "./diagnostics.js";
@@ -35,6 +36,7 @@ import { digestReceipt, reopenWatchList, type ReopenWatch } from "./digest-recei
 import { noteDigestReopen, onDigestsWritten, readDigests, toLiveTab } from "./digest-store.js";
 import { landedAtTop, restoreSequence, topIndex, type TabPosition } from "./move-to-top.js";
 import { readPageFacts, recordPageFacts } from "./page-facts-store.js";
+import { recentDays, type RecentDay } from "./recent.js";
 import {
   dupNoticeAfterReopen,
   planDupNotice,
@@ -91,14 +93,13 @@ import { getFilePlatformOnce } from "./platform.js";
 import { createTaskPool, createTaskQueue, delay } from "./serialize.js";
 import type { PlannedGroup } from "./grouping.js";
 import { pickRule, ruleLabel, type SiteRule } from "./site-rules.js";
-import { groupDuplicates, pickKeeper, type SyncedTab, type Tab } from "./dedup.js";
+import { groupDuplicates, pickKeeper, zenStandIns, type SyncedTab, type Tab } from "./dedup.js";
 import {
   clipsToFile,
   defaults,
   hasClipDestination,
   loadSettings,
   normalizeOptsFrom,
-  saveSettings,
   type Settings,
 } from "./storage.js";
 import { IS_CHROME } from "./target.js";
@@ -118,6 +119,16 @@ import {
   unsupportedHostMessage,
 } from "./zotero-pdf-address.js";
 import type { LibraryItemData } from "./zotero-match.js";
+import {
+  loadPageLedger,
+  pruneLedgerIfDue,
+  recordTabCreated,
+  recordTabRemoved,
+  recordTabReplaced,
+  recordTabUrl,
+  recordWake,
+} from "./page-ledger-store.js";
+import { lookupPage, type PageLedger } from "./page-ledger.js";
 import {
   citationFromSnapshot,
   parseCitationSnapshot,
@@ -141,21 +152,24 @@ export type ClipSelectedTabsMessage = {
 export type CloseDuplicatesMessage = { type: "close-duplicates" };
 export type CloseTabsMessage = { type: "close-tabs"; tabIds: number[] };
 export type FocusTabMessage = { type: "focus-tab"; tabId: number };
-export type ReopenTabsMessage = {
-  type: "reopen-tabs";
-  records: ClosedTabRecord[];
-};
+/**
+ * Reopen close batches by id — the toast's Undo, and Recent's. Accepted from
+ * the popup and the full view only (`undoMessageAllowed`).
+ */
+export type UndoCloseMessage = { type: "undo-close"; batchIds: string[] };
+/** The full view's Recent: the last week of closes, clips and digests (`src/recent.ts`). */
+export type GetRecentMessage = { type: "get-recent" };
 /**
  * The duplicate notice's own close/undo, which carry a nonce because the frame
  * that sends them is embedded in an untrusted page. The popup's
- * `close-duplicates` / `reopen-tabs` stay ungated: nothing a web page can drive
- * reaches them, and only `notice/dup-notice.html` is web-accessible.
+ * `close-duplicates` stays ungated: nothing a web page can drive reaches it, and
+ * only `notice/dup-notice.html` is web-accessible.
  */
 export type DupNoticeActMessage = {
   type: "dup-notice-act";
   action: "close" | "undo";
   nonce: string;
-  records?: ClosedTabRecord[];
+  batchId?: string;
 };
 /** `view: "digest"` opens (or switches a reused tab) straight to the Digest panel. */
 export type OpenCockpitMessage = { type: "open-cockpit"; view?: "digest" };
@@ -169,7 +183,8 @@ export type IncomingMessage =
   | CloseDuplicatesMessage
   | CloseTabsMessage
   | FocusTabMessage
-  | ReopenTabsMessage
+  | UndoCloseMessage
+  | GetRecentMessage
   | DupNoticeActMessage
   | OpenCockpitMessage
   | GetBridgeStatusMessage
@@ -260,8 +275,11 @@ export interface ClipSelectedTabsResponse {
   zoteroExisting: number;
   /** Closed without saving by an `auto-close` site rule. */
   ruleClosed: number;
-  /** What those closes could reopen — the popups feed this to their undo toast. */
-  ruleClosedRestorable: ClosedTabRecord[];
+  /**
+   * The run's close batches — what it filed, and what a rule closed — for the
+   * toast's Undo. Empty when the run closed nothing.
+   */
+  closedBatchIds: string[];
   /** Present only when nothing was attempted — and nothing was woken either. */
   blocked?: ClipBlockedReason;
   failures: ClipFailure[];
@@ -281,8 +299,14 @@ export interface PopupTab {
   lastAccessed: number;
   active: boolean;
   pinned: boolean;
+  /** Unloaded: the browser holds the entry but not the page. */
+  discarded: boolean;
   windowId: number | undefined;
   index: number;
+  /** When the page ledger first saw this page opened. Absent when unknown. */
+  openedAt?: number;
+  /** The host of the page that opened it, when the ledger knows. Page-derived. */
+  openerHost?: string;
   /**
    * Present when this page has been clipped before, from any tab and in any
    * earlier session. A record of the past, never a claim about the vault or the
@@ -294,14 +318,6 @@ export interface PopupTab {
    * apply.
    */
   clipped?: ClipMemoryEntry;
-}
-
-export interface ClosedTabRecord {
-  url: string;
-  title: string | undefined;
-  pinned: boolean;
-  windowId: number | undefined;
-  index: number;
 }
 
 export interface GetScopedTabsResponse {
@@ -317,7 +333,20 @@ export interface GetScopedTabsResponse {
 
 export interface CloseDuplicatesResponse {
   closed: number;
-  restorable: ClosedTabRecord[];
+  /** The batch Undo reopens; null when nothing closed. */
+  batchId: string | null;
+}
+
+export interface CloseTabsResponse {
+  closed: number;
+  batchId: string | null;
+  /** Requested tabs still open: unrecordable, a Zen stand-in, or refused by the browser. */
+  open: number[];
+}
+
+export interface UndoCloseResponse {
+  restored: number;
+  failed: number;
 }
 
 export type { ClipPayload };
@@ -470,7 +499,7 @@ async function queryScopedTabs(): Promise<Tab[]> {
  * has left is only visible as such beside the copy that shows where it went.
  */
 async function syncedWindowTabs(scoped: Tab[]): Promise<Tab[] | undefined> {
-  if (IS_CHROME || !(await getBrowserInfoOnce())?.zen) return undefined;
+  if (IS_CHROME || !(await isZen())) return undefined;
   return settings.scope === "current-window" ? browser.tabs.query({ hidden: false }) : scoped;
 }
 
@@ -647,40 +676,6 @@ async function showDupNotice(dupCount: number): Promise<boolean> {
   }
 }
 
-async function probeHeuristic(): Promise<void> {
-  // Zen-specific heuristic; Chrome has no workspaces and no getBrowserInfo.
-  if (IS_CHROME) return;
-  try {
-    const info = await getBrowserInfoOnce();
-    const isZen = info?.name?.toLowerCase().includes("zen") ?? false;
-    if (!isZen) {
-      if (settings.heuristicWarning) {
-        await saveSettings({ heuristicWarning: false });
-        settings.heuristicWarning = false;
-      }
-      return;
-    }
-    const [allInWindow, visibleInWindow] = await Promise.all([
-      browser.tabs.query({ currentWindow: true }),
-      browser.tabs.query({ currentWindow: true, hidden: false }),
-    ]);
-    const heuristicLooksBroken =
-      allInWindow.length === visibleInWindow.length && allInWindow.length > 0;
-    console.log(
-      "[tabglutton] zen probe: total=%d visible=%d broken=%s",
-      allInWindow.length,
-      visibleInWindow.length,
-      heuristicLooksBroken,
-    );
-    if (heuristicLooksBroken !== settings.heuristicWarning) {
-      await saveSettings({ heuristicWarning: heuristicLooksBroken });
-      settings.heuristicWarning = heuristicLooksBroken;
-    }
-  } catch (err) {
-    console.warn("[tabglutton] probe failed", err);
-  }
-}
-
 type TabUpdatedListener = Parameters<typeof browser.tabs.onUpdated.addListener>[0];
 type TabUpdatedProperty = NonNullable<
   NonNullable<Parameters<typeof browser.tabs.onUpdated.addListener>[1]>["properties"]
@@ -723,9 +718,33 @@ onTabUpdated((_tabId, changeInfo) => {
   }
 });
 
-browser.tabs.onRemoved.addListener(queueBadgeRefresh);
+browser.tabs.onRemoved.addListener((tabId) => {
+  queueBadgeRefresh();
+  void settingsReady.then(() => recordTabRemoved(tabId, normalizeOptsFrom(settings)));
+});
 
-browser.tabs.onCreated.addListener(queueBadgeRefresh);
+// The page ledger (`page-ledger.ts`): when a page was opened and from where.
+// Each listener only hands the event on; what is unmeasured about these events
+// is docs/ENGINEERING.md §Page ledger.
+browser.tabs.onCreated.addListener((tab) => {
+  queueBadgeRefresh();
+  void settingsReady.then(() => recordTabCreated(tab, normalizeOptsFrom(settings)));
+});
+
+browser.tabs.onReplaced.addListener((added, removed) => {
+  void settingsReady.then(() => recordTabReplaced(added, removed, normalizeOptsFrom(settings)));
+});
+
+onTabUpdated(
+  (tabId, changeInfo, tab) => {
+    const url = changeInfo.url;
+    if (url === undefined) return;
+    void settingsReady.then(() =>
+      recordTabUrl(tabId, url, tab.lastAccessed, normalizeOptsFrom(settings)),
+    );
+  },
+  ["url"],
+);
 
 // storage.local has tenants that are not settings (the undo log today, more
 // later). Match positively on what a setting *is*, so a new non-setting key
@@ -741,7 +760,6 @@ const BADGE_SETTING_KEYS = [
   "stripFragment",
   "extraStripParams",
   "scope",
-  "heuristicWarning",
   "dupNoticeEnabled",
   "dupNoticeThreshold",
 ];
@@ -784,7 +802,12 @@ function safeFavIconUrl(raw: string | undefined): string | undefined {
   }
 }
 
-function tabToPopupTab(t: Tab, memory: ClipMemory, opts: NormalizeOpts): PopupTab {
+function tabToPopupTab(
+  t: Tab,
+  memory: ClipMemory,
+  ledger: PageLedger,
+  opts: NormalizeOpts,
+): PopupTab {
   const tab: PopupTab = {
     id: t.id ?? -1,
     title: t.title,
@@ -793,23 +816,18 @@ function tabToPopupTab(t: Tab, memory: ClipMemory, opts: NormalizeOpts): PopupTa
     lastAccessed: t.lastAccessed ?? 0,
     active: t.active,
     pinned: t.pinned,
+    discarded: t.discarded === true,
     windowId: t.windowId,
     index: t.index,
   };
   const clipped = lookupClip(memory, t.url, opts);
   if (clipped) tab.clipped = clipped;
+  const opened = lookupPage(ledger, t.url, opts);
+  if (opened) {
+    tab.openedAt = opened.firstSeen;
+    if (opened.openerHost !== undefined) tab.openerHost = opened.openerHost;
+  }
   return tab;
-}
-
-function tabToClosedRecord(t: Tab): ClosedTabRecord | null {
-  if (!t.url) return null;
-  return {
-    url: t.url,
-    title: t.title,
-    pinned: t.pinned,
-    windowId: t.windowId,
-    index: t.index,
-  };
 }
 
 function errorMessage(err: unknown): string {
@@ -1092,7 +1110,7 @@ async function openObsidianUrl(url: string): Promise<void> {
     console.warn("[tabglutton] obsidian launch page did not finish loading", err);
   }
   setTimeout(() => {
-    void browser.tabs.remove(ephemeralId).catch(() => {});
+    void closeOwnPage(ephemeralId).catch(() => {});
   }, OBSIDIAN_LAUNCH_TAB_CLOSE_MS);
 }
 
@@ -1746,11 +1764,20 @@ function clipBlocked(blocked: ClipBlockedReason): ClipSelectedTabsResponse {
     zoteroPdfMissing: 0,
     zoteroExisting: 0,
     ruleClosed: 0,
-    ruleClosedRestorable: [],
+    closedBatchIds: [],
     blocked,
     failures: [],
   };
 }
+
+/**
+ * How many of a Devour run's tabs are read, woken and extracted at once. Each
+ * may reload a discarded tab, so a selection of a hundred would otherwise put a
+ * hundred page loads in flight, each against its own 15 s wake limit. Sized
+ * like `TABS_LOAD_CONCURRENCY` and `X_BOOKMARK_CONCURRENCY`, a little higher
+ * because a loaded tab passes through in milliseconds.
+ */
+const DEVOUR_WAKE_CONCURRENCY = 4;
 
 async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelectedTabsResponse> {
   // Deduped once, before anything routes, counts or acts. Phase 1's map already
@@ -1798,38 +1825,41 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
     [...rules.values()].some((rule) => rule !== null && rule.disposition !== "devour");
   if (!downloadsHeld && !couldGoElsewhere) return clipBlocked("downloads-revoked");
 
-  // Phase 1: read, wake, route and extract each tab as one per-tab chain, all
-  // of them overlapping. There is deliberately no barrier between the steps —
-  // the slow part is ensureTabReady's reload-and-wait, so a tab that resolves
-  // early must not wait on the slowest one before extracting. Zotero-bound tabs
-  // stop after routing: the citation data routing read is the whole item, so a
-  // paper needs no Defuddle pass. clipTab is concurrency-safe (per-tab
-  // onUpdated listener, unique requestId in pendingClips) and is passed
+  // Phase 1: read, wake, route and extract each tab as one per-tab chain,
+  // DEVOUR_WAKE_CONCURRENCY of them at a time. There is deliberately no barrier
+  // between the steps — the slow part is ensureTabReady's reload-and-wait, so a
+  // tab that resolves early must not wait on the slowest one before extracting.
+  // Zotero-bound tabs stop after routing: the citation data routing read is the
+  // whole item, so a paper needs no Defuddle pass. clipTab is concurrency-safe
+  // (per-tab onUpdated listener, unique requestId in pendingClips) and is passed
   // `wake: false` because destinationForTab has already woken the tab.
+  const wakePool = createTaskPool(DEVOUR_WAKE_CONCURRENCY);
   const prepared = new Map(
     await Promise.all(
-      tabIds.map(async (tabId): Promise<[number, PreparedTab]> => {
-        const meta = metas.get(tabId) ?? { title: "", url: "" };
-        const destination = await destinationForTab(
-          tabId,
-          meta,
-          downloadsHeld,
-          rules.get(tabId) ?? null,
-        );
-        if (!needsExtraction(destination)) return [tabId, { meta, destination }];
-        try {
-          return [
+      tabIds.map((tabId) =>
+        wakePool(async (): Promise<[number, PreparedTab]> => {
+          const meta = metas.get(tabId) ?? { title: "", url: "" };
+          const destination = await destinationForTab(
             tabId,
-            {
-              meta,
-              destination,
-              extract: { kind: "ok", res: await clipTab(tabId, { wake: false }) },
-            },
-          ];
-        } catch (err) {
-          return [tabId, { meta, destination, extract: { kind: "threw", err } }];
-        }
-      }),
+            meta,
+            downloadsHeld,
+            rules.get(tabId) ?? null,
+          );
+          if (!needsExtraction(destination)) return [tabId, { meta, destination }];
+          try {
+            return [
+              tabId,
+              {
+                meta,
+                destination,
+                extract: { kind: "ok", res: await clipTab(tabId, { wake: false }) },
+              },
+            ];
+          } catch (err) {
+            return [tabId, { meta, destination, extract: { kind: "threw", err } }];
+          }
+        }),
+      ),
     ),
   );
 
@@ -1868,8 +1898,12 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
   let zoteroSaved = 0;
   let zoteroPdfMissing = 0;
   let zoteroExisting = 0;
-  let ruleClosed = 0;
-  const ruleClosedRestorable: ClosedTabRecord[] = [];
+  // Closed together after the loop, as one undoable batch per origin: the
+  // filed tabs (`devour`) and the ones a rule closed unsaved (`rule`). One
+  // undo-log write each, not one per tab, and the toast's Undo takes the run
+  // back whole.
+  const filedIds: number[] = [];
+  const ruleIds: number[] = [];
   const failures: ClipFailure[] = [];
   for (const [i, tabId] of tabIds.entries()) {
     try {
@@ -1900,37 +1934,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
       }
 
       if (destination.kind === "auto-close") {
-        // Recorded before removing, like the dedup path — a rule-driven close
-        // must stay as reversible as one the user clicked, so the popups get a
-        // record their undo toast can reopen.
-        let record: ClosedTabRecord | null = null;
-        try {
-          record = tabToClosedRecord(await browser.tabs.get(tabId));
-        } catch {
-          // Already gone; the remove below reports it.
-        }
-        try {
-          await browser.tabs.remove(tabId);
-        } catch (err) {
-          // A rejection is not proof the close failed — the tab may have gone
-          // on its own since the record read. Ask, and report whichever fact
-          // holds: still open is a failure the summary must carry (a silently
-          // dropped tab counts nowhere at all), already gone owes nothing.
-          let stillOpen = false;
-          try {
-            await browser.tabs.get(tabId);
-            stillOpen = true;
-          } catch {
-            // Gone — someone else closed it; there is nothing left to report.
-          }
-          if (stillOpen) {
-            fail("close-failed", errorMessage(err));
-            console.warn("[tabglutton] rule auto-close failed for tab", tabId, err);
-          }
-          continue;
-        }
-        ruleClosed += 1;
-        if (record) ruleClosedRestorable.push(record);
+        ruleIds.push(tabId);
         continue;
       }
 
@@ -1965,11 +1969,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
         // The item was read back from the library before the save resolved, so
         // this is a sighting, like a download seen to finish — `verified`.
         await noteClip(meta.url, "verified", "zotero");
-        try {
-          await browser.tabs.remove(tabId);
-        } catch (err) {
-          console.warn("[tabglutton] close after Zotero save failed for tab", tabId, err);
-        }
+        filedIds.push(tabId);
         zoteroSaved += 1;
         continue;
       }
@@ -2032,11 +2032,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
         // No OBSIDIAN_HANDOFF_GAP_MS here: that gap paces an external app
         // reading the OS clipboard, and this destination touches neither.
         // saveClipFile has now seen the file land, so the close is safe.
-        try {
-          await browser.tabs.remove(tabId);
-        } catch (err) {
-          console.warn("[tabglutton] close failed for tab", tabId, err);
-        }
+        filedIds.push(tabId);
         fileSaved += 1;
         continue;
       }
@@ -2089,16 +2085,32 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
       await noteClip(res.payload.url || meta.url, "launched", "obsidian");
 
       await delay(OBSIDIAN_HANDOFF_GAP_MS);
-      try {
-        await browser.tabs.remove(tabId);
-      } catch (err) {
-        console.warn("[tabglutton] close failed for tab", tabId, err);
-      }
+      filedIds.push(tabId);
       obsidianSaved += 1;
     } finally {
       broadcastProgress(i + 1);
     }
   }
+
+  // A rule close that left its tab open is a failure the summary must carry (a
+  // silently dropped tab counts nowhere at all); one already gone owes nothing.
+  // A filed tab left open is only logged: the page is filed either way.
+  const closedBatchIds: string[] = [];
+  const ruleRun = await closeTabs(ruleIds, { origin: "rule" });
+  for (const tabId of [...ruleRun.skipped, ...ruleRun.refused]) {
+    const meta = metas.get(tabId) ?? { title: "", url: "" };
+    failures.push({
+      tabId,
+      title: meta.title,
+      url: meta.url,
+      reason: "close-failed",
+      detail: "The browser left the tab open.",
+    });
+  }
+  const filedRun = await closeTabs(filedIds, { origin: "devour" });
+  const leftOpen = [...filedRun.skipped, ...filedRun.refused];
+  if (leftOpen.length > 0) console.warn("[tabglutton] filed tabs left open", leftOpen);
+  for (const run of [filedRun, ruleRun]) if (run.batchId) closedBatchIds.push(run.batchId);
   return {
     failed: failures.length,
     obsidianSaved,
@@ -2106,62 +2118,62 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
     zoteroSaved,
     zoteroPdfMissing,
     zoteroExisting,
-    ruleClosed,
-    ruleClosedRestorable,
+    ruleClosed: ruleRun.closed,
+    closedBatchIds,
     failures,
   };
 }
 
 /**
- * Close every duplicate but its group's keeper. Shared by the popup, the
- * cockpit, and the duplicate notice, so one definition of "dedup" answers all
- * three. `closed` counts tabs removed and `restorable` only the ones the undo
- * log could describe, so a caller offering Undo has to read both.
+ * Close every duplicate but its group's keeper, as one undoable batch. Shared by
+ * the popup, the cockpit, and the duplicate notice, so one definition of
+ * "dedup" answers all three.
  */
 async function closeDuplicateTabs(): Promise<CloseDuplicatesResponse> {
   const tabs = await queryScopedTabs();
   const opts = normalizeOptsFrom(settings);
   const groups = groupDuplicates(tabs, opts, await syncedWindowTabs(tabs));
-  const restorable: ClosedTabRecord[] = [];
   const closeIds: number[] = [];
   for (const group of groups) {
-    const keeper = pickKeeper(group.tabs);
+    const keeper = pickKeeper(group.tabs, opts);
     for (const t of group.tabs) {
-      if (t.id === undefined || t.id === keeper.id) continue;
-      closeIds.push(t.id);
-      const rec = tabToClosedRecord(t);
-      if (rec) restorable.push(rec);
+      if (t.id !== undefined && t.id !== keeper.id) closeIds.push(t.id);
     }
   }
-  if (closeIds.length) {
-    await browser.tabs.remove(closeIds);
-  }
-  return { closed: closeIds.length, restorable };
+  const { closed, batchId } = await closeTabs(closeIds, { origin: "dedup" });
+  return { closed, batchId };
 }
 
-async function reopenClosedTabs(records: ClosedTabRecord[]): Promise<{ restored: number }> {
+/**
+ * Reopen close batches for the user — the toast's Undo, the duplicate notice's,
+ * and Recent's. Each batch is its own undo; one that has already gone (undone
+ * elsewhere, or aged out of the log) counts nothing.
+ */
+async function undoForUser(batchIds: readonly string[]): Promise<UndoCloseResponse> {
   // Before the restores: the badge pass at the end would otherwise meet a
   // re-armed memory with the pile back and, past the cooldown, announce the
   // tabs the user just asked to keep.
   await rememberReopenForDupNotice();
-  let restored = 0;
-  for (const rec of records) {
-    if (!rec || typeof rec.url !== "string") continue;
-    try {
-      await browser.tabs.create({
-        url: rec.url,
-        windowId: rec.windowId,
-        index: rec.index,
-        pinned: rec.pinned,
-        active: false,
-      });
-      restored += 1;
-    } catch (err) {
-      console.warn("[tabglutton] reopen failed for", rec.url, err);
-    }
+  const out: UndoCloseResponse = { restored: 0, failed: 0 };
+  for (const id of batchIds) {
+    if (typeof id !== "string") continue;
+    const result = await undoClose(id, normalizeOptsFrom(settings));
+    out.restored += result?.restored ?? 0;
+    out.failed += result?.failed ?? 0;
   }
   await refreshBadge();
-  return { restored };
+  return out;
+}
+
+/** Recent, from the three records that hold it; nothing here is stored anew. */
+async function recentForUser(): Promise<RecentDay[]> {
+  await settingsReady;
+  const [undoLog, clipMemory, digests] = await Promise.all([
+    readUndoLog(),
+    loadClipMemory(),
+    readDigests(),
+  ]);
+  return recentDays({ undoLog, clipMemory, digests }, Date.now(), normalizeOptsFrom(settings));
 }
 
 /**
@@ -2178,17 +2190,11 @@ const digestActions = new DigestActions({
       .filter((tab) => tab !== null),
   getTab: liveTabById,
   readUndoLog,
-  closeTabs: async (tabIds) =>
-    (await bridgeRunner.run("tabs_close", { tabIds })) as TabsCloseResult,
-  undoClose: async (batchId) =>
-    (await bridgeRunner.run("undo_close", { batchId })) as UndoCloseResult,
+  closeTabs: (tabIds, digestId) => closeTabs(tabIds, { origin: "digest", digestId }),
+  undoClose: (batchId) => undoClose(batchId, normalizeOptsFrom(settings)),
   moveToTop: moveTabsToTop,
   restoreOrder: restoreTabOrder,
   pageFacts: readPageFacts,
-  fileTo: () => ({
-    kind: settings.clipDestination === "file" ? "file" : "obsidian",
-    zotero: settings.zoteroRoutingEnabled,
-  }),
   focusTab,
   openUrl: async (url) => {
     await browser.tabs.create({ url, active: true });
@@ -2362,6 +2368,16 @@ async function restoreTabOrder(
 
 const POPUP_URL = browser.runtime.getURL("popup/popup.html");
 
+/**
+ * Undo and Recent answer the popup and the full view, and no other page:
+ * `notice/dup-notice.html` is web-accessible, so any site can frame it, and its
+ * own Undo goes through the nonce-checked `dup-notice-act` instead.
+ */
+function undoMessageAllowed(sender: browser.runtime.MessageSender): boolean {
+  if (sender.id !== undefined && sender.id !== browser.runtime.id) return false;
+  return isSenderPage(sender.url, COCKPIT_URL) || isSenderPage(sender.url, POPUP_URL);
+}
+
 function digestMessageAllowed(type: string, sender: browser.runtime.MessageSender): boolean {
   if (sender.id !== undefined && sender.id !== browser.runtime.id) return false;
   if (isSenderPage(sender.url, COCKPIT_URL)) return true;
@@ -2420,14 +2436,21 @@ browser.runtime.onMessage.addListener(
       case "clip-current-result":
         return finishClipResult(msg);
       case "get-scoped-tabs": {
-        const tabs = (await queryScopedTabs()).filter(tabInScope);
+        const scoped = (await queryScopedTabs()).filter(tabInScope);
         // Both read once for the whole listing, not once per tab.
         const memory = await loadClipMemory();
+        const ledger = await loadPageLedger();
         const opts = normalizeOptsFrom(settings);
-        const synced = await syncedWindowTabs(tabs);
+        const synced = await syncedWindowTabs(scoped);
+        // A Zen stand-in is never offered: closing it would close the page it
+        // stands in for, which the list already shows in its own window.
+        const standIns = synced ? zenStandIns(synced) : null;
+        const tabs = standIns
+          ? scoped.filter((t) => t.id === undefined || !standIns.has(t.id))
+          : scoped;
         const response: GetScopedTabsResponse = {
           tabs: tabs
-            .map((t) => tabToPopupTab(t, memory, opts))
+            .map((t) => tabToPopupTab(t, memory, ledger, opts))
             .sort((a, b) => (a.windowId ?? 0) - (b.windowId ?? 0) || a.index - b.index),
           settings,
         };
@@ -2445,10 +2468,13 @@ browser.runtime.onMessage.addListener(
         return closeDuplicateTabs();
       case "close-tabs": {
         const ids = Array.isArray(msg.tabIds) ? msg.tabIds : [];
-        if (ids.length) {
-          await browser.tabs.remove(ids);
-        }
-        return { closed: ids.length };
+        const out: CloseOutcome = await closeTabs(ids, { origin: "you" });
+        const response: CloseTabsResponse = {
+          closed: out.closed,
+          batchId: out.batchId,
+          open: [...out.skipped, ...out.refused],
+        };
+        return response;
       }
       case "apply-grouping":
         return applyGrouping(Array.isArray(msg.groups) ? msg.groups : []);
@@ -2465,8 +2491,12 @@ browser.runtime.onMessage.addListener(
       case "focus-tab":
         await focusTab(msg.tabId);
         return { ok: true };
-      case "reopen-tabs":
-        return reopenClosedTabs(Array.isArray(msg.records) ? msg.records : []);
+      case "undo-close":
+        if (!undoMessageAllowed(sender)) return undefined;
+        return undoForUser(Array.isArray(msg.batchIds) ? msg.batchIds : []);
+      case "get-recent":
+        if (!undoMessageAllowed(sender)) return undefined;
+        return recentForUser();
       case "dup-notice-act": {
         // The frame lives in a page nothing here controls, so it proves itself
         // before it is allowed to close or restore anything.
@@ -2475,7 +2505,7 @@ browser.runtime.onMessage.addListener(
           return undefined;
         }
         if (msg.action === "close") return closeDuplicateTabs();
-        return reopenClosedTabs(Array.isArray(msg.records) ? msg.records : []);
+        return typeof msg.batchId === "string" ? undoForUser([msg.batchId]) : undefined;
       }
       case "open-cockpit": {
         await openCockpit(msg.view);
@@ -2635,6 +2665,10 @@ async function collectDiagnostics(): Promise<GetDiagnosticsResponse> {
     return {
       receivedAt: record.receivedAt,
       fates: digestCounts(record.items),
+      lines: {
+        written: record.items.filter((i) => i.route?.state === "written").length,
+        failed: record.items.filter((i) => i.route?.state === "failed").length,
+      },
       ...(receipt ? { receipt } : {}),
     };
   });
@@ -2682,9 +2716,7 @@ interface UserAgentData {
  */
 async function engineLabel(): Promise<string> {
   if (!IS_CHROME) {
-    const info = await getBrowserInfoOnce();
-    if (info?.name) return info.version ? `${info.name} ${info.version}` : info.name;
-    return "Firefox (version unknown)";
+    return browserVersionLabel(await getBrowserInfoOnce()) ?? "Firefox (version unknown)";
   }
   const uaData = (navigator as Navigator & { userAgentData?: UserAgentData }).userAgentData;
   try {
@@ -2745,18 +2777,19 @@ browser.runtime.onInstalled.addListener(async (details) => {
 
 void (async function init() {
   await settingsReady;
+  void recordWake(normalizeOptsFrom(settings));
   // Dial before the tab-heavy work below, not after. This is an event page: the
   // browser re-runs init on every wake, including the wakes the reconnect alarm
   // causes, so anything ahead of `start()` is paid again on every single
-  // reconnect attempt. `probeHeuristic` costs two `tabs.query` calls and
-  // `refreshBadge` a third plus a full duplicate-grouping pass — cheap on a
+  // reconnect attempt. `refreshBadge` costs a `tabs.query` plus a full
+  // duplicate-grouping pass — cheap on a
   // normal window, seconds on the thousand-tab backlogs the bridge exists for,
   // and every one of those seconds is time an agent is told no browser is
   // connected. `start()` only *initiates* the dial, so the handshake completes
   // while the badge work runs.
   await bridge.start();
-  await probeHeuristic();
   await refreshBadge();
+  void pruneLedgerIfDue(normalizeOptsFrom(settings));
   console.log("[tabglutton] ready", loggableSettings(settings), "bridge:", bridge.status);
 })();
 

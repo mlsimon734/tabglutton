@@ -1,4 +1,5 @@
 @import url("./tokens.css");
+@import url("./controls.css");
 
 body.cockpit {
   /* Horizontal inset for every full-bleed row (header, main, footer). Past
@@ -71,7 +72,6 @@ body.cockpit {
 
 .action-cluster,
 .kbd-legend,
-.warning,
 .devour-failures,
 .group-preview {
   box-shadow:
@@ -214,18 +214,6 @@ body.chrome-lifted .cockpit-header {
   color: var(--muted-soft);
 }
 
-.search-hint {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  color: var(--ink-soft);
-  padding: 2px 7px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-1);
-  background: var(--bone);
-  user-select: none;
-}
-
 .header-search:focus-within .search-hint {
   opacity: 0;
 }
@@ -276,165 +264,43 @@ button.seg-btn.is-on {
   gap: var(--space-3);
 }
 
+/* Below 860px one row has no room for the brand, the filters and the controls,
+   and they ran into each other (at 500px Settings sat on the view switch). The
+   filters take a row of their own under the brand and the controls, and wrap
+   there if they must; `trackChromeHeights` makes room for the taller header. */
+@media (max-width: 860px) {
+  .cockpit-header {
+    grid-template-areas:
+      "brand . controls"
+      "filters filters filters";
+    row-gap: var(--space-3);
+  }
+
+  .brand {
+    grid-area: brand;
+  }
+
+  .header-controls {
+    grid-area: controls;
+  }
+
+  .header-filters {
+    grid-area: filters;
+    flex-wrap: wrap;
+    max-width: none;
+    margin-inline: 0;
+  }
+
+  .header-search {
+    min-width: 160px;
+  }
+}
+
 .selection-summary {
   font-size: var(--fs-small);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-/* ---------- buttons ---------- */
-
-button {
-  font: inherit;
-  font-weight: 500;
-  color: var(--ink);
-  background: transparent;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  padding: 6px 14px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition:
-    background var(--duration-fast) var(--easing-soft),
-    border-color var(--duration-fast) var(--easing-soft),
-    color var(--duration-fast) var(--easing-soft),
-    transform var(--duration-fast) var(--easing);
-}
-
-button:hover:not(:disabled) {
-  background: var(--hover);
-  border-color: var(--hairline-strong);
-}
-
-button:active:not(:disabled) {
-  background: var(--hover-strong);
-  transform: scale(0.97);
-}
-
-button:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-
-button:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-button.primary {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-color: var(--accent);
-}
-
-button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 90%, var(--ink));
-  border-color: color-mix(in srgb, var(--accent) 90%, var(--ink));
-}
-
-button.primary:disabled {
-  background: transparent;
-  color: var(--muted);
-  border-color: var(--hairline);
-}
-
-#clip-current {
-  position: relative;
-  overflow: hidden;
-}
-
-#clip-current::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--devour-progress, 0%);
-  background: color-mix(in srgb, var(--accent-ink) 22%, transparent);
-  transition: width 140ms linear;
-  pointer-events: none;
-}
-
-#clip-current > * {
-  position: relative;
-}
-
-button.icon {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  justify-content: center;
-  color: var(--muted);
-  border-color: transparent;
-}
-
-button.icon:hover:not(:disabled) {
-  color: var(--ink);
-  background: var(--hover);
-  border-color: var(--hairline);
-}
-
-button.danger {
-  color: var(--danger);
-}
-
-button.danger:hover:not(:disabled) {
-  color: var(--danger);
-  background: var(--danger-soft);
-  border-color: var(--danger-ring);
-}
-
-button.quiet {
-  border-color: transparent;
-  color: var(--muted);
-  padding: 5px 11px;
-}
-
-button.quiet:hover:not(:disabled) {
-  color: var(--ink);
-  background: var(--hover);
-}
-
-.count-badge {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--accent-ink) 22%, transparent);
-  color: inherit;
-  min-width: 18px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-button:not(.primary) > .count-badge {
-  background: var(--hover-strong);
-  color: var(--muted);
-}
-
-.count-badge.danger {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-/* ---------- warning ---------- */
-
-/* Two stacked backgrounds: the danger tint is translucent, and over a scrolling
-   list with nothing behind it the text turned to mud. */
-.warning {
-  margin: var(--space-3) 0 0;
-  font-size: var(--fs-small);
-  color: var(--danger);
-  background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--glass-dense);
-  -webkit-backdrop-filter: var(--glass-blur-dense);
-  backdrop-filter: var(--glass-blur-dense);
-  border: 1px solid var(--danger-ring);
-  border-radius: var(--radius-3);
-  padding: 8px 12px;
-  line-height: 1.4;
 }
 
 /* ---------- main two-pane layout ---------- */
@@ -490,13 +356,16 @@ body.inspecting .cockpit-main {
      sliced by the viewport edge. Detached chrome means content is visible above
      the header and below the actions, and a 12px band of a half-drawn row there
      reads as a rendering fault rather than as depth. */
+  /* The bottom fade spans the whole action bar, not just its outer gap: rows
+     run under the capsules, but their text must be gone by the time it would
+     show between and beneath them. */
   --queue-fade: var(--space-5);
   mask-image: linear-gradient(
     to bottom,
     transparent 0,
     #000 var(--queue-fade),
-    #000 calc(100% - var(--queue-fade)),
-    transparent 100%
+    #000 calc(100% - var(--chrome-bottom) - var(--space-4)),
+    transparent calc(100% - var(--chrome-bottom) + var(--space-4))
   );
 }
 
@@ -527,355 +396,12 @@ body.inspecting .inspector {
 /* ---------- empty ---------- */
 
 .empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
   padding: 96px 24px;
-  gap: 6px;
-}
-
-.empty p {
-  margin: 0;
 }
 
 .empty p:first-child {
   font-size: var(--fs-display);
-  font-weight: 600;
   letter-spacing: var(--track-display);
-  color: var(--ink);
-}
-
-.empty p:last-child {
-  font-size: var(--fs-small);
-  color: var(--muted);
-}
-
-/* ---------- groups ---------- */
-
-#groups {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-
-.group,
-.section-head {
-  --i: 0;
-}
-
-body.initial-load .group,
-body.initial-load .section-head {
-  animation: group-in 260ms var(--easing) both;
-  animation-delay: calc(var(--i) * 24ms);
-}
-
-@keyframes group-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* Section rules. Duplicates are pulled to the top of the queue as their own
-   section, so the list needs to say where that section ends — the group headers
-   below it are hosts, not more duplicate sets. */
-.section-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  padding: 0 10px 0 8px;
-}
-
-.section-head + .group {
-  margin-top: calc(-1 * var(--space-3));
-}
-
-.section-title {
-  font-family: var(--font-ui);
-  font-size: var(--fs-small);
-  font-weight: 600;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--ink-soft);
-}
-
-.section-note {
-  flex: 1;
-  font-size: var(--fs-tiny);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Left padding matches `.tab` so the rule, the host name and the checkboxes
-   below it all share one left edge. */
-.group-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0 10px 6px 8px;
-  border-bottom: 1px solid var(--hairline);
-  margin-bottom: 4px;
-}
-
-.group-host {
-  flex: 1;
-  font-family: var(--font-ui);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* A duplicate set is headed by the canonical URL its copies share, so it reads
-   as the address it is — mono and cased, not an uppercase micro-label. */
-.group-key {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--ink-soft);
-}
-
-.group-count {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  color: var(--muted);
-  padding: 1px 7px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  font-variant-numeric: tabular-nums;
-}
-
-.group-dup .group-count {
-  color: var(--accent);
-  border-color: var(--accent-ring);
-}
-
-.tabs {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-.tab {
-  display: grid;
-  grid-template-columns: auto 22px 1fr auto auto;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 10px 8px 8px;
-  border-radius: var(--radius-2);
-  cursor: default;
-  position: relative;
-  transition: background var(--duration-fast) var(--easing-soft);
-}
-
-.tab::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  background: var(--accent);
-  border-radius: var(--radius-pill);
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--easing-soft);
-}
-
-.tab:hover {
-  background: var(--hover);
-}
-
-.tab:hover::before {
-  opacity: 1;
-}
-
-.tab.focused {
-  background: var(--hover-strong);
-}
-
-.tab.focused::before {
-  opacity: 1;
-}
-
-.tab input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  cursor: pointer;
-}
-
-.favicon {
-  width: 22px;
-  height: 22px;
-  background-size: 18px 18px;
-  background-position: center;
-  background-repeat: no-repeat;
-  border-radius: var(--radius-1);
-  flex-shrink: 0;
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* The letter standing in for a missing favicon: 12px inside a 22px circle. It
-   was set in the display serif, where the serifs are noise at that size and the
-   wordmark's one distinctive voice gets spent on a placeholder. */
-.favicon.fallback {
-  border: 1px solid var(--hairline-strong);
-  border-radius: 50%;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-/* subtle ring so real favicons read as crisp on paper */
-.favicon:not(.fallback) {
-  box-shadow: inset 0 0 0 1px var(--img-ring);
-}
-
-.tab-body {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  cursor: pointer;
-  gap: 2px;
-}
-
-.tab-title {
-  font-size: var(--fs-body);
-  font-weight: 450;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--ink);
-}
-
-/* A truncated title used to unclamp to a full wrap on hover, which grew the row
-   and shoved every row below it out from under the cursor — in a list built for
-   fast keyboard triage, the one place a layout must not move. The inspector
-   already shows the whole title, and the row keeps its tooltip. */
-
-.tab-meta {
-  font-size: var(--fs-tiny);
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Pin and keep share one grid cell — `.tab` has five columns and a sixth child
-   would wrap onto a second row. */
-.tab-marks {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-/* Accent because it is a state indicator: this is the copy Dedup keeps. */
-.keep-pill {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-radius: var(--radius-pill);
-  padding: 4px 8px;
-  white-space: nowrap;
-}
-
-/* Quiet ink, not accent: a rule disposition is a standing decision the user
-   already made, not a state the tool is choosing now. */
-.rule-pill {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--muted);
-  background: var(--hover-strong);
-  border-radius: var(--radius-pill);
-  padding: 4px 8px;
-  white-space: nowrap;
-}
-
-/* Quieter than `.keep-pill`: this one is history, not a claim about what the
-   next click will do. The verified state is the only one that earns the
-   confident colour, and it earns it from a filesystem check. */
-.clip-pill {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--muted);
-  background: var(--well);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  padding: 3px 7px;
-  white-space: nowrap;
-  cursor: help;
-}
-
-.clip-pill.verified {
-  color: var(--success);
-  border-color: transparent;
-  background: var(--success-soft);
-}
-
-.pin-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  color: var(--success);
-  opacity: 0.85;
-}
-
-.pin-icon svg {
-  display: block;
-  width: 14px;
-  height: 14px;
-}
-
-.tab-actions {
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--easing-soft);
-}
-
-.tab:hover .tab-actions,
-.tab.focused .tab-actions,
-.tab:focus-within .tab-actions {
-  opacity: 1;
-}
-
-.tab-actions button.icon {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
 }
 
 /* ---------- inspector ---------- */
@@ -913,21 +439,17 @@ body.initial-load .section-head {
 
 .inspector-section-label {
   display: block;
-  font-family: var(--font-ui);
-  font-size: var(--fs-micro);
+  font-size: var(--fs-small);
   font-weight: 500;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
   color: var(--muted);
-  margin-bottom: var(--space-2);
+  margin-bottom: 6px;
 }
 
 .inspector-head {
   display: grid;
-  grid-template-columns: 28px 1fr;
+  grid-template-columns: 28px minmax(0, 1fr);
   gap: var(--space-3);
-  align-items: center;
-  margin-bottom: var(--space-2);
+  align-items: start;
 }
 
 .inspector-head .favicon {
@@ -943,16 +465,25 @@ body.initial-load .section-head {
   letter-spacing: var(--track-lead);
   line-height: 1.3;
   color: var(--ink);
-  word-break: break-word;
-  text-wrap: balance;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
 }
 
+/* Paths and URLs wrap at the <wbr> devour.ts puts after each separator, and
+   only mid-word when a single segment is wider than the pane. */
 .inspector-url {
   font-size: var(--fs-tiny);
   color: var(--muted);
   font-family: var(--font-mono);
-  word-break: break-all;
+  overflow-wrap: anywhere;
   line-height: 1.45;
+  margin-top: 2px;
+}
+
+.inspector-when {
+  font-size: var(--fs-tiny);
+  color: var(--muted);
+  margin-top: 4px;
 }
 
 .inspector-path {
@@ -964,7 +495,7 @@ body.initial-load .section-head {
   border-radius: var(--radius-2);
   padding: 8px 10px;
   line-height: 1.5;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .inspector-path strong {
@@ -1004,17 +535,10 @@ body.initial-load .section-head {
   color: var(--muted);
 }
 
-.inspector-meta dt {
-  font-family: var(--font-ui);
-  font-size: var(--fs-micro);
-  font-weight: 500;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  align-self: center;
-}
-
 .inspector-meta dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
 }
@@ -1030,80 +554,6 @@ body.initial-load .section-head {
   backdrop-filter: var(--glass-blur-dense);
   border: 1px solid var(--danger-ring);
   font-size: var(--fs-small);
-}
-
-.devour-failures-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: 6px;
-}
-
-.devour-failures-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--danger);
-  font-weight: 500;
-}
-
-.devour-failures-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.devour-failures-actions button {
-  font-size: var(--fs-tiny);
-  padding: 4px 10px;
-}
-
-.devour-failures-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 180px;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-
-.devour-failures-row {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 4px 8px;
-  border-radius: var(--radius-1);
-}
-
-.devour-failures-row .devour-failures-title-text {
-  font-size: var(--fs-small);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-
-.devour-failures-row .reason-pill {
-  font-family: var(--font-ui);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--danger);
-  background: transparent;
-  padding: 1px 10px;
-  border: 1px solid color-mix(in srgb, var(--danger) 36%, transparent);
-  border-radius: var(--radius-pill);
-  line-height: 1.4;
-}
-
-.devour-failures-row .retry {
-  font-size: var(--fs-tiny);
-  padding: 3px 11px;
 }
 
 /* ---------- group preview ---------- */
@@ -1328,59 +778,6 @@ body.initial-load .section-head {
   margin: 0;
 }
 
-/* ---------- toast ---------- */
-
-/* The one element that was already floating over content, so glass costs it
-   nothing structural. It rides above the bottom chrome rather than at a fixed
-   offset, which the Devour-failures panel used to grow up behind. */
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(var(--chrome-bottom) + var(--space-4));
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 6px 6px 16px;
-  background: var(--toast-glass);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  color: var(--paper);
-  border-radius: var(--radius-pill);
-  box-shadow:
-    inset 0 1px 0 var(--toast-rim),
-    0 12px 32px -8px var(--glass-shade);
-  font-size: var(--fs-small);
-  font-variant-numeric: tabular-nums;
-  height: 36px;
-  z-index: 100;
-  animation: toast-in 200ms var(--easing) both;
-}
-
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 4px);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-}
-
-#toast-undo {
-  background: rgba(255, 255, 255, 0.14);
-  border-color: transparent;
-  color: inherit;
-  padding: 5px 14px;
-  font-size: var(--fs-small);
-  font-weight: 500;
-}
-
-#toast-undo:hover {
-  background: rgba(255, 255, 255, 0.22);
-}
-
 /* narrow viewport — let inspector wrap below */
 
 /* One column, and the scroll moves out to `.cockpit-main` so the queue and the
@@ -1406,6 +803,19 @@ body.initial-load .section-head {
     padding-block: 0;
     max-width: none;
     margin-inline: 0;
+    mask-image: none;
+  }
+
+  /* The scroll moved out here, so the fade moves with it. */
+  .cockpit-main {
+    --queue-fade: var(--space-5);
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      #000 var(--queue-fade),
+      #000 calc(100% - var(--chrome-bottom) - var(--space-4)),
+      transparent calc(100% - var(--chrome-bottom) + var(--space-4))
+    );
   }
 
   .inspector {
@@ -1416,37 +826,46 @@ body.initial-load .section-head {
   .kbd-legend {
     display: none;
   }
+
+  /* The header has no room for it beside the search here (it ran under the
+     field); Devour's count still says how many are selected. */
+  .selection-summary {
+    display: none;
+  }
 }
 
 /* ---------- digest ---------- */
 
 /* Digest mode swaps the queue for the agent's report. Everything that acts on a
    queue selection goes, and so does the inspector: the digest is one document,
-   read top to bottom, with an action per section. */
+   read top to bottom, with an action per verdict section. */
 .kbd-legend-digest,
+.kbd-legend-recent,
 .digest[hidden] {
   display: none;
 }
 
-body.digest-mode .header-search,
-body.digest-mode #clip-filter,
-body.digest-mode .selection-summary,
-body.digest-mode #select-all,
-body.digest-mode .action-cluster,
-body.digest-mode .kbd-legend-tabs,
-body.digest-mode #group-preview,
-body.digest-mode #devour-failures,
-body.digest-mode .inspector {
+/* `doc-mode` is either document view, the Digest or Recent. */
+body.doc-mode .header-search,
+body.doc-mode #clip-filter,
+body.doc-mode .selection-summary,
+body.doc-mode #select-all,
+body.doc-mode .action-cluster,
+body.doc-mode .kbd-legend-tabs,
+body.doc-mode #group-preview,
+body.doc-mode #devour-failures,
+body.doc-mode .inspector {
   display: none;
 }
 
-body.digest-mode .kbd-legend-digest {
+body.digest-mode .kbd-legend-digest,
+body.recent-mode .kbd-legend-recent {
   display: inline-flex;
 }
 
-/* The legend is the bar's only capsule in digest mode, so it drops the gap it
-   kept from the action cluster. */
-body.digest-mode .kbd-legend {
+/* The legend is the bar's only capsule in a document view, so it drops the gap
+   it kept from the action cluster. */
+body.doc-mode .kbd-legend {
   margin-left: 0;
 }
 
@@ -1460,24 +879,28 @@ body.digest-mode .kbd-legend {
 .digest-doc {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
+
+/* ---- the head: the sitting's name, then where it came from, quietly ---- */
 
 .digest-head {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: 0 10px 0 8px;
+  gap: var(--space-1);
+  padding: 0 var(--space-3);
 }
 
 .digest-titlebar {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-4);
+  margin-bottom: 2px;
 }
 
 .digest-title {
+  flex: 1;
   margin: 0;
   font-size: var(--fs-display);
   font-weight: 600;
@@ -1487,56 +910,56 @@ body.digest-mode .kbd-legend {
   overflow-wrap: anywhere;
 }
 
-.digest-meta {
-  flex: 1;
-  font-size: var(--fs-small);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.digest-earlier {
-  display: inline-flex;
+.digest-tools {
+  display: flex;
   align-items: center;
-  gap: var(--space-2);
-  font-size: var(--fs-small);
-  color: var(--muted);
+  gap: var(--space-3);
+  margin-left: auto;
 }
 
-.digest-earlier select {
+.digest-lens.seg {
+  height: 30px;
+}
+
+.digest-lens button.seg-btn {
+  padding: 0 12px;
+}
+
+select.digest-earlier {
   font: inherit;
-  color: var(--ink);
+  font-size: var(--fs-small);
+  color: var(--ink-soft);
   background: var(--paper-raised);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-2);
-  padding: 4px 8px;
-  max-width: 320px;
+  height: 30px;
+  padding: 0 8px;
+  max-width: 280px;
 }
 
+.digest-meta,
 .digest-provenance,
-.digest-mirror,
+.digest-caution,
 .digest-receipt {
   margin: 0;
   font-size: var(--fs-small);
   line-height: 1.5;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
+.digest-meta {
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+}
+
+.digest-provenance strong,
 .digest-receipt strong {
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
   color: var(--ink-soft);
 }
 
-.digest-provenance strong {
-  font-weight: 600;
-  color: var(--ink-soft);
-}
-
-.digest-caution {
-  color: var(--ink-soft);
-}
-
-.digest-mirror .mono,
+.digest-provenance .mono,
 .dk-url.mono,
 .dk-tag .mono {
   font-family: var(--font-mono);
@@ -1544,24 +967,30 @@ body.digest-mode .kbd-legend {
   overflow-wrap: anywhere;
 }
 
-.digest-mirror .mono {
+.digest-provenance .mono {
   color: var(--ink-soft);
 }
 
-.digest-mirror.is-failed {
+.digest-provenance .is-failed {
   color: var(--danger);
 }
 
-/* The sitting at a glance: one bar per fate, sized by count. Colour here is a
-   state indicator (the shortlist in accent, Close in danger), not decoration. */
-.f-worth-it {
+/* The sitting at a glance: one bar per fate, sized by count. Colour is a state
+   indicator and only the two fates that keep a tab — Track in accent, Readwise
+   in success — carry one. Note and Close are ink at two strengths and Leave open
+   is a hairline: Close is the expected fate, not an alarm, so the danger red
+   belongs to the Close button alone. */
+.f-track {
   --f: var(--accent);
 }
-.f-file {
-  --f: var(--muted-soft);
+.f-readwise {
+  --f: var(--success);
+}
+.f-note {
+  --f: var(--muted);
 }
 .f-close {
-  --f: var(--danger);
+  --f: color-mix(in srgb, var(--muted-soft) 55%, transparent);
 }
 .f-could-not-read {
   --f: var(--hairline-strong);
@@ -1571,13 +1000,13 @@ body.digest-mode .kbd-legend {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: var(--space-2);
+  margin-top: var(--space-3);
 }
 
 .digest-strip {
   display: flex;
   gap: 2px;
-  height: 6px;
+  height: 4px;
   border-radius: var(--radius-pill);
   overflow: hidden;
 }
@@ -1609,11 +1038,13 @@ body.digest-mode .kbd-legend {
   color: var(--ink);
 }
 
-.digest-strip-legend i {
+.digest-strip-legend i,
+.dk-fate i {
   width: 8px;
   height: 8px;
   border-radius: 2px;
   background: var(--f);
+  flex: none;
 }
 
 .digest-strip-legend b {
@@ -1630,16 +1061,30 @@ body.digest-mode .kbd-legend {
   align-items: start;
 }
 
+/* The Digest takes more of a wide window than the Tabs queue does, and the
+   pane holds one width, so every lens's extra room goes to the list: a lens
+   row's title is the column that grows. The verdict lens keeps its old
+   measure for the agent's reasoning by capping that text, not the list, so
+   switching lens moves neither the head nor the pane. */
+body.digest-mode .queue {
+  max-width: 1240px;
+}
+
 @container digest (min-width: 880px) {
   .desk {
-    grid-template-columns: minmax(0, 1fr) minmax(330px, 0.82fr);
+    grid-template-columns: minmax(0, 1fr) minmax(330px, 26.5rem);
+  }
+
+  .dk-row .dk-agent,
+  .dk-row .dk-say {
+    max-width: 24rem;
   }
 }
 
 .desk-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-6);
   min-width: 0;
 }
 
@@ -1649,29 +1094,48 @@ body.digest-mode .kbd-legend {
   scroll-margin-top: calc(var(--chrome-top) + var(--space-3));
 }
 
-/* The rule carries its count and its one action; the note between them says
-   what the last action did, or what the section is for. */
+/* A group's head: its name in sentence case (not the Tabs view's uppercase
+   label — forty of those was the eyebrow look), a plain count, one line of
+   note, and its action. */
 .digest-section .section-head {
-  flex-wrap: wrap;
+  position: relative;
   align-items: center;
-  gap: 6px var(--space-3);
-  min-height: 44px;
-  padding: 0 2px 8px;
+  gap: var(--space-3);
+  min-height: 40px;
+  padding: 0 var(--space-3) 6px;
   border-bottom: 1px solid var(--hairline);
 }
 
 .digest-section .section-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
   margin: 0;
-  font-size: var(--fs-tiny);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.digest-section .section-head > .count-badge {
-  background: var(--hover-strong);
-  color: var(--ink-soft);
+.section-count {
+  flex: none;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-left: -6px;
 }
 
 .digest-section .section-note {
+  flex: 1 1 0;
+  min-width: 0;
   font-size: var(--fs-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .section-acts {
@@ -1679,6 +1143,51 @@ body.digest-mode .kbd-legend {
   align-items: center;
   gap: var(--space-2);
   margin-left: auto;
+  flex: none;
+}
+
+/* A site or topic group's move: out of sight until the group is the one being
+   worked in (the focused row's, under the pointer, or holding focus), so forty
+   groups do not each shout five buttons. It then takes the place of the
+   group's counts, which the rows' own fate labels repeat. Opacity only, laid
+   over the head: nothing reflows. */
+.group-move {
+  position: absolute;
+  top: 0;
+  bottom: 6px;
+  right: var(--space-3);
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--easing);
+}
+
+.digest-section:is(.is-current, :hover, :focus-within) .group-move {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.digest-section .section-note {
+  transition: opacity var(--duration-fast) var(--easing);
+}
+
+.digest-section:is(.is-current, :hover, :focus-within)
+  .section-head:has(.group-move)
+  .section-note {
+  opacity: 0;
+}
+
+.group-move-lead {
+  font-size: var(--fs-small);
+  color: var(--muted);
+  margin-right: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+button.group-move-btn {
+  padding: 3px 8px;
+  font-size: var(--fs-small);
 }
 
 .digest-rows {
@@ -1689,7 +1198,7 @@ body.digest-mode .kbd-legend {
   flex-direction: column;
 }
 
-/* ---- rows, tiered by section ---- */
+/* ---- rows ---- */
 
 .dk-row {
   position: relative;
@@ -1707,8 +1216,11 @@ body.digest-mode .kbd-legend {
   background: var(--hover);
 }
 
+/* A warm tint rather than `--hover-strong`: on that grey `--muted` row text fell
+   to 4.2:1 in dark. The accent bar is the focused row's alone, so the pointer
+   resting elsewhere never looks like the keyboard's place. */
 .dk-row.focused {
-  background: var(--hover-strong);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
@@ -1718,23 +1230,109 @@ body.digest-mode .kbd-legend {
     inset 0 0 0 2px var(--accent-ring);
 }
 
-/* The shortlist: thumbnail, title, the page's site line, two lines of the
-   agent's reasoning. */
+/* Track: thumbnail, title, the page's site line, two lines of the agent's
+   reasoning, and the route's one line. */
 .dk-row.is-rich {
-  grid-template-columns: 112px minmax(0, 1fr) auto;
+  grid-template-columns: 112px minmax(0, 1fr);
 }
 
-/* Filed: one line of title, one of reasoning, and where Devour would file it. */
+/* Readwise and Note: one line of title, one of reasoning, the status beside. */
 .dk-row.is-file {
   grid-template-columns: 22px minmax(0, 1fr) auto;
   padding-block: 9px;
 }
 
-/* Close and leave: tick, favicon, one line. */
+/* Close and Leave open: tick, favicon, one line. */
 .dk-row.is-brief {
-  grid-template-columns: 16px 22px minmax(0, 1fr) auto;
+  grid-template-columns: 16px 18px minmax(0, 1fr) auto;
   align-items: center;
-  padding-block: 6px;
+  padding-block: 7px;
+}
+
+/* A site or topic lens: one line for every row, on one column grid for the
+   whole lens (each section, list and row is a subgrid of `.lens-grid`), so
+   host, status and fate line up down every group, as the Tabs rows do. The
+   title takes the free space and is what truncates, down to an 8rem floor.
+   The host column is as wide as the widest host in the lens up to 8rem (a 17-character domain) and
+   never narrower (its min-content is its capped width), so an ordinary domain
+   always fits and only a long one clips, from the end (the full host is its
+   title). The status column takes what is left up to 10rem: an ordinary
+   status ellipsizes, one that needs the user wraps. The 4px edge tracks plus
+   the column gap are the rows' side padding, because a subgrid's own padding
+   would eat its edge tracks. A site lens has no host column: each group's
+   head names it. */
+.desk-list.lens-grid {
+  display: grid;
+  grid-template-columns:
+    4px 18px minmax(8rem, 1fr) minmax(min-content, max-content)
+    minmax(0, max-content) max-content 4px;
+  column-gap: var(--space-2);
+  row-gap: var(--space-6);
+}
+
+.desk-list.lens-grid.no-host {
+  grid-template-columns: 4px 18px minmax(8rem, 1fr) minmax(0, max-content) max-content 4px;
+}
+
+.lens-grid > .digest-section,
+.lens-grid .lens-rows,
+.lens-grid .dk-row.is-lens {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  row-gap: 0;
+}
+
+.lens-grid .section-head,
+.lens-grid .dk-expand {
+  grid-column: 1 / -1;
+}
+
+.dk-row.is-lens {
+  align-items: center;
+  padding-block: 7px;
+  padding-inline: 0;
+}
+
+.is-lens > .dk-fav {
+  grid-column: 2;
+}
+
+.is-lens > .dk-title {
+  grid-column: 3;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.is-lens > .dk-host {
+  grid-column: 4;
+  max-width: 8rem;
+}
+
+.is-lens > .dk-status {
+  grid-column: 5;
+  max-width: 10rem;
+}
+
+.is-lens > .dk-fate {
+  grid-column: 6;
+}
+
+.no-host .is-lens > .dk-status {
+  grid-column: 4;
+}
+
+.no-host .is-lens > .dk-fate {
+  grid-column: 5;
+}
+
+/* What needs the user (a failed line, a held row) is never the part cut off:
+   it wraps inside its column instead. */
+.is-lens > .dk-status:has(.st-failed, .st-held) {
+  white-space: normal;
+  flex-wrap: wrap;
 }
 
 .dk-tx {
@@ -1754,13 +1352,14 @@ body.digest-mode .kbd-legend {
 }
 
 .is-file .dk-title,
-.is-brief .dk-title {
+.dk-l1 .dk-title {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.is-brief .dk-title {
+.dk-l1 .dk-title {
+  flex: 0 1 auto;
   font-weight: 500;
 }
 
@@ -1772,20 +1371,18 @@ body.digest-mode .kbd-legend {
 }
 
 /* Parsed from the URL by the extension, never taken from the agent: the one
-   fact on the row a hostile title cannot choose. */
+   fact on the row a hostile title cannot choose. It yields to the title and
+   never prints over it. */
 .dk-host {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
   font-family: var(--font-mono);
   font-size: var(--fs-tiny);
   color: var(--muted);
   white-space: nowrap;
-}
-
-.dk-rt {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dk-row.is-gone .dk-fav,
@@ -1795,6 +1392,16 @@ body.digest-mode .kbd-legend {
 
 .dk-row.is-closed .dk-title {
   color: var(--muted);
+}
+
+/* A lens row's fate: a dot in the strip's colour and the fate's one name. */
+.dk-fate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-small);
+  color: var(--ink-soft);
+  white-space: nowrap;
 }
 
 .dk-fav.is-sm {
@@ -1834,12 +1441,89 @@ body.digest-mode .kbd-legend {
 }
 
 .dk-tick {
-  accent-color: var(--danger);
+  accent-color: var(--ink-soft);
   cursor: pointer;
 }
 
 .dk-tick:disabled {
   cursor: default;
+}
+
+/* ---- status: plain text, one line; only what needs the user stands out ---- */
+
+.dk-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 300px;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.dk-status:empty {
+  display: none;
+}
+
+.dk-status > span:not(.dk-sep) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dk-tx > .dk-status {
+  max-width: 100%;
+  margin-top: 2px;
+}
+
+.is-file > .dk-status {
+  justify-self: end;
+  margin-top: 2px;
+}
+
+.dk-status.is-block {
+  white-space: normal;
+  flex-wrap: wrap;
+  max-width: none;
+}
+
+.st-held {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.st-failed {
+  color: var(--danger);
+  font-weight: 550;
+}
+
+.st-done {
+  color: var(--success);
+  font-weight: 550;
+}
+
+.dk-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 6px var(--space-3);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.dk-fold-favs {
+  display: inline-flex;
+}
+
+.dk-fold-favs .dk-fav {
+  margin-right: -4px;
+  opacity: 0.6;
+  filter: grayscale(0.6);
+}
+
+.dk-fold button {
+  padding: 3px 8px;
+  font-size: var(--fs-small);
 }
 
 /* ---- the page's voice: upright, observed by the browser ---- */
@@ -1899,18 +1583,17 @@ body.digest-mode .kbd-legend {
   background-size: 24px 24px;
 }
 
+/* Says the picture is the page's own. Sentence case: a label, not a kicker. */
 .dk-art-tag {
   position: absolute;
   left: 8px;
   top: 8px;
   z-index: 1;
-  font-size: var(--fs-micro);
-  font-weight: 650;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
+  font-size: var(--fs-tiny);
+  font-weight: 500;
   color: #fff;
   background: rgba(20, 16, 14, 0.72);
-  padding: 3px 7px;
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
 }
 
@@ -1947,7 +1630,6 @@ body.digest-mode .kbd-legend {
 
 .dk-excerpt.is-missing {
   color: var(--muted);
-  font-style: normal;
   font-size: var(--fs-small);
 }
 
@@ -1963,10 +1645,8 @@ body.digest-mode .kbd-legend {
 }
 
 .dk-agent-label {
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
+  font-size: var(--fs-tiny);
+  font-weight: 500;
   color: var(--muted);
 }
 
@@ -2004,23 +1684,27 @@ body.digest-mode .kbd-legend {
   line-height: 1.45;
 }
 
+/* The agent's tags are text in a run, not chips: a bordered pill here read as
+   one more button. */
 .dk-agent-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
+  gap: 2px 6px;
+  font-size: var(--fs-small);
+  color: var(--muted);
 }
 
 .dk-tag {
-  font-size: var(--fs-tiny);
-  color: var(--muted);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-pill);
-  padding: 1px 8px;
-  white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dk-tag + .dk-tag::before {
+  content: "·";
+  margin-right: 6px;
+  color: var(--muted-soft);
 }
 
 .clamp2 {
@@ -2037,85 +1721,99 @@ body.digest-mode .kbd-legend {
   text-overflow: ellipsis;
 }
 
-.dk-dest {
-  font-size: var(--fs-tiny);
-  font-weight: 600;
-  color: var(--ink-soft);
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-pill);
-  padding: 2px 9px;
-  white-space: nowrap;
-  background: var(--paper-raised);
-  align-self: flex-start;
-}
+/* ---- Recent: the Digest panel's document, sections and rows, one line per event ---- */
 
-.dk-rt .dk-dest {
-  align-self: flex-end;
-}
-
-/* ---- state ---- */
-
-.digest-state {
-  font-size: var(--fs-tiny);
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.digest-state:empty {
-  display: none;
-}
-
-.digest-state.is-done {
-  font-size: var(--fs-micro);
-  font-weight: 700;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--accent);
-}
-
-.digest-state.is-refused {
-  color: var(--ink-soft);
-}
-
-.dk-fold {
-  display: flex;
+.dk-row.recent-row {
+  grid-template-columns: 64px minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--space-3);
-  padding: 8px var(--space-3);
-  border-bottom: 1px solid var(--hairline);
+  padding-block: 7px;
+  cursor: pointer;
+}
+
+.dk-row.recent-row.is-digest {
+  cursor: default;
+}
+
+.recent-time {
+  white-space: nowrap;
   font-size: var(--fs-small);
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-.dk-fold-favs {
-  display: inline-flex;
+.recent-tx {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
-.dk-fold-favs .dk-fav {
-  margin-right: -4px;
-  opacity: 0.6;
-  filter: grayscale(0.6);
+.recent-tx .dk-title {
+  flex: none;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
-.dk-fold-text b {
-  color: var(--ink-soft);
+.recent-by {
+  min-width: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recent-by strong {
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
 }
 
-.dk-fold button {
-  margin-left: auto;
+.recent-expand {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.recent-pages {
+  list-style: none;
+  margin: 0;
+  padding: 2px var(--space-3) var(--space-3) calc(64px + 2 * var(--space-3));
+  display: flex;
+  flex-direction: column;
+}
+
+/* The host has its own column, as a lens row's does, so it is never the part
+   squeezed out. */
+.recent-page {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 9.5rem auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 3px 0;
+}
+
+.recent-page > .dk-host {
+  max-width: none;
+}
+
+.recent-page .dk-title {
+  font-size: var(--fs-small);
+  font-weight: 450;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ---- the pane, and its narrow-width stand-in ---- */
 
+/* Sticky between the bars, and never taller than the space between them, so
+   the floating legend and the toast never sit on top of it. */
 .desk-pane {
   position: sticky;
   top: calc(var(--chrome-top) + var(--space-2));
-  max-height: calc(100vh - var(--chrome-top) - var(--chrome-bottom) - var(--space-5));
+  max-height: calc(100vh - var(--chrome-top) - var(--chrome-bottom) - var(--space-6));
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
   padding: var(--pad);
   background: var(--paper);
   border: 1px solid var(--hairline);
@@ -2124,14 +1822,6 @@ body.digest-mode .kbd-legend {
 
 .desk-pane:empty {
   display: none;
-}
-
-.desk-pane-label {
-  font-size: var(--fs-micro);
-  font-weight: 650;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--muted);
 }
 
 .dk-detail {
@@ -2165,36 +1855,20 @@ body.digest-mode .kbd-legend {
   border-top: 1px solid var(--hairline);
 }
 
-.dk-bar .digest-state {
-  margin-left: auto;
-}
-
 .dk-bar .dk-show {
-  border-color: var(--hairline);
-  background: var(--paper-raised);
-  color: var(--ink-soft);
+  margin-left: auto;
+  padding: 4px 12px;
+  font-size: var(--fs-small);
 }
 
 .digest-fate.seg {
   height: 30px;
 }
 
+/* 9px, not the seg's 12px: five fates and Show share the pane's one line. */
 .digest-fate button.seg-btn {
-  gap: 5px;
   padding: 0 9px;
   font-size: var(--fs-small);
-}
-
-.digest-fate kbd {
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-  min-width: 16px;
-  padding: 0 3px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-1);
-  color: var(--muted);
-  line-height: 14px;
-  text-align: center;
 }
 
 .dk-expand {
@@ -2208,27 +1882,60 @@ body.digest-mode .kbd-legend {
 
   .dk-expand {
     display: block;
-    padding: var(--space-1) var(--space-3) var(--space-4);
+    padding: var(--space-1) var(--space-3) var(--space-4) calc(var(--space-3) + 30px);
     border-bottom: 1px solid var(--hairline);
-    background: var(--hover-strong);
+    background: color-mix(in srgb, var(--accent) 4%, transparent);
   }
 
   .dk-expand .dk-art {
-    max-width: 420px;
+    max-width: 360px;
+  }
+
+  /* An image-less page has nothing to show here but its favicon again. */
+  .dk-expand .dk-art.is-fallback {
+    display: none;
   }
 }
 
-@container digest (max-width: 520px) {
+@container digest (max-width: 600px) {
   .dk-row.is-rich {
     grid-template-columns: 80px minmax(0, 1fr);
   }
 
-  .dk-row.is-rich > .digest-state {
-    grid-column: 2;
+  .desk-list.lens-grid {
+    grid-template-columns: 4px 18px minmax(0, 1fr) minmax(min-content, max-content) max-content 4px;
+  }
+
+  .desk-list.lens-grid.no-host {
+    grid-template-columns: 4px 18px minmax(0, 1fr) max-content 4px;
+  }
+
+  .dk-row.is-lens > .dk-status {
+    display: none;
+  }
+
+  .is-lens > .dk-host {
+    max-width: 7.5rem;
+  }
+
+  .is-lens > .dk-fate {
+    grid-column: 5;
+  }
+
+  .no-host .is-lens > .dk-fate {
+    grid-column: 4;
   }
 }
 
-/* ---- B's hover card on the compact rows ---- */
+/* Below the width where the Tabs view hides its legend, the document views hide
+   theirs too: at 860px a centred capsule sat on the rows it describes. */
+@media (max-width: 980px) {
+  body.doc-mode .kbd-legend {
+    display: none;
+  }
+}
+
+/* ---- the hover card on the compact rows ---- */
 
 /* Pops ~350ms after the pointer settles (or on keyboard focus), so skimming
    down the list with the mouse does not strobe cards. Never on the focused
@@ -2287,22 +1994,8 @@ body.digest-mode .kbd-legend {
 /* ---------- X bookmarks ---------- */
 
 /* Success colour, like a verified clip: X itself showed the bookmark as on. */
-.x-bookmark-pill {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--success);
-  background: var(--success-soft);
-  border-radius: var(--radius-pill);
-  padding: 4px 8px;
-  white-space: nowrap;
-}
-
 .x-bookmark-pill.pending {
   color: var(--muted);
-  background: var(--hover-strong);
 }
 
 .tab-actions button.x-bookmark.done {
