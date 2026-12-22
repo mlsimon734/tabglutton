@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { DigestItemView } from "../src/digest.js";
-import { actionSummary, routeLabel, rowStatus, sectionNote } from "../popup/digest-panel.js";
+import {
+  actionSummary,
+  routeLabel,
+  rowSaysReason,
+  rowStatus,
+  sectionNote,
+} from "../popup/digest-panel.js";
 
 function row(extra: Partial<DigestItemView>): DigestItemView {
   return {
@@ -143,4 +149,10 @@ describe("section notes count what the gate holds open", () => {
       }),
     ).toBe("Closed 1 · 1 held open");
   });
+});
+
+test("a Close row leaves its reason to the detail, so the narrow detail must show it", () => {
+  expect(rowSaysReason("close")).toBe(false);
+  expect(rowSaysReason("could-not-read")).toBe(false);
+  expect(rowSaysReason("note")).toBe(true);
 });

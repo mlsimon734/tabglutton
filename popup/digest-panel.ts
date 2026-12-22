@@ -188,6 +188,11 @@ function isUnticked(row: DigestItemView): boolean {
 }
 
 /** A closed row with no tab open on its page: folded after Close. */
+/** Whether a verdict-lens row carries the agent's reason itself; a brief row does not. */
+export function rowSaysReason(fate: DigestFate): boolean {
+  return fate === "track" || fate === "note" || fate === "readwise";
+}
+
 function isClosed(row: DigestItemView): boolean {
   return row.outcome === "closed" && row.live === "gone";
 }
@@ -992,9 +997,8 @@ export class DigestPanel {
 
   /**
    * The focused row, whole, in the pane at wide widths. Below ~880px it is an
-   * expansion under its row, which already shows the title, site and status
-   * (and, in the verdict lens, the agent's reason), so `inline` leaves those
-   * out.
+   * expansion under its row, which already shows the title, site and status, so
+   * `inline` leaves those out, and the agent's reason where the row has it.
    */
   private renderDetail(row: DigestItemView, inline: boolean): HTMLElement {
     const body = el("div", inline ? "dk-detail is-inline" : "dk-detail");
@@ -1017,7 +1021,8 @@ export class DigestPanel {
         ),
       );
     }
-    body.append(renderAgent(row, undefined, !(inline && this.lens === "verdict")));
+    const onRow = inline && this.lens === "verdict" && rowSaysReason(row.effectiveFate);
+    body.append(renderAgent(row, undefined, !onRow));
     const status = inline ? [] : rowStatus(row);
     if (status.length > 0) body.append(renderStatus(status, "dk-status is-block"));
     if (!inline) body.append(el("p", "dk-url mono", row.url));
