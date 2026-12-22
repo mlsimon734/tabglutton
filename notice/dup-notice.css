@@ -20,6 +20,7 @@ body {
    defines is the honest rendering. It inverts with the theme the same way:
    ink pill on a light desk, paper pill on a dark one. */
 .notice {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -114,4 +115,32 @@ button:focus-visible {
 .icon:hover:not(:disabled) {
   opacity: 1;
   background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+/* The time left to Undo: the toast's draining hairline, along the pill's foot. */
+.timer {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0;
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+.timer.is-running {
+  opacity: 0.35;
+  animation: drain var(--toast-ms, 10s) linear forwards;
+}
+
+@keyframes drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
 }

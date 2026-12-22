@@ -3,7 +3,9 @@
 _Revised 2026-11-02 against `main` at 261b719 (0.5.2, unreleased), after two titles-only runs
 over the maintainer's live backlog. The 2026-10-19 version is in git history; its decisions
 stand unless this file reverses them, and the reversals are listed under Decisions. The
-measured histories that come out of this land in `ENGINEERING.md` as they are made._
+measured histories that come out of this land in `ENGINEERING.md` as they are made. "Where it
+stands", the bets' status and the sequence were brought up to date on 2026-12-12 for the 0.5.5
+branch (Decisions)._
 
 ## Thesis
 
@@ -33,17 +35,22 @@ The fate built on these is still **digest**, widened from a verdict per tab to a
 The extension inventories, wakes, reads, applies fates, and keeps the undo log; the agent the
 user already runs reads and proposes. Tabglutton is the browser-side half of that loop.
 
-## Where it stands (0.5.2, unreleased)
+## Where it stands (0.5.5, unreleased)
 
-| Release | Shipped                                                                                                                                                                                                                                                                                                                       |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.5.0   | `/digest` as a skill inside the Gullet package. `digest_report` and a Digest panel in the full view (worth your time, file, close, could not read), Close as one undo batch, a "Digest ready" line in the popup, and Gullet's note in the vault. YouTube transcripts in reads (#86), so a talk is no longer "could not read". |
-| 0.5.1   | The Desk layout. Page facts recorded browser-side, never taken from the report (#99). Untick a close row to leave its tab open. **Move to top** in place of Keep in a group. Shift-click range selection.                                                                                                                     |
-| 0.5.2   | Digest receipts (#116): closes, reopens within 48 hours, Undo, and the user's moves, shown on the digest and in "Copy diagnostics". Zotero through its local API (#119). Dedup pairs Zen's synced copies by index (#122).                                                                                                     |
+| Release | Shipped                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.5.0   | `/digest` as a skill inside the Gullet package. `digest_report` and a Digest panel in the full view (worth your time, file, close, could not read), Close as one undo batch, a "Digest ready" line in the popup, and Gullet's note in the vault. YouTube transcripts in reads (#86), so a talk is no longer "could not read".                                                                           |
+| 0.5.1   | The Desk layout. Page facts recorded browser-side, never taken from the report (#99). Untick a close row to leave its tab open. **Move to top** in place of Keep in a group. Shift-click range selection.                                                                                                                                                                                               |
+| 0.5.2   | Digest receipts (#116): closes, reopens within 48 hours, Undo, and the user's moves, shown on the digest and in "Copy diagnostics". Zotero through its local API (#119). Dedup pairs Zen's synced copies by index (#122).                                                                                                                                                                               |
+| 0.5.3   | Off this path: paper tabs into Zotero with their PDFs, a per-paper collection, no paper filed twice, and `zotero_attach_pdf`.                                                                                                                                                                                                                                                                           |
+| 0.5.4   | Off this path: bookmarking X posts from the full view, which closes the post's tab once X confirms.                                                                                                                                                                                                                                                                                                     |
+| 0.5.5   | Unreleased, one omnibus branch: bets 2–6 and the skill half of bet 1 (below), ahead of the experiments that were to gate them. Five fates with routes written by Gullet; review by verdict, site or topic; every close in the undo log and a Recent view; `dupOf`, `domain`, `openedAt` / `openedFrom` in `tabs_list`; `/digest` rewritten and installable with `bunx tabglutton-gullet skill install`. |
 
-Not built: the fate ledger (#80), sittings (#81), the mailbox (#82). Order by priority
+Not built: the fate ledger beyond its undo-log slice (#80), sittings as a unit the extension
+offers (#81; the provenance they need is recorded), the mailbox (#82). Order by priority
 ([#112](https://github.com/mlsimon734/tabglutton/issues/112)) is a draft in #121 and is paused
-by this revision (see Decisions).
+by this revision (see Decisions). Nothing on the 0.5.5 branch has been run against the
+continuation bar.
 
 ## What the November runs found
 
@@ -172,32 +179,54 @@ moved to the keep side and to the number of decisions.
    files utility with its reason, asks about novelty in batches, and writes the answers back.
    No extension code; it lives in `/digest` and the vault. It goes first because every other
    bet is judged by how well the keep side is called.
+   _0.5.5: the skill half is written. The note is `Interests.md` in the user's vault, found
+   among the vaults Obsidian lists, asked for once when there is not exactly one; at most five
+   questions a run; answers appended as dated lines quoting question and answer, shown first.
+   Not yet run on a real backlog._
 2. **The fact rung of the ladder.** Pinned, paired duplicates, PR and issue state, installed
    tools, already in the vault, repo liveness. Most of it is agent-side (the skill and `gh`);
    the extension's part is making sure `tabs_list` carries what is already known (`pinned`,
    `clipped`) and that no consumer drops it.
+   _0.5.5: built. `dupOf` pairs each duplicate with the copy Dedup keeps, Zen's synced copies
+   are listed once when they agree, `groupBy` rows count pinned and clipped tabs, and `domain`
+   pulls one host exactly. The agent-side checks are in the skill, with page-written arguments kept out of
+   the shell._
 3. **Routes out.** Note lines appended by Gullet, written to disk the way the digest mirror is
    (the agent proposes, Gullet writes, the panel shows the line); Readwise through the agent's
    own Readwise tools (Readwise ships an MCP server), not a key in the extension; track as a
    task note in the vault. Each route is one more place a close is verified before it happens.
+   _0.5.5: built. Note and track lines go to `Routes/<topic>.md` and `Routes/Tracker.md`; a
+   Note row closes only on its written line, a Readwise row only on the agent's claim to have
+   saved it. Track is one line in one tracker note, not a note per item. Never yet written
+   into a real vault._
 4. **Chains and the grace period.** Record opener and creation time at `tabs.onCreated`, keyed
    by `normalizeUrl` at the first committed URL (#81's design). Gated on the provenance
    experiment below. Without it, chains fall back to page links, which cost a read.
+   _0.5.5: built ahead of that experiment. The page ledger records `openedAt` and
+   `openedFrom`, `tabs_list` carries them, and the skill applies chains and the grace period
+   from them. Its tab events were measured on Firefox 161, not on Zen or Chrome
+   (`ENGINEERING.md` §Page ledger)._
 5. **Review by site and by topic in the Digest panel.** The decision unit is the honest group;
    rows inside it can still be unticked or moved, as now. Receipts (0.5.2) count those moves.
+   _0.5.5: built. A Verdict | Site | Topic switch, and a whole group moved to one fate in one
+   change._
 6. **Every close in the undo log** (the narrow slice of #80). Unchanged from 10-19: worth doing
    whatever else happens, and it lets receipts count regret for every close.
+   _0.5.5: built. Every surface closes through one closer that records the batch and its
+   origin; a bare `undo_close` reopens only the newest batch an agent closed; the log keeps 500
+   batches or 3,000 tabs; the full view's Recent lists the week's closes with Undo._
 
 ## Sequence
 
 Patch for anything the protocol survives, minor when a new capability class lands. Nothing
 below bumps `BRIDGE_PROTO`.
 
-| Release   | Contents                                                                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **0.5.2** | As merged: receipts, Zotero local API, Zen dedup.                                                                                                             |
-| **0.5.3** | The interests note and the ask in `/digest`; the fact rung; note lines through Gullet. A third run on fresh groups, closed for real, read against the bar.    |
-| **later** | Chains and the grace period, after the provenance experiment. Review by site and topic in the panel. The fate ledger and mailbox only as far as receipts say. |
+| Release   | Contents                                                                                                              |
+| --------- | --------------------------------------------------------------------------------------------------------------------- |
+| **0.5.2** | As merged: receipts, Zotero local API, Zen dedup.                                                                     |
+| **0.5.5** | As built on the omnibus branch: bets 2–6 and the skill half of bet 1 (0.5.3 and 0.5.4 shipped other work).            |
+| **next**  | Round three and provenance survival, run against real use of 0.5.5 rather than ahead of it, and read against the bar. |
+| **later** | The fate ledger and mailbox only as far as receipts say.                                                              |
 
 **The continuation bar** for a closed run: the user contests no close; at most one keep-side
 fate in ten is moved to close; questions cover fewer than one tab in ten; and review takes at
@@ -215,7 +244,9 @@ most half the time of a comparable Devour session. Missing it stops panel invest
 3. **Chrome `lastAccessed`.** Believed to need Chrome 121; the build's floor is 120. Unverified.
 
 The Zen ordering measurement (`tabs.move`, `tabGroups.move`, collapse) moves with #121 and is
-not on this path.
+not on this path. As of 2026-12-12 none of the three has run on Zen or Chrome (experiment
+2's Firefox half ran: `ENGINEERING.md` §Page ledger), and the code the first two were to gate
+is built (Decisions).
 
 ## What kills it
 
@@ -293,6 +324,17 @@ X posts closing by default; attention spent by need, facts first; chains and a o
 period as the next provenance work; review by site as well as by topic; topic groups back as
 the decision unit, not as tab-strip groups; interests built from the user's answers, moved
 from last to first; #121 paused. #116 merged as the measuring instrument for all of it.
+
+**2026-12-12.** The maintainer asked for one omnibus branch covering bug fixes, usability,
+design and the broader vision. It builds bets 2–6 and the skill half of bet 1 ahead of the two
+experiments the 11-02 revision gated them on (round three; provenance survival), which
+therefore remain to be run against real use. Unmeasured as of this date: the page ledger's
+assumptions about tab events, listed in `ENGINEERING.md` §Page ledger (whether
+`openerTabId` is set for a cmd-click from an x.com feed on Zen, how session restore fires
+`onCreated`, whether `onReplaced` fires on a Chrome discard, whether every committed
+navigation reports its URL, when Zen's synced copy of a new tab commits, and when the worker's
+first event of a session comes); the route writer, which has never written into a real vault;
+and the whole branch in Firefox and Zen, where nothing on it has run.
 
 ## Sources (landscape, read 2026-10-19)
 

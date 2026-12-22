@@ -149,6 +149,7 @@ async function buildOne(target: Target): Promise<void> {
   cpSync("popup/devour.html", `${DIST}/popup/devour.html`);
   cpSync("popup/devour.css", `${DIST}/popup/devour.css`);
   cpSync("popup/tokens.css", `${DIST}/popup/tokens.css`);
+  cpSync("popup/controls.css", `${DIST}/popup/controls.css`);
   cpSync("popup/fonts", `${DIST}/popup/fonts`, { recursive: true });
 
   mkdirSync(`${DIST}/options`, { recursive: true });

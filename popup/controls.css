@@ -1,0 +1,988 @@
+/* The controls every Tabglutton page shares: one button system, the form
+   controls Settings and the walkthrough use, the tab list (groups, rows,
+   marks), the Devour-failures rows and the toast. Each surface sets only its
+   size through the custom properties below, in its own sheet; nothing here is
+   restated per surface. Imported after tokens.css. */
+
+:root {
+  /* Full-view sizes; popup.css overrides them for 600×560. */
+  --btn-pad: 6px 14px;
+  --btn-icon: 32px;
+  --row-pad: 8px 10px 8px 8px;
+  --row-gap: 12px;
+  --fav: 22px;
+  --fav-img: 18px;
+  --check: 16px;
+  --row-action: 26px;
+  /* Room for three row actions (bookmark, switch to, close) so the marks and
+     the age line up on every row whatever a row offers. */
+  --row-actions: calc(3 * var(--row-action) + 4px);
+  --age-col: 44px;
+  --group-gap: var(--space-5);
+  /* What a card or a field sits up from. Settings is on bone, so paper; the
+     walkthrough is a paper sheet, so it steps up to paper-raised. */
+  --field-bg: var(--paper);
+}
+
+/* ---------- buttons ---------- */
+
+button {
+  font: inherit;
+  font-weight: 500;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  padding: var(--btn-pad);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition:
+    background var(--duration-fast) var(--easing-soft),
+    border-color var(--duration-fast) var(--easing-soft),
+    color var(--duration-fast) var(--easing-soft),
+    transform var(--duration-fast) var(--easing);
+}
+
+button:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--hairline-strong);
+}
+
+button:active:not(:disabled) {
+  background: var(--hover-strong);
+  transform: scale(0.97);
+}
+
+button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+button.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 90%, var(--ink));
+  border-color: color-mix(in srgb, var(--accent) 90%, var(--ink));
+}
+
+button.danger {
+  color: var(--danger);
+}
+
+button.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger-ring);
+}
+
+button.quiet {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+button.quiet:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--hover);
+}
+
+button.icon {
+  width: var(--btn-icon);
+  height: var(--btn-icon);
+  padding: 0;
+  justify-content: center;
+  color: var(--muted);
+  border-color: transparent;
+}
+
+button.icon:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--hover);
+  border-color: var(--hairline);
+}
+
+button.icon.danger:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: transparent;
+}
+
+/* One disabled look for every variant. Opacity alone left three: a faded
+   accent, faded ink that read as enabled, and a faded pink. */
+button:disabled {
+  cursor: not-allowed;
+  color: var(--muted-soft);
+  background: transparent;
+  border-color: var(--hairline);
+}
+
+button.quiet:disabled,
+button.icon:disabled {
+  border-color: transparent;
+}
+
+.count-badge {
+  font-family: var(--font-mono);
+  font-size: var(--fs-tiny);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  min-width: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  background: var(--hover-strong);
+  color: var(--muted);
+}
+
+button.primary:not(:disabled) > .count-badge {
+  background: color-mix(in srgb, var(--accent-ink) 22%, transparent);
+  color: inherit;
+}
+
+.count-badge.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* Devour's progress, a fill behind the label. */
+#clip-current {
+  position: relative;
+  overflow: hidden;
+}
+
+#clip-current::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--devour-progress, 0%);
+  background: var(--accent-soft);
+  transition: width 140ms linear;
+  pointer-events: none;
+}
+
+#clip-current > * {
+  position: relative;
+}
+
+/* A group's Select holds the width of its longer label, so the count beside it
+   never moves when it flips. */
+.select-toggle {
+  font-size: var(--fs-small);
+  padding: 3px 10px;
+  justify-content: flex-end;
+  min-width: 8.5ch;
+}
+
+.group-dup .select-toggle {
+  min-width: 13ch;
+}
+
+.section-dedup {
+  font-size: var(--fs-small);
+  padding: 2px 4px 2px 10px;
+  align-self: center;
+}
+
+.select-toggle.all {
+  color: var(--accent);
+}
+
+kbd {
+  font-family: var(--font-mono);
+}
+
+.search-hint,
+.keycap {
+  font-family: var(--font-mono);
+  font-size: var(--fs-tiny);
+  font-weight: 500;
+  color: var(--ink-soft);
+  padding: 2px 7px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-1);
+  background: var(--bone);
+  user-select: none;
+}
+
+/* Present for a screen reader, absent on screen. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- form controls ---------- */
+
+/* Opt-in by class, so the popup's search field is never restyled by it. */
+.field {
+  font: inherit;
+  font-size: var(--fs-body);
+  color: inherit;
+  background: var(--field-bg);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-2);
+  padding: 7px 11px;
+  width: 100%;
+  outline: 0;
+  transition:
+    border-color var(--duration-fast) var(--easing-soft),
+    box-shadow var(--duration-fast) var(--easing-soft);
+}
+
+.field:focus,
+select.field:focus-visible {
+  border-color: var(--accent-ring);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.field::placeholder {
+  color: var(--muted-soft);
+}
+
+.field.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+
+select.field {
+  width: auto;
+  cursor: pointer;
+}
+
+.field:disabled {
+  color: var(--muted-soft);
+  cursor: not-allowed;
+}
+
+/* A number that is a setting, not prose: narrow, right-aligned, tabular. */
+.field.number-field {
+  width: 96px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A problem with the field or choice above it, in words. */
+.field-warning {
+  margin: var(--space-2) 0 0;
+  font-size: var(--fs-small);
+  color: var(--danger);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* Inside a stack the stack's gap is the margin. These regions stay in the DOM
+   with nothing to say, so they are live by the time they speak (`hidden` would
+   take the announcement with it); empty, the negative margin cancels the gap
+   they would still be given, so they cost nothing. */
+.radio-stack > .field-warning {
+  margin-top: 0;
+}
+
+.radio-stack > .field-warning:empty {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+/* Off is drawn in outline: a `--muted-soft` rim and thumb on a faint track. A
+   white thumb on a 7% track measured 1.3:1 against it; these clear 3:1 against
+   track and page in both themes. */
+.switch {
+  position: relative;
+  display: inline-flex;
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.switch-track {
+  width: 38px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  background: var(--hover-strong);
+  border: 1px solid var(--muted-soft);
+  transition:
+    background var(--duration-fast) var(--easing-soft),
+    border-color var(--duration-fast) var(--easing-soft);
+  display: flex;
+  align-items: center;
+  padding: 2px;
+}
+
+.switch-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--muted-soft);
+  transition:
+    transform var(--duration-fast) var(--easing),
+    background var(--duration-fast) var(--easing-soft);
+}
+
+.switch input:checked + .switch-track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switch input:checked + .switch-track .switch-thumb {
+  transform: translateX(16px);
+  background: var(--accent-ink);
+}
+
+.switch input:focus-visible + .switch-track {
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.radio-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+/* Selected = accent border and soft fill. */
+.radio-card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-3);
+  cursor: pointer;
+  background: var(--field-bg);
+  transition:
+    border-color var(--duration-fast) var(--easing-soft),
+    background var(--duration-fast) var(--easing-soft);
+}
+
+.radio-card:hover {
+  background: var(--hover);
+  border-color: var(--hairline-strong);
+}
+
+.radio-card input[type="radio"] {
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.radio-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.radio-card-body strong {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.radio-card-body small {
+  font-size: var(--fs-small);
+  color: var(--muted);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.radio-card:has(input:checked) {
+  border-color: var(--accent-ring);
+  background: var(--accent-soft);
+}
+
+/* On the tinted card, muted reads washed out; step toward ink. */
+.radio-card:has(input:checked) .radio-card-body small {
+  color: var(--ink-soft);
+}
+
+/* A state in one sentence, led by a dot: accent when live, danger for a fault
+   that waiting will not fix, hollow while it can still resolve by itself. Text,
+   not a pill, so it can carry the remedy. */
+.status-line {
+  position: relative;
+  margin: var(--space-1) 0 0;
+  padding-left: 15px;
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  text-wrap: pretty;
+}
+
+/* Hung in the padding, so the sentence wraps as one run of text with its code. */
+.status-line::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc(0.75em - 3.5px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+}
+
+.status-line[data-tone="live"]::before {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.status-line[data-tone="fault"] {
+  color: var(--danger);
+}
+
+.status-line[data-tone="fault"]::before {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.status-line[data-tone="off"]::before {
+  border-color: var(--muted-soft);
+}
+
+/* An inline link in running text: the text's own colour, an accent hover. */
+.text-link,
+.setting-text a,
+.section-intro a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+  transition:
+    color var(--duration-fast) var(--easing-soft),
+    text-decoration-color var(--duration-fast) var(--easing-soft);
+}
+
+.text-link:hover,
+.setting-text a:hover,
+.section-intro a:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent-ring);
+}
+
+/* ---------- empty ---------- */
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+}
+
+.empty p {
+  margin: 0;
+}
+
+.empty p:first-child {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.empty p:nth-child(2) {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+/* ---------- the tab list ---------- */
+
+#groups,
+.tabs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--group-gap);
+}
+
+.group,
+.section-head {
+  --i: 0;
+}
+
+body.initial-load .group,
+body.initial-load .section-head {
+  animation: group-in 220ms var(--easing) both;
+  animation-delay: calc(var(--i) * 20ms);
+}
+
+@keyframes group-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Section rules. Duplicates are lifted to the top as their own section, so the
+   list says where it ends — the headers below are hosts, not more sets. In
+   sentence case, as the Digest pane's sections are. */
+.section-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: 0 10px 0 8px;
+}
+
+.section-head + .group {
+  margin-top: calc(-1 * var(--space-2));
+}
+
+.section-title {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.section-note {
+  flex: 1;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Left padding matches `.tab`, so the rule, the host and the checkboxes below
+   share one left edge. */
+.group-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 26px;
+  padding: 0 10px 2px 8px;
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 2px;
+}
+
+.group-host {
+  flex: 1;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A lone tab's header is only its host, close over the row. */
+.group-single .group-header {
+  min-height: 0;
+  padding-bottom: 4px;
+}
+
+/* A duplicate set is headed by the address its copies share, so it reads as
+   one: mono and cased. */
+.group-key {
+  font-family: var(--font-mono);
+  font-size: var(--fs-tiny);
+  color: var(--ink-soft);
+}
+
+.group-count {
+  font-family: var(--font-mono);
+  font-size: var(--fs-tiny);
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.group-dup .group-count {
+  color: var(--accent);
+}
+
+/* checkbox | favicon | title + url | marks | age | actions. The last three
+   columns are fixed or right-aligned, so pins, keep marks and ages line up
+   down the whole list. */
+.tab {
+  display: grid;
+  grid-template-columns: auto var(--fav) minmax(0, 1fr) auto var(--age-col) var(--row-actions);
+  align-items: center;
+  gap: var(--row-gap);
+  padding: var(--row-pad);
+  border-radius: var(--radius-2);
+  cursor: default;
+  position: relative;
+  outline: none;
+  transition: background var(--duration-fast) var(--easing-soft);
+}
+
+/* Hover is a tint; the accent bar belongs to the focused row alone, so the row
+   j/k is on stays findable while the mouse rests somewhere else. */
+.tab:hover {
+  background: var(--hover);
+}
+
+.tab::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2px;
+  background: var(--accent);
+  border-radius: var(--radius-pill);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--easing-soft);
+}
+
+.tab.focused {
+  background: var(--focus-tint);
+}
+
+.tab.focused::before {
+  opacity: 1;
+}
+
+/* Keyboard focus on a row without `.focused` (a fresh Tab into the list). */
+.tab:focus-visible:not(.focused) {
+  box-shadow: inset 0 0 0 2px var(--accent-ring);
+}
+
+.tab input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: var(--check);
+  height: var(--check);
+  margin: 0;
+  cursor: pointer;
+}
+
+.favicon {
+  width: var(--fav);
+  height: var(--fav);
+  background-size: var(--fav-img) var(--fav-img);
+  background-position: center;
+  background-repeat: no-repeat;
+  border-radius: var(--radius-1);
+  flex-shrink: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The letter standing in for a missing favicon. Sans: the display serif is
+   noise at this size. */
+.favicon.fallback {
+  border: 1px solid var(--hairline-strong);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: calc(var(--fav) * 0.52);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.favicon:not(.fallback) {
+  box-shadow: inset 0 0 0 1px var(--img-ring);
+}
+
+/* An unloaded tab's favicon recedes; its title never does — dimming the text
+   would spend the contrast the row is read by. */
+.tab.is-unloaded .favicon {
+  opacity: 0.5;
+}
+
+.tab-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  cursor: pointer;
+  gap: 1px;
+}
+
+/* Never unclamped on hover: a row that grows under the cursor shoves the rest
+   of the list away from it. The tooltip and the inspector carry the rest. */
+.tab-title {
+  font-size: var(--fs-body);
+  font-weight: 450;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink);
+}
+
+.tab-meta {
+  font-size: var(--fs-tiny);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab-marks {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Marks are short lowercase words on a tint, no border. Accent only for keep:
+   it is a claim about what the next Dedup does. */
+.keep-pill,
+.rule-pill,
+.clip-pill,
+.x-bookmark-pill {
+  font-size: var(--fs-tiny);
+  font-weight: 500;
+  line-height: 1;
+  padding: 3px 7px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  color: var(--ink-soft);
+  background: var(--hover-strong);
+}
+
+.keep-pill {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.clip-pill {
+  cursor: help;
+}
+
+/* Verified only from a filesystem check, so it earns the confident colour. */
+.clip-pill.verified,
+.x-bookmark-pill.done {
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+.pin-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.pin-icon svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+}
+
+/* How long since anyone used it, and a hollow dot when it is unloaded. */
+.tab-age {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  font-size: var(--fs-tiny);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.unloaded-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+}
+
+.tab-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--easing-soft);
+}
+
+.tab:hover .tab-actions,
+.tab.focused .tab-actions,
+.tab:focus-within .tab-actions {
+  opacity: 1;
+}
+
+.tab-actions button.icon {
+  width: var(--row-action);
+  height: var(--row-action);
+  border-radius: 50%;
+}
+
+/* ---------- Devour failures ---------- */
+
+.devour-failures-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: 6px;
+}
+
+.devour-failures-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.devour-failures-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.devour-failures-actions button,
+.devour-failures-row .retry {
+  font-size: var(--fs-tiny);
+  padding: 3px 10px;
+}
+
+.devour-failures-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 180px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.devour-failures-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 4px 8px;
+  border-radius: var(--radius-1);
+}
+
+.devour-failures-title-text,
+.reason-text {
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* What failed and what to do, as text: a bordered pill per reason read as a
+   wall of alarms. */
+.reason-text {
+  color: var(--danger);
+  max-width: 34ch;
+}
+
+/* ---------- toast ---------- */
+
+/* Rides above the bottom chrome rather than at a fixed offset, which the
+   Devour-failures panel used to grow up behind. It inverts with the theme. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--chrome-bottom) + var(--toast-lift, var(--space-4)));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 5px 5px 16px;
+  height: var(--toast-h, 36px);
+  max-width: calc(100vw - 2 * var(--space-4));
+  background: var(--toast-glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  color: var(--paper);
+  border-radius: var(--radius-pill);
+  box-shadow:
+    inset 0 1px 0 var(--toast-rim),
+    0 12px 32px -8px var(--glass-shade);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  z-index: 100;
+  animation: toast-in 200ms var(--easing) both;
+}
+
+.toast-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 4px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+#toast-undo {
+  background: color-mix(in srgb, var(--paper) 16%, transparent);
+  border-color: transparent;
+  color: inherit;
+  padding: 4px 12px;
+  font-size: var(--fs-small);
+}
+
+#toast-undo:hover {
+  background: color-mix(in srgb, var(--paper) 24%, transparent);
+}
+
+#toast-undo kbd {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: var(--radius-1);
+  font-size: var(--fs-tiny);
+  line-height: 14px;
+  opacity: 0.8;
+}
+
+/* The time left to Undo: a hairline draining along the bottom edge, so the only
+   number on the toast is the one about the tabs. */
+.toast-timer {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.35;
+  transform-origin: left center;
+}
+
+.toast-timer.is-running {
+  animation: toast-drain var(--toast-ms, 10s) linear forwards;
+}
+
+@keyframes toast-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}

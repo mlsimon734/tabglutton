@@ -7,6 +7,7 @@ import {
   removeBatch,
   retainEntries,
   UNDO_LOG_KEY,
+  type CloseOrigin,
   type UndoBatch,
 } from "../src/undo-log.js";
 
@@ -14,10 +15,11 @@ function entry(url: string): ClosedTabEntry {
   return { url, title: url, pinned: false, windowId: 1, index: 0 };
 }
 
-function batch(id: string, count = 1, closedAt = 0): UndoBatch {
+function batch(id: string, count = 1, closedAt = 0, by: CloseOrigin = "agent"): UndoBatch {
   return {
     id,
     closedAt,
+    by,
     entries: Array.from({ length: count }, (_, i) => entry(`https://x/${id}/${i}`)),
   };
 }
@@ -80,6 +82,16 @@ describe("findBatch()", () => {
   test("returns null on an empty log", () => {
     expect(findBatch([])).toBeNull();
   });
+
+  test("with no id, skips past the user's own closes to the newest agent batch", () => {
+    const mixed = [batch("row-x", 1, 3, "you"), batch("dedup", 4, 2, "dedup"), batch("agent")];
+    expect(findBatch(mixed)?.id).toBe("agent");
+    expect(findBatch([batch("digest", 2, 0, "digest")])).toBeNull();
+  });
+
+  test("a named batch is found whoever closed it", () => {
+    expect(findBatch([batch("row-x", 1, 3, "you")], "row-x")?.id).toBe("row-x");
+  });
 });
 
 describe("removeBatch()", () => {
@@ -131,6 +143,17 @@ describe("parseUndoLog()", () => {
   test("drops malformed batches rather than failing the whole undo", () => {
     const good = batch("good");
     expect(parseUndoLog([good, { id: "no-entries" }, { entries: [] }])).toEqual([good]);
+  });
+
+  test("reads a batch written before closes carried their origin as an agent's", () => {
+    const { by: _by, ...legacy } = batch("old");
+    expect(parseUndoLog([legacy])).toEqual([batch("old")]);
+  });
+
+  test("keeps the digest a batch belongs to", () => {
+    const digest = { ...batch("d", 1, 0, "digest"), digestId: "abc" };
+    expect(parseUndoLog([digest])).toEqual([digest]);
+    expect(parseUndoLog([{ ...digest, digestId: 7 }])).toEqual([]);
   });
 
   test("drops batches whose entries are not tab records", () => {

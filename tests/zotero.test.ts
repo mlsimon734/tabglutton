@@ -25,6 +25,8 @@ interface Seen {
   path: string;
   headers: Record<string, string>;
   body: string | Uint8Array | undefined;
+  /** Whether the request carried a deadline. */
+  timed: boolean;
 }
 
 type Handler = (req: Seen) => Response | undefined;
@@ -64,6 +66,7 @@ function fakeZotero(
       path: url.pathname + url.search,
       headers,
       body,
+      timed: init?.signal != null,
     };
     seen.push(req);
     if (url.origin !== ZOTERO_LOCAL_ORIGIN) throw new TypeError("unexpected origin");
@@ -602,6 +605,30 @@ describe("saveCitationToZotero()", () => {
     ).toBe("api-disabled");
   });
 
+  test("every request of a save carries a deadline, and one that passes is unreachable", async () => {
+    const seen = fakeZotero("S-timed");
+    await saveCitationToZotero(paper(), {
+      key: "good-key",
+      collection: "",
+      fetchPdf: async () => PDF,
+    });
+    expect(seen.length).toBeGreaterThan(3);
+    expect(seen.every((r) => r.timed)).toBe(true);
+
+    globalThis.fetch = (async () => {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }) as unknown as typeof fetch;
+    expect(
+      await kindOf(
+        saveCitationToZotero(paper(), {
+          key: "good-key",
+          collection: "",
+          fetchPdf: async () => PDF,
+        }),
+      ),
+    ).toBe("unreachable");
+  });
+
   test("no answer at all is unreachable", async () => {
     globalThis.fetch = (async () => {
       throw new TypeError("Failed to fetch");
@@ -830,6 +857,21 @@ describe("connectZotero()", () => {
       new Response(JSON.stringify({ key: "k2", remember: false }), { status: 200 }),
     );
     expect(await connectZotero()).toEqual({ kind: "once" });
+  });
+
+  test("only the request waiting on the user's answer has no deadline", async () => {
+    const seen: Seen[] = [];
+    fakeZotero("S-c5", (req) => {
+      seen.push(req);
+      return req.path === "/api/local/authorize"
+        ? new Response(JSON.stringify({ key: "k5", remember: true }), { status: 200 })
+        : undefined;
+    });
+    await connectZotero();
+    expect(seen.map((r) => [r.path, r.timed])).toEqual([
+      ["/api/", true],
+      ["/api/local/authorize", false],
+    ]);
   });
 
   test("Deny is denied, and Zotero's rate limit is rate-limited", async () => {
