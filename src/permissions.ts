@@ -134,9 +134,21 @@ export const ZOTERO_ACCESS_REFUSED =
   "Access to Zotero on this computer was declined, so Tabglutton cannot reach it. Switching routing on or pressing Connect to Zotero asks again.";
 export const ZOTERO_ACCESS_REVOKED =
   "Tabglutton no longer has access to Zotero on this computer, so routing papers there is off. Switch it on again to grant it.";
+/** Said under the bridge switch when its loopback grant is refused. */
+export const BRIDGE_ACCESS_REFUSED =
+  "Tabglutton needs your permission to reach Gullet on this computer. Turn the bridge on again and allow it.";
 /** The fact and the remedy, for Devour and the bridge, which cannot ask. */
 export const ZOTERO_ACCESS_GONE =
   "Tabglutton has no access to Zotero on this computer. Press Connect to Zotero in Tabglutton's settings, which asks for it.";
+
+/**
+ * What a routed clip or `zotero_attach_pdf` says when a paper's source could
+ * not be fetched and the site grant turns out to be gone: on Chrome the grant is optional and
+ * revocable, and without it the fetch fails exactly the way a site that is down
+ * does.
+ */
+export const SITE_ACCESS_GONE_FOR_PAPER =
+  "Tabglutton has no access to sites, so it could not read this paper's citation data. Devour asks for that access when it starts; allow it there, then try again.";
 
 /**
  * What the surfaces with no gesture say instead. Neither the background page

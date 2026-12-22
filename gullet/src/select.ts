@@ -9,6 +9,12 @@ export interface ConnectionSummary {
   /** Self-reported, e.g. "Zen" or "Chrome". Not unique. */
   label: string;
   extVersion: string;
+  /**
+   * What the extension advertised on its hello (EXTENSION_CAPABILITIES).
+   * Optional because a peer may be reading an older hub's summaries, which
+   * carry none; absent means none either way.
+   */
+  capabilities?: readonly string[];
 }
 
 function matches(summary: ConnectionSummary, target: string): boolean {

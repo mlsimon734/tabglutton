@@ -2,14 +2,286 @@
 
 All notable changes to Tabglutton are documented here.
 
-## [0.5.3](https://github.com/mlsimon734/tabglutton/compare/v0.5.2...v0.5.3) (unreleased)
+## [0.5.5](https://github.com/mlsimon734/tabglutton/compare/v0.5.4...v0.5.5) (unreleased)
+
+A digest now routes every tab to where it belongs, and the agent gets a `/digest` skill that
+produces one the way Tabglutton is built for: keep a tab only for a reason it can check, settle
+most tabs from facts, ask you a few questions, and remember the answers. Around it, every close
+can now be undone, the full view gains a week of history, and the popup leads with your backlog
+and works from the keyboard. The bridge protocol and the manifest's permissions are unchanged.
+No running hub has to be stopped: a 0.5.5 Gullet retires an older one when it arrives. The new
+digest needs both the extension and Gullet at 0.5.5, and the skill is installed (or updated)
+with `bunx tabglutton-gullet skill install claude` or `codex`.
 
 ### Features
 
+- **Every tab in a digest leaves with a route, not just a verdict.** An agent's digest now
+  sorts tabs into five sections, and each says where the tab goes:
+  - **Track**: a deadline, or something in progress. It stays open, Move to top still brings
+    these tabs to the front of their window, and Gullet adds a line to a tracker note in your
+    vault, with the due date when there is one.
+  - **Readwise**: something you will read or watch start to finish. The agent saves it to
+    Readwise with its own Readwise tools, and the row closes only if the agent says it did.
+    The panel shows this as "agent says saved", the agent's claim, because Tabglutton never
+    sees your Readwise account.
+  - **Note**: something you might need again for what you already do. Gullet appends one line
+    to a running note for that topic (one note per topic, never one per tab), with a checkbox
+    when it is something to try. The row closes only once Gullet has written the line, and it
+    shows which file the line is in.
+  - **Close** works as before, and **Leave open** is what used to be Could not read.
+
+  Moving a row into Note or Readwise yourself leaves it open, since no line was written and
+  nothing was saved, and the panel says so; moving a row out of Note leaves its line where it
+  is and tells you which note it is in. Lines go to `Routes/` beside your `Digests/` folder,
+  and Gullet's `config.json` takes a `routes` key to move or switch them off. An agent can now
+  send a big sitting as several reports, each one honest group of at most 150 tabs. Keys `1`
+  to `5` move the focused row between the sections and go on to the next row, so a list is
+  worked from the top; `x` ticks a row in or out of Close and stays on it, so `x` `x` undoes.
+
+  Digests you already have are kept: Worth your time becomes Track and File becomes Note. Those
+  Note rows have no line in any note, so they stay open until you move them to Close. A current
+  Gullet refuses to send a digest to an older extension, and says how to fix it.
+
+- **The `/digest` skill keeps tabs for a reason, and can be installed.** The skill an agent
+  follows to digest your tabs was rewritten around what the by-hand runs found: agents keep too
+  much and close well. A tab is kept only when the agent can check its link to something you
+  already do, and the reason says what it checked; a tab that is merely new to you becomes a
+  question. Questions come a few per run, one per cluster of related tabs, and your answers are
+  kept as dated lines in an `Interests.md` note in your vault, shown to you before they are
+  written, so the same question is not asked twice. Duplicates, already-clipped pages, X posts
+  and tabs opened from a feed post are settled from facts before anything is read, and a tab
+  used in the last day is left for tomorrow. `bunx tabglutton-gullet skill install claude` (or
+  `codex`) puts it where Claude Code or Codex look for skills; `skill` alone prints it. A note
+  topic that is the tracker note's name is now refused rather than mixing its line into the
+  tracker.
+- **A digest can be reviewed by site or by topic, and a whole group moved at once.** The
+  Digest panel's head has a Verdict | Site | Topic switch (`l` steps through it). Grouped by
+  site or topic, each row is one line whose host, status and fate line up in columns down
+  every group, and the group you are in offers "All N to" each
+  fate; `⇧1` to `⇧5` do the same from the keyboard for the focused row's group, and `J`/`K`
+  jump between groups. Rows with no topic share one group called "No topic". A group move is
+  one change, counted once per row that actually moved, and it never takes a row whose tab
+  a Close already took. Close and Move to top are still the only acts on tabs, and
+  the route rules still decide what Close takes.
+- **Every close can be undone, not just an agent's.** Closing a row, Close on a selection
+  (`x` in the full view), Dedup, Devour and an auto-close site rule now record what they close
+  in the same undo log an agent's closes go to, and each says so in a toast with an Undo:
+  click it, press `u`, or ⌘Z / Ctrl+Z, for ten seconds. Devour's toast also carries the run's
+  result ("Clipped 12, 2 failed"), which used to flash on the button and vanish. The duplicate
+  notice after Dedup gives the same ten seconds (it was six), with a thin line along its foot
+  in place of a countdown. The log keeps far more than before (3,000 tabs, was 500), and an
+  agent's `undo_close` with no batch id now reopens only what an agent closed, never your own
+  closes.
+- **The full view has a Recent view: what happened to your tabs this week.** A third segment
+  after Tabs and Digest (`v` steps through them) lists the last seven days by day, newest first:
+  each close with who made it (you, Dedup, Devour, a site rule, an agent, or a digest's Close)
+  and an Undo while it can still be undone, each run of clips with where it went, and what came
+  of each digest. `j`/`k` move, Enter opens a close or a clip run to its tabs, `u` undoes the
+  close you are on. A clip is "Clipped", with a tick only where Tabglutton saw the note land;
+  it never says a page is in your vault. Times read "9:16 PM".
+- **The popup leads with your backlog and one next step.** Above the list, one line says how
+  many tabs there are, how many are unloaded and how many nobody has touched in a month, and
+  one button offers the next thing worth doing: review a waiting digest, close duplicates,
+  undo the close you just made, or open the full view. It replaces the "Select all · 0 of N
+  chosen" row, the Dedup button in the title bar and the digest strip, so the list starts
+  higher. Select all and the selected count moved to the bottom bar. Dedup stays one press
+  away even when something else leads: the Duplicates section carries its own Dedup button, and
+  the full view shows one Dedup button.
+- **Rows show when a tab was last used and whether it is loaded.** Each row in the popup and
+  the full view ends in a short age (`7h`, `3d`, `2mo`), with a hollow dot for an unloaded tab,
+  and the full view's inspector says when the tab was last used and opened, and from where.
+  Pins, keep marks and ages line up in fixed columns.
+- **The popup works from the keyboard.** Tab into the list, then `j`/`k` move, `J`/`K` jump a
+  group, space selects, `a` selects everything shown, `↵` switches to the tab, `d` Devours, `x`
+  closes the selection (or the focused tab), `⇧D` closes duplicates, `/` filters and `esc`
+  clears the selection. The full view's Tabs pane answers the same keys, so `↵` there now
+  shows the tab, as it does in Digest, instead of selecting it; space selects. Screen readers
+  hear the focused row with its state, the row buttons are named after their tab, and Devour's
+  progress and result are announced. Focus stays on a row through every close, Dedup, Devour,
+  Undo and `v`, moving to the next row when its own row goes.
+- **The Digest panel reads at a glance.** The headline is the sitting's name and times read
+  "4:57–9:04 PM". Each row says where it stands in plain text: "line in LLM evals.md",
+  "agent says saved", "moved to top". Only what needs you stands out: a row held open is in
+  bold, a failed line in red, and nothing else uses red or looks like a button. Section heads
+  are in sentence case with one short line about what happens to the section. Below 880px the
+  expanded row no longer repeats its title, status and the agent's reason.
+- **A digest stays announced until you act on it.** The popup's offer to review a digest and
+  the full view's Digest count used to go quiet once the panel was opened; they now stay until
+  something is closed or moved to top, and an opened digest becomes "Finish digest".
+- **The first-run walkthrough introduces Tabglutton as it is now.** Four short steps: what
+  happens to a tab (kept, noted, saved or closed, with every close undoable and listed in
+  Recent), where saved pages go and which folders they land in, the Obsidian prompt only if you
+  chose Obsidian, and where to find the popup and the full view, with your own shortcuts read
+  from the browser and a link into the agent bridge setup. The header is just the wordmark and
+  a plain stepper; the "Setup" label, the capital step chips and the "STEP 1 — WELCOME" line
+  are gone.
+- **Settings follow the order you set Tabglutton up in.** Where pages go comes first, then
+  site rules, papers, the agent bridge and duplicates. The bridge is four numbered steps shown
+  only while it is on: your token (made for you when you switch the bridge on without one),
+  the command that saves it where Gullet looks, the line that adds Gullet to Claude Code or
+  Codex, and a status that says what to do when it is not connected, such as "No Gullet found.
+  Start an agent session that has it (step 3), or run `bunx tabglutton-gullet` in a terminal."
+  The page names Gullet once as Tabglutton's agent connector and no longer says "sidecar" or
+  "hub". The scope choice loses its hint about a workspace heuristic that no longer exists, and
+  the page says where the digest and routes folders are set (Gullet's `config.json`).
+- **An agent knows which tabs are duplicates, and which copy stays.** Each duplicate in an
+  agent's tab list names the tab Dedup would keep in its place, worked out over every tab with
+  the same rule Dedup uses, so an agent no longer proposes closing a "group of duplicates" that
+  has no copy left to keep. The per-site summary also counts pinned and already-clipped tabs.
+- **An agent can list one site's tabs exactly.** `tabs_list` takes a `domain`, matched against
+  the host the way the per-site summary names it, so `x.com` no longer pulls in netflix.com and
+  dropbox.com the way a `query` of `x.com` does, and `github.com` is not gist.github.com. Gullet
+  asks for it only from an extension that supports it.
+- **Tabglutton remembers when a page was opened, and from where.** From now on, each page
+  opened in a new tab is recorded with when it was first opened and the tab it was opened from,
+  such as the feed a post came from. An agent's tab list shows both, so a tab opened days ago
+  and glanced at today no longer looks new, and a post can be read together with the feed it
+  came from. Pages that were already open, and restored tabs (at startup or reopened later),
+  show nothing rather than a guess, and a tab's age is the browser's own record of its last
+  use whenever it keeps one. Nothing new is asked of the browser. ([#81](https://github.com/mlsimon734/tabglutton/issues/81))
+- **An agent's read of a very long page no longer fills its context.** `tab_read` returns at
+  most 50,000 characters of markdown by default, cut on a paragraph or line break, and says so
+  with `truncated` and the page's full length; an agent that wants the whole of one page passes
+  a larger `maxChars`. A typical page still arrives whole. Before, a long YouTube transcript
+  arrived whole too.
+- **An agent can attach the PDF of an ACM Digital Library paper.** When the paper's page is
+  open and loaded in a tab, Tabglutton fetches the PDF from inside that tab and attaches it to
+  the item in Zotero. With no such tab, the agent is told to open the paper's page and try
+  again. Tabglutton never opens, wakes or reloads a tab for this.
 - **The full view keeps up with your tabs.** Open, close, move, or retitle a tab anywhere and the
   list follows within about a quarter of a second, with no reload. Your scroll position, selection,
   and inspected tab stay where they were. The full view also now always lists its own window when
   scoped to the current window, rather than whichever window was focused last.
+
+### Fixes
+
+- **Dedup keeps the copy you meant to keep.** A pinned tab (a Zen essential among them) is now
+  always the copy that survives, then the tab you are looking at, then the copy without
+  `utm_source` or other tracking params, and only then the one used most recently. Before,
+  a pinned tab was closed whenever a loose copy of it had been used since, and the tracked copy
+  of a page could be kept over the clean one. The popup's "keeps" pill follows the same order.
+  ([#92](https://github.com/mlsimon734/tabglutton/issues/92))
+- **On Zen with two windows, the blank copy of a page is no longer offered for closing.** Zen
+  shows every page in every window, and the copy in a window not showing the page reads
+  `about:blank`. Closing that copy closed the page itself, and Undo brought back a blank tab.
+  The popup, the full view and an agent's tab list now leave these copies out, and an agent
+  asking to close one is told to close the page from the window that shows it.
+  ([#117](https://github.com/mlsimon734/tabglutton/issues/117))
+- **On Zen with two windows, an agent sees each page once.** A pinned, unloaded or grouped
+  page's copy in the other window carries the page's real address, so an agent's tab list
+  showed it twice, counted it twice, and could take the copies for duplicates, when closing
+  either closes the page in both windows. Copies that agree on their address are now one row;
+  a page whose copies disagree is still listed per copy.
+- **Devour wakes a few unloaded tabs at a time.** It used to reload every unloaded tab in the
+  selection at once, so a large selection could swamp the browser and time pages out. Now four
+  load at a time, and the results still arrive in the order you selected the tabs.
+- **An agent's clip to Zotero no longer reports a timeout while the paper is still being filed.**
+  Gullet waited 45 seconds for `tab_clip`, less than a paper's PDF download may take, so an
+  agent could be told the clip failed while Zotero went on to file it. `tab_clip` now gets the
+  same three minutes `zotero_attach_pdf` has.
+  ([#143](https://github.com/mlsimon734/tabglutton/issues/143))
+- **A Zotero that stops answering no longer stalls every later paper.** Each request to Zotero
+  now gives up after 30 seconds (a minute for a PDF upload) and reports that Zotero did not
+  answer. Before, one request that never got an answer held up every paper filed after it until
+  Tabglutton was reloaded. Connecting to Zotero still waits as long as you take to answer its
+  dialog.
+- **An agent reading a PDF tab is told what it is.** A paper's PDF on arXiv, OpenReview, ACL
+  Anthology or PMLR now reads as the paper's title, authors, date and abstract, taken from its
+  abstract page and marked as the abstract rather than the paper's text, whether the tab is
+  loaded or not. Any other PDF fails with a message saying the browser's PDF viewer cannot be
+  read, instead of one that suggested a missing permission.
+  ([#95](https://github.com/mlsimon734/tabglutton/issues/95))
+- **Zen is called Zen.** An agent's connection list and Copy diagnostics now name Zen, with its
+  version, instead of Firefox. The popup's "workspace heuristic looks broken" warning is gone:
+  it never appeared on current Zen, and on Zen it would have appeared for everyone.
+  ([#123](https://github.com/mlsimon734/tabglutton/issues/123))
+- **An agent's tool descriptions say what the tools do.** `tab_read` told agents a discarded
+  tab needed the user, while its error said to wake it with `tabs_load`; `includeHidden`
+  promised other Zen workspaces' tabs, which are absent rather than hidden; `digest_report`
+  still said the user groups the shortlist; and `tabs_close` explained `skipped` only as "still
+  loading". A clip whose close did not happen now always says why in a sentence under
+  `closeSkipped`, where it used to be a sentence, a list of ids or a bare `true`.
+- **The full view shows its Digest segment as soon as it opens.** The digest list was fetched
+  only once the Digest view was shown or the page came back from the background, so a full view
+  opened on Tabs hid the segment and its unread badge until then.
+- **The Digest panel's result is said once.** After a Close, the section head shows the
+  result and Undo, the toast carries the same Undo, and the folded line only offers to show the
+  closed rows; "none of these are open in this workspace" no longer replaces a result. The
+  toast's remaining time is a thin line that drains, not a number that read as a count.
+- **A long site name no longer prints over the title in a digest row**, and Move to top no
+  longer changes the height of the rows it moved.
+- **The keyboard stays on the row you are on.** `j`/`k` move real focus in Digest, and a change
+  of fate keeps focus on the row, or on the next one when the row leaves its section.
+- **A screen reader hears the Undo toast once.** Its countdown was part of the announced text,
+  so the whole toast was read out again every second.
+- **Buttons look disabled the same way everywhere.** A disabled Devour used to be a faded
+  accent, a disabled Close a faded pink and a disabled Copy URLs nearly enabled; all three are
+  now plain grey. Only one button is filled at a time.
+- **Failure messages say what to do.** "Couldn't read the page — open it, then Retry", "No
+  vault — set one in Settings" and so on, instead of a bare reason. Devour's tooltip names
+  where clips go, from your destination setting. The popup says "selected", "Settings",
+  "Devouring" and "Clipped 12" where it said "chosen", "Options", "Clipping" and "Saved 12".
+- **Row text no longer shows between and under the full view's bottom buttons**, and the
+  inspector wraps long paths at slashes instead of mid-word.
+- **Placeholder and failure text meet AA contrast in both themes.**
+
+## [0.5.4](https://github.com/mlsimon734/tabglutton/compare/v0.5.3...v0.5.4) (2026-12-02)
+
+One feature: bookmarking X posts from the full view, so a sweep through a pile of x.com tabs no
+longer means finding and bookmarking each one by hand. The bridge protocol and the manifest's
+permissions are unchanged, so no running hub has to be stopped. Gullet moves to 0.5.4 only to
+keep its version equal to the extension's.
+
+### Features
+
+- **Bookmark X posts from the full view.** Each x.com post row has a bookmark button (or press
+  `b` on the focused row). Tabglutton wakes the tab if needed, clicks the post's own bookmark
+  button in your signed-in session, and closes the tab once X shows the bookmark as on. A post
+  that could not be bookmarked stays open, with the reason. `b` moves on to the next row, and
+  presses queue, so you can work down the list without waiting. No X API or account setup
+  is involved, and agents cannot do this through the bridge.
+
+## [0.5.3](https://github.com/mlsimon734/tabglutton/compare/v0.5.2...v0.5.3) (2026-12-02)
+
+One thread: clearing a backlog of paper tabs into Zotero. PDF tabs on arXiv, OpenReview, ACL
+Anthology and PMLR, and ACM Digital Library pages, now file with their PDFs. An agent can name
+the collection for each paper, is told when a paper is already in the library, and can attach a
+missing PDF afterwards. The bridge protocol and the manifest's permissions are unchanged, so no
+running hub has to be stopped; the agent-facing parts need Gullet 0.5.3 as well.
+
+### Features
+
+- **PDF tabs from arXiv, OpenReview, ACL Anthology and PMLR now file to Zotero.** With Route
+  papers to Zotero on, Tabglutton reads such a paper's details from its abstract page and saves
+  it with the PDF you had open, even when the tab is unloaded. If the site answers with a bot
+  check, the tab stays open and the message tells you to open the abstract page once and try
+  again; that includes an OpenReview tab left sitting on its "Verifying your browser" page, which
+  no longer falls through to your notes. A PDF from any other site still stays open, as before
+  ([#120](https://github.com/mlsimon734/tabglutton/issues/120)).
+- **ACM Digital Library papers now file to Zotero.** With Route papers to Zotero on, an ACM
+  paper tab (its abstract or full-text page) is saved as a full item with its PDF, read from
+  ACM's own citation export through the tab itself, because ACM turns away requests that do
+  not come from its own page. Devour loads an unloaded ACM tab first. A PDF that the browser
+  shows in its own viewer cannot be read this way: the tab stays open and the message gives
+  the paper's page to clip instead. If ACM answers with a bot check, reload the paper's page in
+  the tab, finish any check it shows, and clip again ([#134](https://github.com/mlsimon734/tabglutton/issues/134)).
+- **An agent can choose the Zotero collection for each paper.** `tab_clip` takes an optional
+  `collection`, a name or a path such as `Vision/Diffusion`, for that call only, and reports
+  the collection the paper was filed into. It must name a collection that already exists; a
+  missing or ambiguous one files nothing and leaves the tab open. Your default collection in
+  settings is unchanged, and Devour keeps using it
+  ([#135](https://github.com/mlsimon734/tabglutton/issues/135)).
+- **A paper already in your Zotero library is no longer filed twice.** Before saving, Devour
+  and agent clips look for the paper by DOI, arXiv id, address, or title and first author. A
+  match writes nothing, the tab closes as for a new save, and Devour's summary says how many
+  were already there ([#136](https://github.com/mlsimon734/tabglutton/issues/136)).
+- **Agents can attach a missing PDF to a paper already in Zotero.** The new `zotero_attach_pdf`
+  bridge tool finds the PDF from the item's address or DOI on arXiv, OpenReview, ACL Anthology
+  or PMLR, downloads it with your browser session, and attaches it, filling an attachment
+  whose upload never arrived. It never adds a second PDF, never takes a PDF address from the
+  agent, and fetches from no other site. ACM papers are not covered, because ACM serves its
+  PDFs only inside its own tabs; Zotero's Find Available PDF, or dragging the file onto the
+  item, adds those ([#137](https://github.com/mlsimon734/tabglutton/issues/137)).
 
 ## [0.5.2](https://github.com/mlsimon734/tabglutton/compare/v0.5.1...v0.5.2) (2026-11-02)
 

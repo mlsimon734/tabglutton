@@ -68,6 +68,11 @@ These bind every release, not just the first one.
 
 ## 2. Shared listing copy
 
+> **Re-upload at the next release.** The full description below was rewritten for 0.5.5 (the
+> full view replaces "the cockpit", and Recent, the popup headline, digests and their five
+> fates are new). The live AMO and Chrome Web Store listings still carry the 0.5.4 text until
+> it is pasted into both at the next release.
+
 ### Name
 
 ```
@@ -114,7 +119,7 @@ stripped, tracking parameters (utm_*, fbclid, gclid, si, …) dropped, remaining
 sorted, and optionally the #fragment removed. So two links to the same page match even
 when they don't look alike.
 
-The tab you touched most recently is the one kept. A toast offers Undo for six seconds and
+The tab you touched most recently is the one kept. A toast offers Undo for ten seconds and
 restores closed tabs to their original positions.
 
 
@@ -125,9 +130,16 @@ same extractor behind Obsidian's own Web Clipper — formatted as markdown with 
 (title, source URL, author, site, published date), filed into your vault under Clippings/,
 and closed.
 
-The full-screen Devour cockpit is the workspace for it: tabs grouped by host, an inspector
-showing exactly where each note will land, and keyboard triage throughout. j/k to move,
-space to select, d to devour, x to close, / to filter.
+No Obsidian? Save the same notes as markdown files in your download folder instead. Papers
+can go to Zotero with their PDFs.
+
+The full view is the workspace for it: tabs grouped by host, an inspector showing exactly
+where each note will land, and keyboard triage throughout. j/k to move, space to select, d to
+devour, x to close, u to undo, / to filter. The popup opens on one line, how big the pile is
+and the one thing worth doing next.
+
+Every close can be undone, yours and an agent's alike. Recent, in the full view, lists what
+closed this week, who closed it, and what was clipped where.
 
 
 AGENT BRIDGE (OPTIONAL)
@@ -140,6 +152,10 @@ browser unloaded, read them, clip the good ones into Obsidian, close the noise. 
 through my 400 tabs, tell me what's worth keeping, and clear the rest" becomes something
 you can simply ask for.
 
+Or the agent can hand you a digest instead of closing anything: every tab gets one of five
+fates (Track, Readwise, Note, Close, Leave open), and you review them in the full view
+before anything closes. Track and Note each add a line to a note in your vault.
+
 It is deliberately hard to make dangerous. The bridge is off until you enable it. It binds
 to loopback only, authenticates with a token you generate that never crosses the wire, and
 checks the extension's origin. Waking tabs is a second, separate opt-in. Nothing is ever
@@ -149,8 +165,9 @@ closed that Undo could not put back.
 PRIVACY
 
 No analytics, no telemetry, no remote server, no account. Page content is extracted in
-your browser and goes to exactly two places, both on your own machine: your Obsidian
-vault, and — only if you turn the bridge on — a local MCP server. The developer receives
+your browser and goes only to places on your own machine: where you file it (your Obsidian
+vault, your download folder, or Zotero), and — only if you turn the bridge on — a local MCP
+server. The developer receives
 nothing.
 
 The full source is public: https://github.com/mlsimon734/tabglutton
@@ -159,9 +176,9 @@ The full source is public: https://github.com/mlsimon734/tabglutton
 [FIREFOX/AMO ONLY — drop this section for Chrome]
 ZEN BROWSER
 
-Zen gives extensions no workspace API, so "active workspace" scope is a heuristic
-(tab.hidden === false). If it misreads, the popup tells you and you can switch to
-current-window scope in settings.
+Zen gives extensions no workspace API, so "This workspace" means the tabs Zen shows
+extensions (tab.hidden === false). If it ever counts more than you expect, switch "Which
+tabs count" to "This window" in Settings.
 ```
 
 ---
@@ -369,7 +386,7 @@ capability the extension does not already have through its own UI.
 
 Paste one per field. **The console asks about what the uploaded package declares, so check
 the zip rather than working from this list or from `main`.** Both host entries are
-`optional_host_permissions` on Chrome (see the host-permission rules in `AGENTS.md`) and
+`optional_host_permissions` on Chrome (see the host-permission rules in `src/AGENTS.md`) and
 both still want a justification; `downloads` is in neither list for `0.3.1`.
 
 ```sh
@@ -650,13 +667,13 @@ after a successful upload — re-read it before concluding the upload was a no-o
 
 All five slots are filled. The set lives in `docs/media/store/`.
 
-1. ✅ **Devour cockpit, light** — tabs grouped by host, duplicates flagged. Lead image.
-2. ✅ **Devour cockpit, dark** — same view, proves the theme.
+1. ✅ **Full view, light** — tabs grouped by host, duplicates flagged. Lead image.
+2. ✅ **Full view, dark** — same view, proves the theme.
 3. ✅ **Popup with duplicates found** — `popup-{light,dark}.png`, **AMO only**; 1200×1200
    cannot meet Chrome's exact 1280×800, see the sizing note below. 600×600 logical at 2×,
    which is the height Chrome actually caps a popup at. Shows the Dedup pill reading 5 and
    the three `kepano/defuddle` rows (one `utm`-tagged) that produce it.
-4. ✅ **Cockpit inspector on one tab** — `cockpit-inspector-{light,dark}-1280x800.png`.
+4. ✅ **Full view inspector on one tab** — `cockpit-inspector-{light,dark}-1280x800.png`.
    Inspector focused on an arXiv paper, showing `test / Clippings / ….md` and the
    frontmatter preview. This is what makes "files into Obsidian" concrete.
 5. ✅ **Obsidian, immediately after a Devour** — `obsidian-note-1280x800.png`. The
@@ -683,7 +700,7 @@ All five slots are filled. The set lives in `docs/media/store/`.
 so `popup-{light,dark}.png` is 1200×1200 and cannot satisfy Chrome's _exact_ 1280×800. AMO
 has no fixed size, so it goes there unchanged.
 
-The Chrome five therefore become cockpit light, cockpit dark, inspector light, inspector
+The Chrome five therefore become full view light, full view dark, inspector light, inspector
 dark, and the Obsidian note — every one a native 1280×800 capture, verified with `sips`
 rather than trusted from the filename. Be clear about what that spends: the popup's slot
 goes to a second theme variant of a view already shown, and on merit the popup is the
@@ -729,7 +746,7 @@ first, so the light variants are fetched; it asserts zero tabs still report a da
 favicon before capturing.
 
 Optional but high-value for the launch posts, not the stores: a ~20s screen recording of
-the cockpit emptying a real backlog (filter → select → Devour → notes landing in Obsidian
+the full view emptying a real backlog (filter → select → Devour → notes landing in Obsidian
 → Undo). The README already has a slot reserved for it at `docs/media/demo.gif`.
 
 ---

@@ -12,6 +12,8 @@
     "popup/devour.ts",
     "popup/digest-panel.ts",
     "popup/lib.ts",
+    "popup/recent-panel.ts",
+    "popup/toast.ts",
     "options/options.ts",
     "onboarding/onboarding.ts",
     "redirect/obsidian-redirect.ts",

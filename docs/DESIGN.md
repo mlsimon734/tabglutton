@@ -39,9 +39,11 @@ is carried by type + accent, not a saturated body).
 Light:
 
 - `--bone` #f4efe6 (app backdrop) · `--paper` #fbf8f3 (surface) · `--paper-raised` #ffffff
-- Ink ramp: `--ink` #1b1614 · `--ink-soft` #3a322d · `--muted` #6f6155 · `--muted-soft` #7c6f62
+- Ink ramp: `--ink` #1b1614 · `--ink-soft` #3a322d · `--muted` #6f6155 · `--muted-soft` #766a5d
 - Hairlines: `--hairline` rgba(27,22,20,.10) · `--hairline-strong` rgba(27,22,20,.18)
-- Hover: `--hover` rgba(27,22,20,.04) · `--hover-strong` rgba(27,22,20,.07)
+- Hover: `--hover` rgba(27,22,20,.04) · `--hover-strong` rgba(27,22,20,.07) · `--focus-tint`
+  rgba(122,74,44,.09), the row the keyboard is on: a step past hover and warmed by the accent,
+  so focus and hover never read alike
 - Accent (terracotta): `--accent` #7a4a2c · `--accent-ink` #fbf8f3 · `--accent-soft` 12% ·
   `--accent-ring` 32%
 - Semantic: `--danger` #9b3a2b (+soft/ring) · `--success` #4f6a3a (+soft)
@@ -49,8 +51,14 @@ Light:
 Dark:
 
 - `--bone` #16110e · `--paper` #1d1814 · `--paper-raised` #241e19
-- Ink ramp: #f0e6d6 / #d6c9b6 / #9a8a7a / #8a7c6b
-- Accent warms to #d89456; danger #d67560; success #a3b389.
+- Ink ramp: #f0e6d6 / #d6c9b6 / #a3937f / #918372 · `--focus-tint` rgba(216,148,86,.10)
+
+> Dark `--muted` was lightened (#9a8a7a → #a3937f) for the Digest panel's statuses and
+> section notes, which sit on glass and hover fills: 5.0:1 on `--glass-dense`, 4.7:1 on
+> `--hover-strong`, 5.9:1 on `--paper`. At #9a8a7a those were 4.5, 4.2 and 5.3.
+
+- Accent warms to #d89456; danger #da7c67; success #a3b389. Danger was #d67560 and measured
+  4.4:1 on its own `--danger-soft`, where failure reasons sit; it is 4.7 now.
 
 Glass (navigation layer only):
 
@@ -84,8 +92,10 @@ Glass (navigation layer only):
 Usage: accent is for primary actions, current selection, and state indicators only — never
 decoration. Semantic colors mean one thing each. Avoid gray on colored backgrounds.
 
-> `--muted-soft` was darkened (light #8f8478 → #7c6f62; dark #756859 → #8a7c6b) so
-> placeholder / deferred / keycap-legend text clears AA. Real favicons now carry a 1px
+> `--muted-soft` was darkened (light #8f8478 → #7c6f62 → #766a5d; dark #756859 → #8a7c6b →
+> #918372) so placeholder and deferred text clears AA on the darkest paper it sits on: 4.6:1
+> on light `--bone`, 4.8 on dark `--paper`. It still falls under 4.5 on glass, so on the bars
+> it is reserved for disabled controls, which AA exempts. Real favicons now carry a 1px
 > `--img-ring` (pure black light / pure white dark) so they read crisp on paper.
 
 ## Typography
@@ -143,8 +153,14 @@ region also sets `scroll-padding-block` from the same values, because keyboard n
 rows in with `block: "nearest"` and would otherwise park the focused row under the bar it
 just travelled beneath.
 
-- **Popup**: fixed 600×560. Top stack (title row, search, selection row) / full-height
-  scrolling list / bottom stack (failures, action bar).
+- **Popup**: fixed 600×560. Top stack (title row, headline, search) / full-height scrolling
+  list / bottom stack (failures, action bar). The headline (`popup/backlog.ts`) is one quiet
+  line of counts — tabs, unloaded, untouched in a month — and one next-action button chosen
+  in a fixed order: a waiting digest, duplicates to close, the last close while it is under
+  ten minutes old, otherwise the full view. It replaced the resting "Select all · 0 of N
+  chosen" row, the title-row Dedup and the bordered digest-ready strip; Select all and the
+  selected count moved to the action bar, where the selection is acted on. Plain text, not
+  stat tiles.
 - **Cockpit**: `.cockpit-main` is `position: absolute; inset: 0`. Main is **queue-only by
   default**; `body.inspecting` (set in `devour.ts`) opens the second column to
   `minmax(0,1.4fr) minmax(340px,0.75fr)`. The inspector exists only when it has something
@@ -160,7 +176,7 @@ just travelled beneath.
   than the rows growing. Below 980px it collapses to one column, the scroll moves out to
   `.cockpit-main` so queue and inspector travel as one document, and the keyboard legend
   hides. The chrome stays fixed there too.
-- **Options**: single 640px-max centered column of setting rows. No glass — it has no
+- **Settings**: single 640px-max centered column of setting rows. No glass — it has no
   navigation layer to put it in.
 - Spacing scale: 4 / 8 / 12 / 16 / 20 / 24 / 32, plus `--pad` 14 and `--gap` 10.
 - Radii: 3 / 6 / 9 / `--radius-float` 26 / pill. Keep nesting concentric (outer = inner +
@@ -171,31 +187,63 @@ just travelled beneath.
 
 ## Components
 
-Shared button system: pill buttons with 1px hairline border; variants `.primary`
-(accent fill), `.danger`, `.icon` (square, borderless until hover), `.quiet` (borderless,
-muted). All have hover / active / disabled / focus-visible (3px accent ring) states.
+Shared controls live in **`popup/controls.css`**, imported by the popup, the full view,
+Settings and onboarding (the notice imports `tokens.css` alone: it is one pill and two buttons).
+The form controls Settings and onboarding share (`.field`, `.switch`, `.radio-card`,
+`.status-line`, `.text-link`) live there too, so neither page keeps a copy.
+Each surface sets only its sizes through custom properties (`--btn-pad`, `--row-pad`, `--fav`,
+`--age-col`, …); nothing in it is restated per surface.
+
+Button system: pill buttons with 1px hairline border; variants `.primary` (accent fill),
+`.danger`, `.icon` (square, borderless until hover), `.quiet` (borderless, muted). All have
+hover / active / disabled / focus-visible (3px accent ring) states. **One disabled look for
+every variant** — `--muted-soft` text, hairline border, no fill — where opacity used to give
+three (a faded accent, faded ink that read as enabled, a faded pink). **One fill at a time:**
+in the popup the headline's action is `.primary` only while nothing is selected, then Devour
+takes the fill; in the full view Dedup is never filled.
 
 - `.count-badge` — mono, tabular, pill, tinted by context.
 - `.search` / `.header-search` — pill input with leading glyph and a `/` keycap hint.
-- Tab row (`.tab`) — checkbox, favicon (with letter fallback), title+meta body, optional
-  markers, hover-revealed actions; left accent bar on hover/focus, `.focused` for keyboard
-  selection (cockpit). The markers (`keep` pill, pin icon) share one `.tab-marks` cell: the
-  row is a five-column grid and a sixth child wraps onto a second line.
-- Section rules (`.section-head`) — **Duplicates** then **Everything else**, an uppercase
-  micro-label with a count note and a select action, no hairline. They exist because
+- Tab row (`.tab`, rendered by `popup/tab-rows.ts` for both surfaces) — a six-column grid:
+  checkbox, favicon (letter fallback), title + URL, marks, age, actions. The last three
+  columns are fixed or right-aligned and always present, so pins, `keep` pills and ages line
+  up down the list. The age column says how long since the tab was last used, or opened
+  where the browser reports no use (`7h`, `3d`, `2mo`), with a hollow dot when the tab is unloaded; an unloaded tab's favicon drops
+  to 50%, its title never dims. Hover is a tint only; the 2px accent bar and `--focus-tint`
+  belong to `.focused`, the row the keys act on, so the two never look alike. Marks are
+  lowercase words on a tint with no border. A lone tab's group header is just its host.
+- Section rules (`.section-head`) — **Duplicates** then **Everything else**, sentence case
+  like the Digest's sections, with a count note and a select action, no hairline. The
+  Duplicates head also carries **Dedup n** (default weight, `.section-dedup`) in the popup
+  whenever the headline leads with something else (`dedupInSection`), so a waiting digest
+  never puts Dedup more than one press away. The full view never shows it: its action bar's
+  Dedup is always visible, and two would compete. **Select n** stays beside it: it is how the
+  extras get Devoured instead of closed. They exist because
   duplicate sets are lifted to the top of the queue as their own groups, and the list has to
   say where that section stops; the headers below it are hosts, not more duplicate sets.
 - Duplicate group — same `.group` shape, headed by the canonical URL its copies share
   (`.group-key`: mono, cased, not an uppercase label, because it is an address) and an
   accent `×n` count. The surviving copy leads the set and carries a `keep` pill — accent, as
   a state indicator, not decoration.
-- Inspector — sectioned preview (head, "Will save to" path, frontmatter `<pre>`, routing
-  `<dl>`), uppercase micro section labels.
-- Options — custom toggle `.switch`, `.radio-card` (selected = accent border + soft fill),
-  text inputs (6px radius), inline status pill.
-- Agent bridge port selection reuses `.radio-card`: **Automatic** is the recommended default;
-  **Fixed port** reveals the numeric field. Automatic status names the discovered endpoint
-  (`Connected on 20317`) and never turns a skipped foreign candidate into a blocking error.
+- Inspector — sectioned preview (head with last-used / opened line, "Will save to" path,
+  frontmatter `<pre>`, routing `<dl>`), sentence-case `--muted` labels. Paths and URLs wrap at
+  a `<wbr>` after each separator, never mid-word unless one segment is wider than the pane.
+- Settings — sections ordered by the task (where pages go, site rules, papers, the agent
+  bridge, duplicates), each a heading over hairline-separated rows whose labels align with the
+  heading. Custom toggle `.switch`, `.radio-card` (selected = accent border + soft fill), text
+  `.field` (6px radius). No pills and no chips for state: a status is a `.status-line`, one
+  sentence after a 7px dot (accent when live, `--danger` text and dot on a fault, hollow while
+  waiting or off), and every fault sentence carries its remedy.
+- Agent bridge setup is an `ol.setup-steps`: numbered in hairline circles (token, save it
+  where Gullet looks, add Gullet to your agent, check it connected), shown only while the
+  bridge is on. Port selection reuses `.radio-card`: **Automatic** is the recommended default;
+  **Fixed port** reveals the numeric field. Status names the endpoint it found (`Connected on
+  port 20317`) and never turns a skipped foreign candidate into a blocking error. The status
+  sentences are `src/bridge-setup.ts`, pure and unit-tested.
+- Onboarding — one card, the wordmark and a sentence-case stepper in its header (the current
+  step in `--ink` over a 2px accent rule, done steps ticked; no chips, no caps line, no
+  surface label). The steps are a list of keys (`src/onboarding-steps.ts`); the Obsidian one
+  appears only for a vault destination. Shortcuts are read live from `commands.getAll`.
 - Toast — glass pill, fixed bottom-center, with Undo; slide-up enter. It inverts with the
   theme and rides above `--chrome-bottom` rather than at a fixed offset, which the
   Devour-failures panel used to grow up behind. It was already floating over content, so
@@ -206,23 +254,45 @@ muted). All have hover / active / disabled / focus-visible (3px accent ring) sta
   `--ink` on `--paper` rather than `--toast-glass`: `backdrop-filter` samples the frame's own
   document, not the page beneath, so glass there would describe nothing. The frame is what
   makes the tokens reachable at all — an in-page shadow-DOM overlay gets either inline styles
-  a strict `style-src` refuses or hand-copied hex. It never takes focus.
+  a strict `style-src` refuses or hand-copied hex. It never takes focus. After Dedup it says
+  "Closed N" with Undo for the toast's own `TOAST_SECONDS`, drained by a hairline along its
+  foot rather than a countdown in the button.
 - Digest panel (`popup/digest-panel.ts`, the full view's **Digest** side of the `Tabs | Digest`
-  seg) — a **desk**: the list, tiered by section, beside a sticky preview pane for the
-  focused row (`.desk`, two columns from 880px of the panel's own width via a container
-  query; below that the pane becomes `.dk-expand` under the row). The shortlist rows carry a
-  16:9 thumbnail and two lines of reasoning, File rows one line and a destination chip, Close
-  and leave rows one line with a checkbox. **Two voices, visibly apart:** upright text and
+  seg) — a **desk**: the list beside a sticky preview pane for the focused row (`.desk`, two
+  columns from 880px of the panel's own width via a container query; below that the pane
+  becomes `.dk-expand` under the row, which leaves out what the row already shows). The Digest
+  is wider than the Tabs queue (1240px against 1000px) and the pane holds at 26.5rem (its fate switch, at 9px per button, and Show on one line), so the
+  extra room goes to the list in every lens; the verdict lens keeps the agent's reasoning to a
+  24rem measure, so switching lens moves neither the head nor the pane. The head
+  is the sitting's label, a `.seg.digest-lens` (Verdict | Site | Topic) and the Earlier
+  select, then one meta line. **Verdict lens:** rows tiered by section, Track rows with a
+  16:9 thumbnail, Readwise and Note rows two lines, Close and Leave open rows one line with a
+  checkbox. **Site and topic lenses** (`src/digest-lens.ts`): one line per row ending in its
+  fate (`.dk-fate`, a dot and the name), on one column grid for the whole lens (`.lens-grid`,
+  rows are subgrids) so host, status and fate line up down every group; the title takes the
+  free space and truncates first, the host column fits an ordinary domain (8rem) and clips only
+  a long one from the end, an ordinary status ellipsizes and a failed or held one wraps; and the head of the group being worked in (focused,
+  hovered or holding focus) swaps its counts for "All N to" and five `.group-move-btn`s, by
+  opacity only. **Statuses are text, never chips:** `.dk-status` is quiet `--muted`;
+  `.st-held` (ink, 550) only for a row Close will leave open, `.st-failed` (`--danger`) only
+  for a failed line, `.st-done` (`--success`) for "moved to top". Section titles are sentence
+  case with a plain count. Fate names come from one table (`FATE_NAME`): Track, Readwise,
+  Note, Close, Leave open. The strip colours are accent / success / `--muted` /
+  `--muted-soft` / hairline, so Close is not red. **Two voices, visibly apart:** upright text and
   images are the page's own (recorded by the extension), italic text behind a dashed rule
   labelled "Agent" is the agent's claim; a quote that only repeats the description is not
   shown. Compact rows pop B's hover card (`.dk-peek`) after 350ms, never on the focused row,
   below the desk width, or without a hover pointer. A missing image is the favicon tile, not
   a blank. Fate sections reuse `.section-head`; **Move to top** is `.primary` (the only fill
   on the page), **Close n** `.danger`, and after an action the head carries the result line
-  and a `.quiet` Undo. After Close the closed rows fold into one `.dk-fold` line. A strip of
-  fate bars under the provenance line jumps to each section. The popup's `#digest-ready`
-  line is a bordered strip above the list with one `Open`, and disappears once the panel has
-  been opened.
+  and a `.quiet` Undo; the result is said there and in the toast, nowhere else. After Close
+  the closed rows fold into one `.dk-fold` line that only offers to show them. A strip of
+  fate bars under the provenance line jumps to each section. The popup announces a waiting
+  digest as its headline's action ("Review digest 13") until it is acted on (something
+  closed or moved to top).
+- Toast timer — `.toast-timer`, a 2px `currentColor` hairline at 35% that drains over the
+  toast's life (`--toast-ms`), `aria-hidden`. It replaced a "8s" countdown that read as a
+  count beside "Undo".
 - Chrome stacks — `.chrome` positions and insets; in the **popup** the stack owns the
   material (`.u-glass` + `.u-glass-top` / `.u-glass-bottom`), in the **cockpit** the capsules
   inside it do (`.u-glass-float` for the all-round rim, since a detached object shows all
@@ -238,7 +308,10 @@ muted). All have hover / active / disabled / focus-visible (3px accent ring) sta
   what you can see of it, and anything else added there needs the same treatment.
 - `.queue` carries a `mask-image` fade at both ends. Detached chrome means content is visible
   above the header and below the actions, and a 12px band of a half-drawn row there reads as
-  a rendering fault rather than as depth.
+  a rendering fault rather than as depth. The bottom fade spans the action bar itself, not
+  just the gap beneath it: a 20px fade let row text show between and under the capsules.
+- Keyboard legend — the keys the pane answers, as `kbd` + word. The Tabs pane shows `b` only
+  while the focused row is an X post.
 
 ## Motion
 

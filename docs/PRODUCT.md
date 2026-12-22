@@ -34,23 +34,31 @@ shortlist kept open, the rest closed. The three judgments underneath:
 An active document or tool may need to stay open regardless of its value as reading
 material; triage respects that working context as much as the user's immediate goals.
 
-Capabilities, shipped and planned:
+Capabilities:
 
+- **The popup headline** — one line on how big the backlog is (tabs, unloaded, untouched
+  in a month) and one button for the next thing worth doing: review a waiting digest, close
+  duplicates, undo the last close, or open the full view.
 - **Dedup** — collapse duplicate tabs by normalized URL.
-- **Devour** — read selected tabs through Defuddle, file them into an Obsidian vault as
-  markdown notes with frontmatter, then close them. The full-screen **Devour cockpit**
-  (queue + inspector + keyboard nav) is the workspace for this.
+- **Devour** — read selected tabs through Defuddle, file them into an Obsidian vault (or a
+  download folder, or Zotero for papers) as markdown notes with frontmatter, then close
+  them. **The full view** (queue + inspector + keyboard nav) is the workspace for this.
+- **Recent** — the full view's record of the last seven days: every close with who made it
+  and an Undo while it can still be undone, every clip run, and what came of each digest.
+  Every close, the user's own included, goes through one undo log.
 - **Agent bridge** — a narrow API for an external agent to list, read, file, and close
   tabs, with loading enabled separately and an undo trail for closures. Judgment lives in
   the agent, its instructions, and the user's context; the extension has no content
   classifier of its own.
-- **(Planned) Digest** — the fate for the tabs a feed session leaves unresolved: an agent
-  reads them, the shortlist stays open in its own tab group, the rest close behind a
-  verdict per item that lives in the browser (a fate ledger the cockpit renders) and,
-  optionally, mirrors into the vault. The extension proposes and applies fates; the agent
-  only reads and reports. Deterministic signals first (rules, duplicates, clip memory,
-  provenance), a read only for what nothing else has an opinion about. The whole plan,
-  its sequence, and its experiments are in [`ROADMAP.md`](ROADMAP.md).
+- **Digest** — the fate for the tabs a feed session leaves unresolved: an agent reads them
+  and reports a verdict per item, which the user reviews in the full view before anything
+  closes. Each tab leaves with one of five fates, and each fate is a route: **Track** stays
+  open and gets a line in a tracker note, **Readwise** is saved by the agent for reading
+  end to end, **Note** appends one line to a running topic note, **Close** closes, and
+  **Leave open** is what the agent could not read. The digest mirrors into the vault and
+  the lines land in `Routes/`, both written by Gullet. The extension applies fates; the
+  agent only reads and reports. The rest of the plan, its sequence, and its experiments are
+  in [`ROADMAP.md`](ROADMAP.md).
 
 The deeper "map-reduce" synthesis (linking high-signal clippings across the knowledge
 base) runs separately as a Claude Code job inside the user's Obsidian vault ("Hyphae").
@@ -94,7 +102,7 @@ the typography, the accent, and a few well-placed moments — never in decoratio
    typeface has to earn its 10 KB in a single word.
 4. **Motion conveys state, never decorates.** Selection, progress, arrival, undo — that's it.
    150–250ms, ease-out, reduced-motion honored.
-5. **Consistent vocabulary across surfaces.** Popup, cockpit, and options share one button
+5. **Consistent vocabulary across surfaces.** Popup, full view, and Settings share one button
    system, one form-control set, one icon style, one set of nouns and verbs.
 
 ## Accessibility & Inclusion
@@ -103,4 +111,4 @@ the typography, the accent, and a few well-placed moments — never in decoratio
 - Light and dark themes via `prefers-color-scheme`; both must pass contrast.
 - `prefers-reduced-motion` honored everywhere (crossfade/instant fallbacks).
 - Visible keyboard focus on every interactive element; full keyboard operability in the
-  cockpit. Hit areas comfortable for pointer use on a dense surface.
+  full view. Hit areas comfortable for pointer use on a dense surface.

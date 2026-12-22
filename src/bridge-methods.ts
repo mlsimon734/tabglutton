@@ -3,8 +3,9 @@
 // injected as a dependency by background.ts, which already owns that machinery;
 // this module only adds the tab/undo-log surface the agent sees.
 //
-// Trust boundary: read + file + close, nothing else. No navigation, no
-// scripting beyond the existing Defuddle clipper, and every close is logged
+// Trust boundary: read + file + close, plus `zotero_attach_pdf`'s fetch of a
+// PDF from a known paper host (docs/BRIDGE.md §Trust boundary). No navigation,
+// no scripting beyond the existing Defuddle clipper, and every close is logged
 // before it happens.
 
 import { clipContentHash } from "./clip-hash.js";
@@ -20,6 +21,7 @@ import {
   parseDigestMirrorParams,
   parseDigestReportParams,
   parseTabClipParams,
+  parseZoteroAttachPdfParams,
   parseTabReadParams,
   parseTabsCloseParams,
   parseTabsListParams,
@@ -31,7 +33,6 @@ import {
   type BridgeTab,
   type BridgeWireMethod,
   type ClipMark,
-  type ClosedTabEntry,
   type DigestReportResult,
   type FileClipResult,
   type ObsidianClipResult,
@@ -43,6 +44,8 @@ import {
   type TabsListResult,
   type TabsLoadResult,
   type UndoCloseResult,
+  type ZoteroAttachPdfParams,
+  type ZoteroAttachPdfResult,
   type ZoteroClipResult,
 } from "./bridge-protocol.js";
 import {
@@ -53,15 +56,18 @@ import {
   type ClipMemory,
   type ClipTarget,
 } from "./clip-memory.js";
-import { digestCounts, digestId, noteSourceFor, observeReport } from "./digest.js";
 import {
-  announceDigestsChanged,
-  insertDigest,
-  noteDigestUndo,
-  toLiveTab,
-  updateDigest,
-} from "./digest-store.js";
+  digestCounts,
+  digestId,
+  noteSourceFor,
+  observeReport,
+  routesDue,
+  withRoutes,
+} from "./digest.js";
+import { announceDigestsChanged, insertDigest, toLiveTab, updateDigest } from "./digest-store.js";
 import type { NormalizeOpts } from "./normalize.js";
+import { isPdfUrl, tabExportSource, urlPaperSource } from "./paper-source.js";
+import { abstractPageRead } from "./landing-page.js";
 import { getFilePlatformOnce } from "./platform.js";
 import { createTaskQueue, delay } from "./serialize.js";
 import type { ZoteroSaveReceipt } from "./zotero.js";
@@ -70,14 +76,11 @@ import { pickRule, ruleLabel, type SiteRule } from "./site-rules.js";
 import { clipDestinationFor, normalizeOptsFrom, type Settings } from "./storage.js";
 import { CLIP_ORIGINS, DOWNLOADS_REMEDY, downloadsGrant, hasOrigins } from "./permissions.js";
 import { IS_CHROME } from "./target.js";
-import {
-  appendBatch,
-  findBatch,
-  parseUndoLog,
-  retainEntries,
-  UNDO_LOG_KEY,
-  type UndoBatch,
-} from "./undo-log.js";
+import { isZen } from "./browser-info.js";
+import { duplicateKeepers, zenMirrorCopies, zenStandIns } from "./dedup.js";
+import { closeTabs, queryAllTabs, tabUrl, undoClose } from "./tab-close.js";
+import { lookupPage, type PageLedger } from "./page-ledger.js";
+import { loadPageLedger } from "./page-ledger-store.js";
 
 /**
  * Appended to every "no such tab id" error. A stale id reads as "the tab was
@@ -157,13 +160,19 @@ export interface BridgeMethodDeps {
    * Rejects when the page could not be read. Never a `null`: the caller must
    * not read "I could not ask" as "this is not a paper".
    */
-  zoteroCitation: (tabId: number) => Promise<ZoteroCitation | null>;
+  zoteroCitation: (tabId: number, url: string) => Promise<ZoteroCitation | null>;
   /**
-   * File a routed paper through Zotero's local API. Resolves only once the item
-   * has been read back from the library; rejects with a sentence naming the
-   * remedy.
+   * File a routed paper through Zotero's local API, into `collectionPath` when
+   * the agent named one and the setting's collection otherwise. Resolves only
+   * once the item has been read back from the library; rejects with a sentence
+   * naming the remedy.
    */
-  saveToZotero: (citation: ZoteroCitation) => Promise<ZoteroSaveReceipt>;
+  saveToZotero: (citation: ZoteroCitation, collectionPath?: string) => Promise<ZoteroSaveReceipt>;
+  /**
+   * Attach the PDF an item already in the library lacks, from an address its
+   * own data gives. Rejects with a sentence naming the remedy.
+   */
+  attachZoteroPdf: (ref: ZoteroAttachPdfParams) => Promise<ZoteroAttachPdfResult>;
 }
 
 /**
@@ -199,6 +208,14 @@ const NO_INJECTION_TARGET_HINT =
   "Firefox reports this whenever no frame accepted the injection: the page may have been navigating, or it may be one the engine keeps closed to extensions (its own add-on, support, and account sites). The host grant is held, so a second failure means this page cannot be read.";
 
 /**
+ * Said in place of NO_INJECTION_TARGET_HINT when the tab's address is a PDF:
+ * Firefox's PDF viewer takes no injection, and no permission changes that, so
+ * the agent is not sent after one (#95).
+ */
+const PDF_VIEWER_HINT =
+  "This tab shows a PDF in the browser's PDF viewer, which takes no script, so Tabglutton cannot read its text. No permission or retry changes that. A PDF on arXiv, OpenReview, ACL Anthology or PMLR is answered from its abstract page instead.";
+
+/**
  * Appended when routing could not read a tab's citation data, which is the one
  * thing that decides whether it is a paper. The page is left open rather than
  * guessed about; the engine's own message, and NO_INJECTION_TARGET_HINT when it
@@ -217,6 +234,23 @@ function fail(code: BridgeErrorCode, message: string): never {
   throw new BridgeRequestError(code, message);
 }
 
+/** The second half of `loadedTab`, for a caller that already holds the tab. */
+function requireLoaded(tab: browser.tabs.Tab, tabId: number): browser.tabs.Tab {
+  // Deliberately the committed `tab.url`, not the `tabUrl` fallback: a tab
+  // still resolving its `pendingUrl` has no document to extract, and `wake` is
+  // false here, so there is nothing to wait for either.
+  if (!isHttpUrl(tab.url)) {
+    fail("unsupported", "Only http and https pages can be read.");
+  }
+  if (tab.discarded) {
+    fail(
+      "tab-discarded",
+      `Tab ${tabId} is unloaded, so its content cannot be read. Wake it with tabs_load and read it again; if that reports the capability is off, the tab needs a manual load.`,
+    );
+  }
+  return tab;
+}
+
 /** Distinguish a real missing host grant from an injection failure. */
 async function requireClipAccess(): Promise<void> {
   if (await hasOrigins(CLIP_ORIGINS)) return;
@@ -228,22 +262,9 @@ async function requireClipAccess(): Promise<void> {
   );
 }
 
-/**
- * Chrome reports `url: ""` until a navigation commits, parking the target in
- * the Chrome-only `pendingUrl`. A tab caught mid-load would otherwise look like
- * it has no address at all — missing from a listing and, worse, unrecordable in
- * the undo log, so closing it would be the one thing `undo_close` cannot
- * reverse.
- *
- * Gecko has no equivalent field: it reports `about:blank` for the same window
- * (verified on Zen 1.21.9b), so a tab closed mid-load is recorded as
- * about:blank and reopens blank. Nothing in the API exposes the pending target
- * there, so that stays a known limitation — narrow in practice, since triage
- * acts on tabs that came back from a listing and have long since committed.
- */
-function tabUrl(tab: browser.tabs.Tab): string | undefined {
-  return tab.url || (tab as { pendingUrl?: string }).pendingUrl || undefined;
-}
+/** Why `tabs_close` leaves a Zen stand-in open; see `zenStandIns`. */
+const STAND_IN_REASON =
+  "On Zen, a tab that reads about:blank in a window not showing its page is that page's synced copy, and closing it would close the page itself. Close the page from the window that shows it — re-run tabs_list for its id.";
 
 /** Defuddle needs a real document; `about:`, `file:`, and the rest never have one. */
 export function isHttpUrl(url: string | undefined): boolean {
@@ -259,6 +280,8 @@ function toBridgeTab(
   tab: browser.tabs.Tab,
   memory: ClipMemory,
   opts: NormalizeOpts,
+  keepers: ReadonlyMap<number, number>,
+  ledger: PageLedger,
 ): BridgeTab | null {
   const url = tabUrl(tab);
   if (tab.id === undefined || url === undefined) return null;
@@ -282,245 +305,14 @@ function toBridgeTab(
   if (!IS_CHROME && tab.hidden === true) bridgeTab.hidden = true;
   const clipped = lookupClip(memory, url, opts);
   if (clipped) bridgeTab.clipped = clipMarkFor(clipped);
+  const keeper = keepers.get(tab.id);
+  if (keeper !== undefined) bridgeTab.dupOf = keeper;
+  const opened = lookupPage(ledger, url, opts);
+  if (opened) {
+    bridgeTab.openedAt = opened.firstSeen;
+    if (opened.openedFrom !== undefined) bridgeTab.openedFrom = opened.openedFrom;
+  }
   return bridgeTab;
-}
-
-function toClosedEntry(tab: browser.tabs.Tab): ClosedTabEntry | null {
-  const url = tabUrl(tab);
-  if (!url) return null;
-  return {
-    url,
-    title: tab.title ?? "",
-    pinned: tab.pinned,
-    windowId: tab.windowId ?? -1,
-    index: tab.index,
-    incognito: tab.incognito,
-  };
-}
-
-function hasTabId(tab: browser.tabs.Tab): tab is browser.tabs.Tab & { id: number } {
-  return tab.id !== undefined;
-}
-
-// `browser.tabs.query({})` with no filter is broken on Zen
-// (zen-browser/desktop#11210), so "all windows" is assembled window by window.
-export async function queryAllTabs(): Promise<browser.tabs.Tab[]> {
-  const windows = await browser.windows.getAll();
-  const perWindow = await Promise.all(
-    windows.map(async (w) => (w.id === undefined ? [] : browser.tabs.query({ windowId: w.id }))),
-  );
-  return perWindow.flat();
-}
-
-export async function readUndoLog(): Promise<UndoBatch[]> {
-  const stored = await browser.storage.local.get(UNDO_LOG_KEY);
-  return parseUndoLog((stored as Record<string, unknown>)[UNDO_LOG_KEY]);
-}
-
-async function writeUndoLog(log: UndoBatch[]): Promise<void> {
-  await browser.storage.local.set({ [UNDO_LOG_KEY]: log });
-}
-
-/**
- * Every read-modify-write of the undo log runs here, one at a time.
- *
- * `storage.local` has no compare-and-swap, so the read and the write are two
- * awaits with a gap between them, and bridge requests are served concurrently —
- * `bridge-client.ts` dispatches each frame independently, and the hub/peer design
- * exists precisely so two agent sessions can drive one browser at once. Two
- * `tabs_close` calls interleaving there both read the same log, both append their
- * own batch, and the second write drops the first: those tabs are closed, the
- * batch is gone, and `undo_close` answers not-found. That is the one guarantee
- * the whole close path is built on, so the log gets a lock rather than a hope.
- *
- * `undo_close` holds it across its restores, not just its two critical sections.
- * Slower, but a close landing in the middle of a restore is genuinely ambiguous,
- * and it makes a double undo of one batch safe for free: the second caller
- * re-reads inside the lock and finds the batch already dropped or already
- * narrowed to what failed, instead of reopening everything twice.
- */
-const withUndoLog = createTaskQueue();
-
-/** Where a fallback restore should land, and whether getting there already placed it. */
-interface WindowHome {
-  windowId: number;
-  /**
-   * The tab the window was opened with. `windows.create` always brings a tab of
-   * its own, so a new window is seeded with the entry's URL rather than opened
-   * blank — creating the restored tab separately would strand that blank one in
-   * every undo unlucky enough to need a new window.
-   */
-  seededTabId?: number;
-  seeded: boolean;
-}
-
-/**
- * The windows that exist at the moment an undo runs, indexed for restore
- * decisions. A recorded window id is not proof of anything on its own: the undo
- * log survives a browser restart, after which ids start over and the id we
- * stored may belong to a different window — possibly one of the other privacy
- * context. So placement is only trusted when a live window with that id shares
- * the tab's context.
- */
-class LiveWindows {
-  private readonly contexts = new Map<number, boolean>();
-  private readonly preferred = new Map<boolean, number>();
-
-  static async load(): Promise<LiveWindows> {
-    return new LiveWindows(await browser.windows.getAll());
-  }
-
-  private constructor(windows: browser.windows.Window[]) {
-    for (const w of windows) {
-      if (w.id === undefined) continue;
-      this.contexts.set(w.id, w.incognito);
-      // The focused window is where a plain `tabs.create` would have landed, so
-      // it is the natural home for a tab whose own window is gone.
-      if (w.focused || !this.preferred.has(w.incognito)) this.preferred.set(w.incognito, w.id);
-    }
-  }
-
-  matches(windowId: number, incognito: boolean): boolean {
-    return this.contexts.get(windowId) === incognito;
-  }
-
-  /**
-   * A window of this privacy context, opening one on `url` if the last was
-   * closed. Only the first entry to need a new window is seeded by it; the rest
-   * find it cached here and are created normally.
-   */
-  async windowFor(incognito: boolean, url: string): Promise<WindowHome> {
-    const existing = this.preferred.get(incognito);
-    if (existing !== undefined) return { windowId: existing, seeded: false };
-    const created = await browser.windows.create({ incognito, url });
-    if (created.id === undefined) {
-      throw new Error(`Could not open a ${incognito ? "private" : "normal"} window.`);
-    }
-    this.preferred.set(incognito, created.id);
-    const seededTabId = created.tabs?.[0]?.id;
-    return {
-      windowId: created.id,
-      seeded: true,
-      ...(seededTabId !== undefined ? { seededTabId } : {}),
-    };
-  }
-}
-
-/**
- * Recreate one closed tab. Position is best-effort — the original window may be
- * gone — but the privacy context is not. Closing the last tabs of a private
- * window takes the window with them, and reopening those URLs in a normal
- * window would put them into history and sync, so a private tab is only ever
- * restored into a private window. If none can be opened (the extension has no
- * private-browsing access), this throws and the entry stays in the undo log.
- */
-async function restoreEntry(entry: ClosedTabEntry, windows: LiveWindows): Promise<void> {
-  const incognito = entry.incognito ?? false;
-  if (windows.matches(entry.windowId, incognito)) {
-    try {
-      await browser.tabs.create({
-        url: entry.url,
-        windowId: entry.windowId,
-        index: entry.index,
-        pinned: entry.pinned,
-        active: false,
-      });
-      return;
-    } catch (err) {
-      // Window closing under us, or an index it will not take: reopen loose
-      // rather than lose the tab.
-      console.warn("[tabglutton] bridge undo placement failed for", entry.url, err);
-    }
-  }
-  const home = await windows.windowFor(incognito, entry.url);
-  if (home.seeded) {
-    // The window came up already showing this entry, so there is no tab left to
-    // create — only the pinned state to reapply, which `windows.create` has no
-    // way to express.
-    if (entry.pinned && home.seededTabId !== undefined) {
-      await browser.tabs.update(home.seededTabId, { pinned: true });
-    }
-    return;
-  }
-  // `pinned` survives even when the index and window cannot: a pinned tab
-  // reopened as an ordinary one is a change the user never asked for and would
-  // have to spot to fix.
-  await browser.tabs.create({
-    url: entry.url,
-    windowId: home.windowId,
-    pinned: entry.pinned,
-    active: false,
-  });
-}
-
-async function recordClosed(entries: ClosedTabEntry[]): Promise<string> {
-  const batch: UndoBatch = { id: crypto.randomUUID(), closedAt: Date.now(), entries };
-  return withUndoLog(async () => {
-    await writeUndoLog(appendBatch(await readUndoLog(), batch));
-    return batch.id;
-  });
-}
-
-/**
- * Narrow a recorded batch to the tabs that actually closed, dropping it whole if
- * none did.
- *
- * The batch is written *before* `tabs.remove`, which is the right order — a
- * crash mid-remove must not lose the trail — but it means a removal the browser
- * refuses leaves the log describing a tab that is still open. An id-less
- * `undo_close` takes the newest batch, so that orphan is exactly what the next
- * undo reaches for, and it would reopen a duplicate of a tab that never went
- * anywhere.
- */
-async function reconcileBatch(batchId: string, closed: readonly ClosedTabEntry[]): Promise<void> {
-  await withUndoLog(async () => {
-    await writeUndoLog(retainEntries(await readUndoLog(), batchId, closed));
-  });
-}
-
-/** Whether the browser still knows this id — the only honest answer to "did it close?". */
-async function tabExists(tabId: number): Promise<boolean> {
-  return (await tryGetTab(tabId)) !== null;
-}
-
-/**
- * Close tabs, and report which ids are actually gone afterwards.
- *
- * `tabs.remove(ids)` is not all-or-nothing. Chrome removes in order and rejects
- * the whole call at the first id that no longer resolves, leaving the tabs ahead
- * of it closed and the ones behind it open — AGENTS.md records this for a
- * duplicate id, and a stale id takes the identical path, which is the common one
- * here since Chrome mints a new id every time it discards a tab. Treating the
- * rejection as "nothing closed" would report an error over tabs that are gone
- * and leave an undo batch describing tabs that are not.
- *
- * So a rejection only demotes the fast path: every id is retried on its own, and
- * then the browser is asked which of them still exist. Absence is the signal
- * rather than the retry's own result — a tab the batch call already took rejects
- * the retry too, and dropping its entry would be the one close `undo_close`
- * could never reverse. The residual ambiguity is a Chrome tab discarded between
- * the listing and here: it reads as closed because its old id is gone, so its
- * entry survives in the log. Keeping an entry too many costs a duplicate tab on
- * undo; losing one costs a tab.
- */
-async function removeTabs(ids: readonly number[]): Promise<Set<number>> {
-  try {
-    await browser.tabs.remove([...ids]);
-    return new Set(ids);
-  } catch (err) {
-    console.warn("[tabglutton] bridge batch close rejected; closing one at a time", err);
-  }
-  const removed = await Promise.allSettled(ids.map((id) => browser.tabs.remove(id)));
-  // A fulfilled retry is already an answer; only the rejected ones are worth an
-  // existence check, which at triage scale skips one tabs.get IPC per tab that
-  // plainly closed. The union is unchanged: fulfilled implies gone either way.
-  const gone = new Set(ids.filter((_, i) => removed[i]?.status === "fulfilled"));
-  const unsure = ids.filter((id) => !gone.has(id));
-  const alive = await Promise.allSettled(unsure.map((id) => browser.tabs.get(id)));
-  unsure.forEach((id, i) => {
-    if (alive[i]?.status === "rejected") gone.add(id);
-  });
-  return gone;
 }
 
 export class BridgeMethodRunner {
@@ -554,6 +346,30 @@ export class BridgeMethodRunner {
         return this.digestReport(params);
       case "digest_mirror":
         return this.digestMirror(params);
+      case "zotero_attach_pdf":
+        return this.zoteroAttachPdf(params);
+    }
+  }
+
+  /**
+   * Attach a PDF to an item already in the library (#137): the repair for a
+   * save whose PDF failed, or a paper `tab_clip` found already there without
+   * one. Opens, wakes and closes no tab; an ACM paper's PDF is fetched from
+   * inside a loaded tab already showing it. Gated by the user's own routing
+   * switch, like every other Zotero write the bridge can cause.
+   */
+  private async zoteroAttachPdf(raw: unknown): Promise<ZoteroAttachPdfResult> {
+    const ref = parseZoteroAttachPdfParams(raw);
+    if (!this.deps.getSettings().zoteroRoutingEnabled) {
+      fail(
+        "not-enabled",
+        "Route papers to Zotero is off in Tabglutton's settings, so no PDF was attached. The user can turn it on there.",
+      );
+    }
+    try {
+      return await this.deps.attachZoteroPdf(ref);
+    } catch (err) {
+      fail("zotero-failed", errorMessage(err));
     }
   }
 
@@ -620,6 +436,7 @@ export class BridgeMethodRunner {
       counts: digestCounts(record.items),
       ...(unmatched.length > 0 ? { unmatched } : {}),
       mirror: record.mirror,
+      routesDue: routesDue(record),
       // The note follows the user's own choice of destination: a vault is
       // offered only when clips go to Obsidian. Gullet's config can name an
       // absolute folder instead, which needs no vault at all.
@@ -630,36 +447,57 @@ export class BridgeMethodRunner {
   }
 
   /**
-   * Gullet wrote the digest's note, or could not. Sidecar-only (see
-   * `BRIDGE_SIDECAR_METHODS`): the one party that can see the disk is the one
-   * that says so. An unknown digest is not an error — it may have been pruned.
+   * Gullet wrote the digest's note and its items' lines, or could not.
+   * Sidecar-only (see `BRIDGE_SIDECAR_METHODS`): the one party that can see the
+   * disk is the one that says so, and a line's `written` is what lets a Note
+   * row close. An unknown digest is not an error — it may have been pruned.
    */
   private async digestMirror(raw: unknown): Promise<{ recorded: boolean }> {
     const params = parseDigestMirrorParams(raw);
     const at = Date.now();
-    const updated = await updateDigest(params.digestId, (record) => ({
-      ...record,
-      mirror:
-        params.state === "written"
-          ? { state: "written", file: params.file ?? "", at }
-          : params.state === "failed"
-            ? { state: "failed", reason: params.reason ?? "unknown", at }
-            : { state: "off", at },
-    }));
+    const updated = await updateDigest(params.digestId, (record) => {
+      const routed = params.lines ? withRoutes(record, params.lines, at) : record;
+      switch (params.state) {
+        case undefined:
+          return routed;
+        case "written":
+          return { ...routed, mirror: { state: "written", file: params.file ?? "", at } };
+        case "failed":
+          return { ...routed, mirror: { state: "failed", reason: params.reason ?? "unknown", at } };
+        case "off":
+          return { ...routed, mirror: { state: "off", at } };
+      }
+    });
     if (updated) announceDigestsChanged();
     return { recorded: updated !== null };
   }
 
   private async tabsList(raw: unknown): Promise<TabsListResult> {
     const params = parseTabsListParams(raw);
-    const tabs =
-      params.scope === "current-window"
-        ? await browser.tabs.query({ currentWindow: true })
-        : await queryAllTabs();
-    const memory = await loadClipMemory();
+    const currentWindow = params.scope === "current-window";
+    const listed = currentWindow
+      ? await browser.tabs.query({ currentWindow: true })
+      : await queryAllTabs();
     const opts = normalizeOptsFrom(this.deps.getSettings());
+    // On Zen, a page's copy in a window not showing it is left out: closing it
+    // would close the page, which is listed under the window that shows it. The
+    // page sits in another window, so a current-window listing still needs them.
+    // A listing of every window also lists a page once, not once per window
+    // (`zenMirrorCopies`); a current-window listing has one copy of each already.
+    let tabs = listed;
+    let synced: browser.tabs.Tab[] | undefined;
+    if (await isZen()) {
+      synced = currentWindow ? await queryAllTabs() : listed;
+      const left = zenStandIns(synced);
+      if (!currentWindow) for (const id of zenMirrorCopies(listed, opts)) left.add(id);
+      tabs = listed.filter((t) => t.id === undefined || !left.has(t.id));
+    }
+    // Over the whole listing, before `query` and `limit`, so a duplicate names
+    // its keeper even when the keeper is filtered out of what is returned.
+    const keepers = duplicateKeepers(tabs, opts, synced);
+    const [memory, ledger] = await Promise.all([loadClipMemory(), loadPageLedger()]);
     const mapped = tabs
-      .map((tab) => toBridgeTab(tab, memory, opts))
+      .map((tab) => toBridgeTab(tab, memory, opts, keepers, ledger))
       .filter((t): t is BridgeTab => t !== null);
     // `groupBy` counts every match, so truncating here would corrupt the counts.
     // Gullet does the grouping, over every browser at once — and the full list
@@ -778,20 +616,7 @@ export class BridgeMethodRunner {
    * reply is the one already written here.
    */
   private async loadedTab(tabId: number): Promise<browser.tabs.Tab> {
-    const tab = await getTabOrFail(tabId);
-    // Deliberately the committed `tab.url`, not the `tabUrl` fallback: a tab
-    // still resolving its `pendingUrl` has no document to extract, and `wake` is
-    // false here, so there is nothing to wait for either.
-    if (!isHttpUrl(tab.url)) {
-      fail("unsupported", "Only http and https pages can be read.");
-    }
-    if (tab.discarded) {
-      fail(
-        "tab-discarded",
-        `Tab ${tabId} is unloaded, so its content cannot be read. Wake it with tabs_load and read it again; if that reports the capability is off, the tab needs a manual load.`,
-      );
-    }
-    return tab;
+    return requireLoaded(await getTabOrFail(tabId), tabId);
   }
 
   /**
@@ -821,7 +646,7 @@ export class BridgeMethodRunner {
     tabId: number,
     { refuseThin }: { refuseThin: boolean },
   ): Promise<{ payload: ClipPayload; guarded?: ThinClipVerdict }> {
-    await this.loadedTab(tabId);
+    const tab = await this.loadedTab(tabId);
     let result = await this.deps.extract(tabId);
     // Ahead of everything below, because none of it applies: the injection ran
     // and the page answered, so site access is plainly held and there is no
@@ -857,7 +682,7 @@ export class BridgeMethodRunner {
         if (result.ok && result.payload) return { payload: result.payload };
         fail(
           "extract-failed",
-          `${result.error ?? "Extraction failed."} ${NO_INJECTION_TARGET_HINT}`,
+          `${result.error ?? "Extraction failed."} ${isPdfUrl(tabUrl(tab)) ? PDF_VIEWER_HINT : NO_INJECTION_TARGET_HINT}`,
         );
       }
 
@@ -868,6 +693,27 @@ export class BridgeMethodRunner {
 
   private async tabRead(raw: unknown): Promise<TabReadResult> {
     const { tabId } = parseTabReadParams(raw);
+    // A PDF on a landing-page host is read from its abstract page, as routing
+    // reads it (#120): the address comes from the tab's URL alone, and the
+    // viewer is never injected or woken, so a discarded tab answers too.
+    const listed = await getTabOrFail(tabId);
+    const url = tabUrl(listed);
+    const paper = urlPaperSource(url);
+    if (paper && url !== undefined) {
+      let citation: Awaited<ReturnType<BridgeMethodDeps["zoteroCitation"]>>;
+      try {
+        citation = await this.deps.zoteroCitation(tabId, url);
+      } catch (err) {
+        fail("extract-failed", errorMessage(err));
+      }
+      if (!citation) {
+        fail(
+          "extract-failed",
+          `The paper's abstract page carries no citation data. ${PDF_VIEWER_HINT}`,
+        );
+      }
+      return { tabId, url, ...abstractPageRead(citation.item, paper) };
+    }
     const { payload, guarded } = await this.readTab(tabId, { refuseThin: false });
     return {
       tabId,
@@ -920,6 +766,16 @@ export class BridgeMethodRunner {
       );
     }
 
+    // A named collection means "this paper goes to Zotero", which cannot happen
+    // with routing off. Refused rather than ignored: ignoring it would file the
+    // tab as a note while the agent believes a paper went to Zotero.
+    if (params.collection !== undefined && !settings.zoteroRoutingEnabled) {
+      fail(
+        "not-enabled",
+        "collection files a paper into Zotero, and Route papers to Zotero is off in Tabglutton's settings, so nothing was filed. The user can turn it on there.",
+      );
+    }
+
     // Zotero routing runs next, and runs the *same* routing the popup's Devour
     // does. An agent clearing a backlog for a user who routes papers to Zotero
     // must not quietly file them into Obsidian instead
@@ -927,7 +783,9 @@ export class BridgeMethodRunner {
     // destination the user chose is the user's, whichever surface the clip came
     // from. The one thing that outranks it is an explicit `vault`, which is a
     // destination the caller asked for outright rather than a setting.
-    const routed = params.vault ? null : await this.zoteroClip(params.tabId, settings);
+    const routed = params.vault
+      ? null
+      : await this.zoteroClip(params.tabId, settings, params.collection);
     if (routed) return this.closeAfterClip(params, routed);
 
     const destination = clipDestinationFor(settings, params.vault);
@@ -973,25 +831,11 @@ export class BridgeMethodRunner {
     filed: T,
   ): Promise<T> {
     if (!params.close) return filed;
-
-    const batchId = await this.recordForClose(params.tabId);
-    if (batchId === null) return filed;
-
-    try {
-      await browser.tabs.remove(params.tabId);
-    } catch (err) {
-      console.warn("[tabglutton] bridge close-after-clip failed", params.tabId, err);
-      // The record was written first, so a rejection here can leave a batch
-      // describing a tab that is still open — and an id-less `undo_close` takes
-      // the newest batch, making that orphan the very thing the next undo
-      // reopens. But a rejection is not proof the tab survived either (a Chrome
-      // id rollover rejects over a tab that is merely renumbered), so ask.
-      if (await tabExists(params.tabId)) {
-        await reconcileBatch(batchId, []);
-        return filed;
-      }
-    }
-    return { ...filed, closed: true, batchId };
+    // Through the one closer, so the close is logged before it happens and a tab
+    // that cannot be (no committed URL: it navigated away from the page just
+    // filed) stays open. A close that does not happen is reported, not thrown.
+    const { batchId } = await closeTabs([params.tabId], { origin: "agent" });
+    return batchId === null ? filed : { ...filed, closed: true, batchId };
   }
 
   /**
@@ -1007,23 +851,39 @@ export class BridgeMethodRunner {
    * Same routing function as the popup, but **not** the same precondition:
    * Devour wakes a tab before asking, and this cannot — waking is `tabs_load`'s
    * own gated act. A discarded tab is therefore refused outright rather than
-   * read.
+   * read, unless it resolves from its URL (a PDF on a known paper host, #120):
+   * its citation data is fetched from its host, which needs no document. An
+   * ACM tab is not one of those: its export is fetched from inside its own page
+   * (#134), so it needs the document like any other read.
    */
-  private async zoteroClip(tabId: number, settings: Settings): Promise<ZoteroClipResult | null> {
+  private async zoteroClip(
+    tabId: number,
+    settings: Settings,
+    collection: string | undefined,
+  ): Promise<ZoteroClipResult | null> {
     if (!settings.zoteroRoutingEnabled) return null;
     // Ahead of the read, not after it: a discarded tab has no document to read
     // citation data from, and this already has the remedy for that.
-    const tab = await this.loadedTab(tabId);
+    const listed = await getTabOrFail(tabId);
+    const resolvesFromUrl = urlPaperSource(listed.url) !== null;
+    const acm = tabExportSource(listed.url) !== null;
+    const tab = resolvesFromUrl ? listed : requireLoaded(listed, tabId);
 
     let citation: ZoteroCitation | null;
     try {
-      citation = await this.deps.zoteroCitation(tabId);
+      citation = await this.deps.zoteroCitation(tabId, listed.url ?? "");
     } catch (first) {
+      const message = errorMessage(first);
+      // The background has already asked about the site grant for an abstract
+      // page and said what happened.
+      if (resolvesFromUrl) fail("zotero-failed", message);
       // The read is an injection, so it fails the ways `readTab`'s does and
       // gets the same handling: the grant first, then one pause for a page
       // still swapping documents, then the engine's words.
       await requireClipAccess();
-      const message = errorMessage(first);
+      // An ACM tab is known to be a paper, and the background's sentence says
+      // what failed in the tab and what to do about it.
+      if (acm) fail("zotero-failed", message);
       if (!isNoInjectionTargetError(message)) {
         // Never a fallthrough to Obsidian. The user asked for papers to go to
         // Zotero, and "could not tell whether this is one" is not permission
@@ -1032,7 +892,7 @@ export class BridgeMethodRunner {
       }
       await delay(TRANSIENT_EXTRACT_RETRY_MS);
       try {
-        citation = await this.deps.zoteroCitation(tabId);
+        citation = await this.deps.zoteroCitation(tabId, listed.url ?? "");
       } catch (second) {
         fail(
           "zotero-failed",
@@ -1040,11 +900,21 @@ export class BridgeMethodRunner {
         );
       }
     }
-    if (!citation) return null;
+    if (!citation) {
+      // Not a paper. A named collection does not make it one: the agent meant
+      // a paper, and a web-page item or a note would answer a different request.
+      if (collection !== undefined) {
+        fail(
+          "zotero-failed",
+          "This tab carries no citation data, so it is not a paper, and collection applies only to papers going to Zotero. Nothing was filed and the tab was left open; clip it without collection to file it as a note.",
+        );
+      }
+      return null;
+    }
 
     let receipt: ZoteroSaveReceipt;
     try {
-      receipt = await this.deps.saveToZotero(citation);
+      receipt = await this.deps.saveToZotero(citation, collection);
     } catch (err) {
       fail("zotero-failed", errorMessage(err));
     }
@@ -1057,8 +927,17 @@ export class BridgeMethodRunner {
       destination: "zotero",
       confirmedBy: "browser",
       closed: false,
+      itemKey: receipt.itemKey,
       pdf: receipt.pdf,
       ...(receipt.pdfNote ? { pdfNote: receipt.pdfNote } : {}),
+      ...(receipt.collection ? { collection: receipt.collection } : {}),
+      ...(receipt.existing
+        ? {
+            existing: true,
+            ...(receipt.matchedBy ? { matchedBy: receipt.matchedBy } : {}),
+            ...(receipt.collectionNote ? { collectionNote: receipt.collectionNote } : {}),
+          }
+        : {}),
     };
   }
 
@@ -1191,148 +1070,50 @@ export class BridgeMethodRunner {
     };
   }
 
-  /**
-   * Log one tab as closed before it is, returning null if it cannot be logged.
-   *
-   * Same invariant `tabs_close` holds: nothing is closed that the undo log could
-   * not put back. A tab with no committed URL is also a tab that navigated away
-   * between the read and here, which is its own reason to leave it alone — it is
-   * no longer the page that was filed.
-   */
-  private async recordForClose(tabId: number): Promise<string | null> {
-    try {
-      const entry = toClosedEntry(await browser.tabs.get(tabId));
-      if (!entry) throw new Error("the tab has no committed URL to record");
-      return await recordClosed([entry]);
-    } catch (err) {
-      console.warn("[tabglutton] bridge close-after-clip not recordable", tabId, err);
-      return null;
-    }
-  }
-
   private async tabsClose(raw: unknown): Promise<TabsCloseResult> {
     const { tabIds } = parseTabsCloseParams(raw);
-    // One listing rather than a `tabs.get` per id: a triage run closes tabs by
-    // the hundred (docs/BRIDGE.md sizes one at ~180), and that many IPC round-trips
-    // just to build undo entries is the bulk of the call.
-    const byId = new Map((await queryAllTabs()).filter(hasTabId).map((t) => [t.id, t] as const));
-    const missing = tabIds.filter((id) => !byId.has(id));
-    const live = tabIds.map((id) => byId.get(id)).filter((t) => t !== undefined);
-    if (live.length === 0) failMissingTab("None of the given tab ids exist.");
-
-    // Paired rather than filtered, so a tab that cannot be recorded is left
-    // standing instead of being closed off the end of the undo log. A tab whose
-    // navigation has not committed has no URL on either engine (`tabUrl` covers
-    // Chrome's `pendingUrl`; nothing exposes Gecko's), so closing it would be
-    // the one close `undo_close` could never reverse. Reported as skipped: the
-    // window is milliseconds wide, and a re-list gets a URL.
-    const closable: Array<{ id: number; entry: ClosedTabEntry }> = [];
-    const skipped: number[] = [];
-    for (const tab of live) {
-      const entry = toClosedEntry(tab);
-      if (entry) closable.push({ id: tab.id, entry });
-      else skipped.push(tab.id);
-    }
-    if (closable.length === 0) {
+    const out = await closeTabs(tabIds, { origin: "agent" });
+    if (out.missing.length === tabIds.length) failMissingTab("None of the given tab ids exist.");
+    if (out.batchId === null) {
+      // Nothing closed: either nothing could be recorded (so nothing was
+      // attempted), or the browser refused every removal.
+      if (out.refused.length > 0) {
+        fail(
+          "internal",
+          `The browser refused to close any of the ${out.refused.length} tab(s). Nothing was closed and nothing was recorded; re-run tabs_list for current ids and try again.`,
+        );
+      }
       fail(
         "not-found",
-        "None of the given tabs have committed a URL yet, so closing them could not be undone. They are still loading — re-run tabs_list and close them again.",
+        out.standIns.length === out.skipped.length
+          ? `${STAND_IN_REASON} Nothing was closed.`
+          : "None of the given tabs have committed a URL yet, so closing them could not be undone. They are still loading — re-run tabs_list and close them again.",
       );
     }
-
-    // Record before removing: a crash mid-remove must not lose the trail.
-    const batchId = await recordClosed(closable.map((c) => c.entry));
-    // A batch removal can close some and refuse the rest — see `removeTabs`. So
-    // the report and the batch are both built from what the browser did, not
-    // from what was asked: `closed` still equals `entries.length`, and the tabs
-    // left standing join `skipped` instead of sitting in the log as an undo that
-    // would duplicate them.
-    const gone = await removeTabs(closable.map((c) => c.id));
-    const closed = closable.filter((c) => gone.has(c.id));
-    if (closed.length !== closable.length) {
-      skipped.push(...closable.filter((c) => !gone.has(c.id)).map((c) => c.id));
-      await reconcileBatch(
-        batchId,
-        closed.map((c) => c.entry),
-      );
-    }
-    if (closed.length === 0) {
-      fail(
-        "internal",
-        `The browser refused to close any of the ${closable.length} tab(s). Nothing was closed and nothing was recorded; re-run tabs_list for current ids and try again.`,
-      );
-    }
-
+    const skipped = [...out.skipped, ...out.refused];
     return {
-      closed: closed.length,
-      batchId,
-      entries: closed.map((c) => c.entry),
+      closed: out.closed,
+      batchId: out.batchId,
+      entries: out.entries,
       // Present only when there is something to say, so the common case stays
       // compact in a model's context.
-      ...(missing.length > 0 ? { missing } : {}),
+      ...(out.missing.length > 0 ? { missing: out.missing } : {}),
       ...(skipped.length > 0 ? { skipped } : {}),
+      ...(out.standIns.length > 0 ? { standIns: out.standIns } : {}),
     };
   }
 
+  /** With no batch id, the newest batch an agent closed — never the user's own. */
   private async undoClose(raw: unknown): Promise<UndoCloseResult> {
     const params = parseUndoCloseParams(raw);
-    // The whole undo runs under the log's lock, restores included — see
-    // `withUndoLog`. Reading, restoring, and writing back are one transaction
-    // as far as any concurrent close is concerned.
-    const { result, batch, restored, startedAt } = await withUndoLog(async () => {
-      // Taken once the lock is held: a reopen the user made while this Undo was
-      // still waiting on another close is theirs, not the Undo's.
-      const startedAt = Date.now();
-      const batch = findBatch(await readUndoLog(), params.batchId);
-      if (!batch) {
-        fail(
-          "not-found",
-          params.batchId
-            ? `No close batch with id ${params.batchId}.`
-            : "Nothing to undo — the close log is empty.",
-        );
-      }
-
-      // Ascending index within each window: inserting a low index *after* a high
-      // one shifts the tab already sitting there, so the batch would come back in
-      // an order that does not match what was recorded.
-      const ordered = [...batch.entries].sort(
-        (a, b) => a.windowId - b.windowId || a.index - b.index,
-      );
-      const windows = await LiveWindows.load();
-      const failed: ClosedTabEntry[] = [];
-      for (const entry of ordered) {
-        try {
-          await restoreEntry(entry, windows);
-        } catch (err) {
-          console.warn("[tabglutton] bridge undo failed for", entry.url, err);
-          failed.push(entry);
-        }
-      }
-
-      // Only what actually came back leaves the log. Dropping a failed entry
-      // would put the tab beyond every retry, which is the one thing undo exists
-      // to prevent. Re-read rather than reusing the copy above: restoring is
-      // slow, and the lock orders concurrent closes against us but does not stop
-      // this process's own view from going stale across those awaits.
-      await writeUndoLog(retainEntries(await readUndoLog(), batch.id, failed));
-      const result: UndoCloseResult = {
-        batchId: batch.id,
-        restored: ordered.length - failed.length,
-        failed: failed.length,
-      };
-      const restored = ordered.filter((entry) => !failed.includes(entry));
-      return { result, batch, restored, startedAt };
-    });
-    // A digest's receipt counts Undo apart from pages the user reopened. After
-    // the lock, so the digest store's queue is never taken inside the undo log's.
-    if (restored.length > 0) {
-      const opts = normalizeOptsFrom(this.deps.getSettings());
-      await noteDigestUndo(batch, restored, startedAt, opts).catch((err) =>
-        console.warn("[tabglutton] undo: could not tell the digests", String(err?.name ?? "")),
-      );
-    }
-    return result;
+    const result = await undoClose(params.batchId, normalizeOptsFrom(this.deps.getSettings()));
+    if (result) return result;
+    fail(
+      "not-found",
+      params.batchId
+        ? `No close batch with id ${params.batchId}.`
+        : "Nothing to undo — no agent close is left in the close log.",
+    );
   }
 
   /**

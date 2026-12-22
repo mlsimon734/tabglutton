@@ -10,6 +10,7 @@ import {
   BRIDGE_HANDSHAKE_TIMEOUT_MS,
   BRIDGE_PROTO,
   BRIDGE_REQUEST_TIMEOUT_MS,
+  bridgeRequestTimeoutMs,
   BridgeRequestError,
   deriveProof,
   errorMessage,
@@ -31,7 +32,7 @@ interface Pending {
  * A peer RPC's deadline sits *outside* the hub's own budget for that operation,
  * plus slack for a busy hub's event loop. The hub legitimately holds
  * `connections` for up to BRIDGE_CONNECT_WAIT_MS waiting for a browser to dial
- * in, and a `call` for up to BRIDGE_REQUEST_TIMEOUT_MS waiting for the browser
+ * in, and a `call` for up to `bridgeRequestTimeoutMs(method)` waiting for the browser
  * to answer — an outer timer at exactly the inner number fires while the hub is
  * still within its rights, converting "still waiting" into a spurious "Hub did
  * not answer". This timer exists only to catch a hub that has genuinely gone
@@ -40,10 +41,14 @@ interface Pending {
  */
 const PEER_RPC_SLACK_MS = 5_000;
 
-function peerDeadlineMs(op: PeerRequestMessage["op"]): number {
-  return (
-    (op === "connections" ? BRIDGE_CONNECT_WAIT_MS : BRIDGE_REQUEST_TIMEOUT_MS) + PEER_RPC_SLACK_MS
-  );
+function peerDeadlineMs(body: Omit<PeerRequestMessage, "type" | "id">): number {
+  const inner =
+    body.op === "connections"
+      ? BRIDGE_CONNECT_WAIT_MS
+      : body.method
+        ? bridgeRequestTimeoutMs(body.method)
+        : BRIDGE_REQUEST_TIMEOUT_MS;
+  return inner + PEER_RPC_SLACK_MS;
 }
 
 export interface PeerOptions {
@@ -211,7 +216,7 @@ export class PeerClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new BridgeRequestError("timeout", `Hub did not answer ${body.op}.`));
-      }, peerDeadlineMs(body.op));
+      }, peerDeadlineMs(body));
       this.pending.set(id, { resolve, reject, timer });
       try {
         socket.send(JSON.stringify({ type: "peer-request", id, ...body }));

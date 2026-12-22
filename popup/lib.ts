@@ -1,7 +1,13 @@
 import type { ClipFailureReason, ClipSelectedTabsResponse, PopupTab } from "../src/background.js";
 import { clipMarkFor, type ClipMemoryEntry, type ClipTarget } from "../src/clip-memory.js";
 import { groupDuplicates, pickKeeper, type SyncedTab } from "../src/dedup.js";
-import { normalizeOptsFrom, type Settings } from "../src/storage.js";
+import {
+  clipsToFile,
+  hasClipDestination,
+  hasVault,
+  normalizeOptsFrom,
+  type Settings,
+} from "../src/storage.js";
 
 /**
  * A duplicate set (several tabs sharing one canonical URL) or a domain bucket.
@@ -91,8 +97,9 @@ export function duplicateGroups(
   syncedWindows?: readonly SyncedTab[],
 ): TabGroup[] {
   if (!settings) return [];
-  return groupDuplicates(tabs, normalizeOptsFrom(settings), syncedWindows).map((set) => {
-    const keeper = pickKeeper(set.tabs);
+  const opts = normalizeOptsFrom(settings);
+  return groupDuplicates(tabs, opts, syncedWindows).map((set) => {
+    const keeper = pickKeeper(set.tabs, opts);
     const extras = set.tabs.filter((t) => t.id !== keeper.id).sort(byPosition);
     return {
       kind: "duplicate" as const,
@@ -253,6 +260,15 @@ export function visibleTabIds(groups: TabGroup[]): number[] {
   return ids;
 }
 
+/**
+ * `text` cut after each "/", "?", "&", "=", "-", "_", "." or "+", so a caller
+ * can put a line-break opportunity between the pieces. Joined back, it is
+ * `text` unchanged.
+ */
+export function breakableSegments(text: string): string[] {
+  return text.match(/[^/?&=._+-]*(?:[/?&=._+-]+|$)/g)?.filter(Boolean) ?? [];
+}
+
 export function escapeMarkdownText(text: string): string {
   return text.replace(/([\\[\]])/g, "\\$1");
 }
@@ -284,25 +300,106 @@ export function computeDedupCount(
   );
 }
 
-/** Both popups render the same failure vocabulary; keep them from drifting. */
+/**
+ * Both surfaces render the same failure vocabulary; keep them from drifting.
+ * Each line says what went wrong and what to do about it — the tooltip keeps
+ * the engine's own detail.
+ */
 export function reasonLabel(reason: ClipFailureReason): string {
   switch (reason) {
     case "extract-failed":
-      return "extract failed";
+      return "Couldn't read the page — open it, then Retry";
     case "thin-content":
-      return "too little content";
+      return "Too little text — clear any bot check, then Retry";
     case "trigger-failed":
-      return "open failed";
+      return "Obsidian didn't open — is it running?";
     case "vault-missing":
-      return "vault missing";
+      return "No vault — set one in Settings";
     case "zotero-failed":
-      return "Zotero failed";
+      return "Zotero didn't take it — is it running?";
     case "download-failed":
-      return "file write failed";
+      return "File not written — check the download";
     case "close-failed":
-      return "close failed";
+      return "Clipped, but the tab didn't close";
     case "never-devour":
-      return "kept by rule";
+      return "Kept open by a site rule";
+  }
+}
+
+/**
+ * Devour's tooltip, from where clips actually go. It used to say "into
+ * Obsidian" whatever the destination was set to.
+ */
+export function devourTitle(settings: Settings | null): string {
+  if (!hasClipDestination(settings)) return "Set a vault in Settings to Devour";
+  const where = clipsToFile(settings)
+    ? "markdown files in your download folder"
+    : hasVault(settings)
+      ? `Obsidian (${settings!.obsidianVault.trim()})`
+      : "Zotero";
+  const papers =
+    settings?.zoteroRoutingEnabled && where !== "Zotero" ? " Papers go to Zotero." : "";
+  return `Clip the selected tabs to ${where} and close them (d).${papers}`;
+}
+
+/** What a key does in a tab list: the popup's and the full view's Tabs pane alike. */
+export type ListCommand =
+  | "next"
+  | "prev"
+  | "next-group"
+  | "prev-group"
+  | "toggle"
+  | "select-all"
+  | "show"
+  | "devour"
+  | "close"
+  | "dedup"
+  | "bookmark"
+  | "clear"
+  | "filter";
+
+/**
+ * One table for both lists, so a key means the same thing in the popup and in
+ * the full view — and agrees with the Digest and Recent panes where they share
+ * a meaning: j/k (and the arrows) move, Shift+J/K jump a group, Enter shows the
+ * tab, `v` switches view (handled by the full view), `u` undoes (the toast).
+ * Modified keys other than Shift belong to the browser.
+ */
+export function listCommand(
+  e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">,
+): ListCommand | null {
+  if (e.metaKey || e.ctrlKey || e.altKey) return null;
+  switch (e.key) {
+    case "j":
+    case "ArrowDown":
+      return "next";
+    case "k":
+    case "ArrowUp":
+      return "prev";
+    case "J":
+      return "next-group";
+    case "K":
+      return "prev-group";
+    case " ":
+      return "toggle";
+    case "a":
+      return "select-all";
+    case "Enter":
+      return "show";
+    case "d":
+      return "devour";
+    case "D":
+      return "dedup";
+    case "x":
+      return "close";
+    case "b":
+      return "bookmark";
+    case "Escape":
+      return "clear";
+    case "/":
+      return "filter";
+    default:
+      return null;
   }
 }
 
@@ -337,7 +434,8 @@ export function ruleMark(disposition: "never-devour" | "auto-close" | "zotero"):
 }
 
 /**
- * "Saved 3 to Zotero, 1 to Obsidian". A destination is named only when it
+ * "Clipped 3 to Zotero, 1 to Obsidian". "Clipped", never "saved": an Obsidian
+ * handoff is launched, not confirmed. A destination is named only when it
  * actually took something, and Obsidian alone is left unnamed because it is
  * the default — so the common single-destination run stays short. Rule-driven
  * outcomes are named apart from failures: a tab a rule kept or closed went
@@ -347,9 +445,13 @@ export function clipSummary(res: ClipSelectedTabsResponse): string {
   const named: string[] = [];
   if (res.zoteroSaved) {
     // Said here because the tab is already closed: the summary is the one place
-    // a run can tell the user an item went in without the PDF it came for.
-    const noPdf = res.zoteroPdfMissing ? ` (${res.zoteroPdfMissing} without its PDF)` : "";
-    named.push(`${res.zoteroSaved} to Zotero${noPdf}`);
+    // a run can tell the user an item went in without the PDF it came for, or
+    // that a paper was already in the library and nothing was filed for it.
+    const notes = [
+      ...(res.zoteroExisting ? [`${res.zoteroExisting} already there`] : []),
+      ...(res.zoteroPdfMissing ? [`${res.zoteroPdfMissing} without its PDF`] : []),
+    ];
+    named.push(`${res.zoteroSaved} to Zotero${notes.length ? ` (${notes.join(", ")})` : ""}`);
   }
   if (res.fileSaved) named.push(`${res.fileSaved} to files`);
   if (res.obsidianSaved) named.push(`${res.obsidianSaved} to Obsidian`);
@@ -358,11 +460,43 @@ export function clipSummary(res: ClipSelectedTabsResponse): string {
     named.length === 0 ? "0" : obsidianOnly ? String(res.obsidianSaved) : named.join(", ");
   const kept = res.failures.filter((f) => f.reason === "never-devour").length;
   const failed = res.failed - kept;
-  let out = `Saved ${saved}`;
+  let out = `Clipped ${saved}`;
   if (res.ruleClosed) out += `, closed ${res.ruleClosed} by rule`;
   if (kept) out += `, ${kept} kept by rule`;
   if (failed) out += `, ${failed} failed`;
   return out;
+}
+
+/**
+ * What an Undo did, for the toast that follows it. Nothing at all means the
+ * batch had already gone — undone elsewhere, or aged out of the log.
+ */
+/** A time of day as people write it: "9:16 PM", never "09:16 PM". */
+export function clockTime(ms: number, locale?: string): string {
+  return new Date(ms).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+}
+
+/** "4:46–8:53 PM": the day-half is said once when both ends share it. */
+export function clockRange(from: number, to: number, locale?: string): string {
+  const a = clockTime(from, locale);
+  const b = clockTime(to, locale);
+  if (a === b) return a;
+  // The space before "PM" is U+202F in current ICU, so it is matched, not typed.
+  const tail = /\s\D+$/u.exec(a)?.[0];
+  if (tail && b.endsWith(tail)) return `${a.slice(0, -tail.length)}–${b}`;
+  return `${a}–${b}`;
+}
+
+/** "Dec 12, 9:40 PM". */
+export function dayAndClock(ms: number, locale?: string): string {
+  const day = new Date(ms).toLocaleDateString(locale, { day: "numeric", month: "short" });
+  return `${day}, ${clockTime(ms, locale)}`;
+}
+
+export function reopenedText(res: { restored: number; failed: number }): string {
+  if (res.restored === 0 && res.failed === 0) return "Nothing to reopen — already undone";
+  if (res.failed === 0) return `Reopened ${res.restored}`;
+  return `Reopened ${res.restored} · ${res.failed} could not be reopened`;
 }
 
 export function selectedTabsInUiOrder(groups: TabGroup[], selected: Set<number>): PopupTab[] {
@@ -483,6 +617,54 @@ export function createCoalescer(
   };
 }
 
+/** Whether DOM focus is a region's to put back after it rebuilds. */
+export interface FocusClaim {
+  /**
+   * Focus is in the region, or fell to `<body>` from it: a removed, hidden or
+   * disabled element drops focus there without saying where it went, and an
+   * async rebuild can land after that has happened.
+   */
+  held(): boolean;
+  /** The region takes focus over, as a view switch hands it on. */
+  take(): void;
+  /**
+   * The region takes focus over from `control` if it has it: a list action
+   * (Dedup, Devour) disables the button that started it, and a disabled button
+   * drops focus to `<body>` on Chrome.
+   */
+  takeFrom(control: Element): void;
+}
+
+/**
+ * Track whether focus last went into `root` rather than somewhere else. Every
+ * list that rebuilds itself (the tab lists, Digest, Recent) asks this, so focus
+ * survives a rebuild in every pane and never stays on `<body>`.
+ */
+export function createFocusClaim(root: HTMLElement): FocusClaim {
+  let inside = false;
+  root.addEventListener("focusin", () => {
+    inside = true;
+  });
+  // A removed element reports no related target; only focus that really went
+  // somewhere else outside the region ends its claim.
+  root.addEventListener("focusout", (e) => {
+    const to = e.relatedTarget;
+    if (to instanceof Node && !root.contains(to)) inside = false;
+  });
+  return {
+    held() {
+      const active = document.activeElement;
+      return inside && (active === null || active === document.body || root.contains(active));
+    },
+    take() {
+      inside = true;
+    },
+    takeFrom(control) {
+      if (document.activeElement === control) inside = true;
+    },
+  };
+}
+
 /**
  * Take closed tabs' rows out of `list` in place and return `tabs` without them.
  * Call it only once the browser has closed the tabs: it is the list catching
@@ -565,7 +747,10 @@ export function trackChromeHeights(
  * the queue's padding means there is genuinely nothing behind the header, and a
  * bar tinted over nothing is the vibrant-toolbar look this is trying not to be.
  * Two scrollers are passed because the cockpit moves its scroll from `.queue`
- * out to `.cockpit-main` below 980px; whichever is live answers.
+ * out to `.cockpit-main` below 980px; whichever is live answers. Crossing that
+ * width hands the scroll over without a scroll event (the queue gets back its
+ * old offset silently), so a change in either scroller's size asks again;
+ * otherwise rows sat under a bare header until the next scroll.
  */
 export function trackScrollLift(root: HTMLElement, scrollers: (HTMLElement | null)[]): void {
   const live = scrollers.filter((el): el is HTMLElement => el !== null);
@@ -582,7 +767,11 @@ export function trackScrollLift(root: HTMLElement, scrollers: (HTMLElement | nul
     if (frame) return;
     frame = requestAnimationFrame(update);
   };
-  for (const el of live) el.addEventListener("scroll", onScroll, { passive: true });
+  const resized = new ResizeObserver(onScroll);
+  for (const el of live) {
+    el.addEventListener("scroll", onScroll, { passive: true });
+    resized.observe(el);
+  }
   update();
 }
 

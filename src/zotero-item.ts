@@ -47,11 +47,17 @@ export interface ZoteroCitation {
   item: ZoteroItemData;
   /** From `citation_pdf_url`, absolute. Absent when the page names no PDF. */
   pdfUrl?: string;
+  /**
+   * Who fetches `pdfUrl`, when the background cannot. ACM answers every request
+   * from the extension background with a bot check, so an ACM paper's PDF is
+   * fetched from inside its own tab; absent, the save's own fetch is used.
+   */
+  fetchPdf?: (url: string) => Promise<Uint8Array<ArrayBuffer>>;
 }
 
 const MAX_META_ENTRIES = 400;
-const MAX_TITLE_CHARS = 1000;
-const MAX_ABSTRACT_CHARS = 20_000;
+export const MAX_TITLE_CHARS = 1000;
+export const MAX_ABSTRACT_CHARS = 20_000;
 const MAX_FIELD_CHARS = 500;
 const MAX_CREATORS = 500;
 const MAX_TAGS = 30;
@@ -120,7 +126,7 @@ export function citationFromSnapshot(
   // arXiv registers a DataCite DOI for every paper and states the identifier
   // rather than the DOI, so the DOI is derived from it.
   const doi = first(meta, "citation_doi") ?? (arxivId ? `10.48550/arXiv.${arxivId}` : undefined);
-  if (doi) item.DOI = field(doi.replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:)/i, ""));
+  if (doi) item.DOI = field(bareDoi(doi));
   const abstract = first(meta, "citation_abstract", "dc.description") ?? snapshot.abstract;
   if (abstract) item.abstractNote = abstract.slice(0, MAX_ABSTRACT_CHARS);
   const language = first(meta, "citation_language", "dc.language");
@@ -332,4 +338,9 @@ function collapse(text: string): string {
 
 function field(text: string): string {
   return collapse(text).slice(0, MAX_FIELD_CHARS);
+}
+
+/** A DOI as Zotero stores it: trimmed, without a resolver prefix, case kept. */
+export function bareDoi(raw: string): string {
+  return raw.trim().replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i, "");
 }

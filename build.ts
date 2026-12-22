@@ -55,6 +55,8 @@ async function buildOne(target: Target): Promise<void> {
   // (see writePolyfillGlobal); each entry below imports it ahead of app code.
   if (target === "chrome") writePolyfillGlobal(DIST);
 
+  // On Chrome each bundle below replaces the tsc output it was built from, which
+  // Bun 1.5 refuses without allowOverwrite.
   const clipEntry =
     target === "chrome"
       ? chromeBundleEntry(DIST, "clip-current", "../src/clip-current.js")
@@ -66,6 +68,7 @@ async function buildOne(target: Target): Promise<void> {
     format: "iife",
     minify: true,
     sourcemap: "external",
+    allowOverwrite: true,
   });
   if (!clipBuild.success) {
     for (const log of clipBuild.logs) console.error(log);
@@ -109,6 +112,7 @@ async function buildOne(target: Target): Promise<void> {
     format: "esm",
     minify: true,
     sourcemap: "external",
+    allowOverwrite: true,
   });
   if (!onboardingBuild.success) {
     for (const log of onboardingBuild.logs) console.error(log);
@@ -126,6 +130,7 @@ async function buildOne(target: Target): Promise<void> {
       format: "esm",
       minify: true,
       sourcemap: "external",
+      allowOverwrite: true,
     });
     if (!swBuild.success) {
       for (const log of swBuild.logs) console.error(log);
@@ -144,6 +149,7 @@ async function buildOne(target: Target): Promise<void> {
   cpSync("popup/devour.html", `${DIST}/popup/devour.html`);
   cpSync("popup/devour.css", `${DIST}/popup/devour.css`);
   cpSync("popup/tokens.css", `${DIST}/popup/tokens.css`);
+  cpSync("popup/controls.css", `${DIST}/popup/controls.css`);
   cpSync("popup/fonts", `${DIST}/popup/fonts`, { recursive: true });
 
   mkdirSync(`${DIST}/options`, { recursive: true });

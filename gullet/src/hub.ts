@@ -13,7 +13,7 @@ import {
   BRIDGE_PROBE_HEADER,
   BRIDGE_PROBE_BODY_PREFIX,
   BRIDGE_PROTO,
-  BRIDGE_REQUEST_TIMEOUT_MS,
+  bridgeRequestTimeoutMs,
   BridgeRequestError,
   compareGulletVersions,
   deriveProof,
@@ -245,12 +245,15 @@ export class Hub {
   }
 
   summaries(): ConnectionSummary[] {
-    return [...this.connections.values()].map(({ connectionId, browser, label, extVersion }) => ({
-      connectionId,
-      browser,
-      label,
-      extVersion,
-    }));
+    return [...this.connections.values()].map(
+      ({ connectionId, browser, label, extVersion, capabilities }) => ({
+        connectionId,
+        browser,
+        label,
+        extVersion,
+        capabilities,
+      }),
+    );
   }
 
   /**
@@ -373,16 +376,12 @@ export class Hub {
       );
     }
     const id = crypto.randomUUID();
+    const timeoutMs = bridgeRequestTimeoutMs(method);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         conn.pending.delete(id);
-        reject(
-          new BridgeRequestError(
-            "timeout",
-            `${method} timed out after ${BRIDGE_REQUEST_TIMEOUT_MS}ms.`,
-          ),
-        );
-      }, BRIDGE_REQUEST_TIMEOUT_MS);
+        reject(new BridgeRequestError("timeout", `${method} timed out after ${timeoutMs}ms.`));
+      }, timeoutMs);
       conn.pending.set(id, { resolve, reject, timer });
       this.send(conn.socket, { type: "request", id, method, params });
     });
@@ -580,6 +579,11 @@ export class Hub {
       browser: msg.browser === "chrome" ? "chrome" : "firefox",
       label: typeof msg.label === "string" && msg.label ? msg.label : msg.browser,
       extVersion: typeof msg.extVersion === "string" ? msg.extVersion : "unknown",
+      // Read as leniently as the fields above: an older extension sends none,
+      // and a malformed entry is dropped rather than failing the handshake.
+      capabilities: Array.isArray(msg.capabilities)
+        ? msg.capabilities.filter((c): c is string => typeof c === "string")
+        : [],
       socket: ws,
       pending: new Map(),
       awaitingPong: false,

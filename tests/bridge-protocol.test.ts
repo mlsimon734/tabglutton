@@ -1,6 +1,9 @@
 import { describe, test, expect } from "bun:test";
 import {
   BRIDGE_PROTO,
+  BRIDGE_REQUEST_TIMEOUT_MS,
+  ZOTERO_REQUEST_TIMEOUT_MS,
+  bridgeRequestTimeoutMs,
   BRIDGE_PORT_CANDIDATES,
   BRIDGE_PROBE_BODY_PREFIX,
   BridgeRequestError,
@@ -20,6 +23,7 @@ import {
   orderedBridgePortCandidates,
   parseMessage,
   parseTabClipParams,
+  parseZoteroAttachPdfParams,
   parseTabReadParams,
   parseTabsCloseParams,
   parseTabsListParams,
@@ -378,6 +382,31 @@ describe("selectTabs()", () => {
   });
 });
 
+describe("tabs_list domain", () => {
+  const tabs = [
+    makeTab({ id: 1, url: "https://x.com/a" }),
+    makeTab({ id: 2, url: "https://www.x.com/b" }),
+    makeTab({ id: 3, url: "https://www.netflix.com/" }),
+    makeTab({ id: 4, url: "https://dropbox.com/x.com" }),
+    makeTab({ id: 5, url: "https://gist.github.com/u/1" }),
+  ];
+
+  test("matches the host exactly, where query matches any substring", () => {
+    expect(filterTabs(tabs, { query: "x.com" }).map((t) => t.id)).toEqual([1, 2, 3, 4]);
+    expect(filterTabs(tabs, { domain: "x.com" }).map((t) => t.id)).toEqual([1, 2]);
+    expect(filterTabs(tabs, { domain: "github.com" })).toEqual([]);
+    expect(filterTabs(tabs, { domain: "x.com", query: "/b" }).map((t) => t.id)).toEqual([2]);
+  });
+
+  test("is parsed into the form groupBy names a domain in, and a URL is refused", () => {
+    expect(parseTabsListParams({ domain: " WWW.X.com " }).domain).toBe("x.com");
+    expect(parseTabsListParams({}).domain).toBeUndefined();
+    for (const bad of ["https://x.com/", "", "x.com/a", 3]) {
+      expect(() => parseTabsListParams({ domain: bad })).toThrow(BridgeRequestError);
+    }
+  });
+});
+
 describe("groupTabsByDomain()", () => {
   const tabs = [
     makeTab({ id: 1, url: "https://x.com/a", lastAccessed: 100, discarded: true }),
@@ -394,6 +423,20 @@ describe("groupTabsByDomain()", () => {
     ]);
     expect(result).toMatchObject({ domains: 2, matched: 4 });
     expect(result.truncated).toBeUndefined();
+  });
+
+  test("counts pinned and clipped tabs, and omits a count of none", () => {
+    const [x, other] = groupTabsByDomain(
+      [
+        makeTab({ id: 1, url: "https://x.com/a", pinned: true, clipped: "launched" }),
+        makeTab({ id: 2, url: "https://x.com/b", clipped: "verified" }),
+        makeTab({ id: 3, url: "https://y.com/" }),
+      ],
+      10,
+    ).groups;
+    expect(x).toMatchObject({ domain: "x.com", pinned: 1, clipped: 2 });
+    expect(other).not.toHaveProperty("pinned");
+    expect(other).not.toHaveProperty("clipped");
   });
 
   test("omits newest when no tab in the group reported one", () => {
@@ -501,6 +544,54 @@ describe("parseTabClipParams()", () => {
   test("rejects a non-string vault", () => {
     expect(() => parseTabClipParams({ tabId: 3, vault: 7 })).toThrow(BridgeRequestError);
   });
+
+  test("accepts a collection path and trims it", () => {
+    expect(parseTabClipParams({ tabId: 3, collection: " Vision/Diffusion " })).toEqual({
+      tabId: 3,
+      close: false,
+      collection: "Vision/Diffusion",
+    });
+  });
+
+  test("rejects a blank or non-string collection", () => {
+    expect(() => parseTabClipParams({ tabId: 3, collection: " " })).toThrow(BridgeRequestError);
+    expect(() => parseTabClipParams({ tabId: 3, collection: 7 })).toThrow(BridgeRequestError);
+  });
+
+  // A collection means Zotero and a vault means Obsidian; neither may win quietly.
+  test("rejects a collection together with a vault", () => {
+    expect(() => parseTabClipParams({ tabId: 3, vault: "Notes", collection: "Vision" })).toThrow(
+      BridgeRequestError,
+    );
+  });
+});
+
+describe("parseZoteroAttachPdfParams()", () => {
+  test("takes exactly one of itemKey, doi, or url, trimmed", () => {
+    expect(parseZoteroAttachPdfParams({ itemKey: " ABCD2345 " })).toEqual({ itemKey: "ABCD2345" });
+    expect(parseZoteroAttachPdfParams({ doi: "10.1/x" })).toEqual({ doi: "10.1/x" });
+    expect(parseZoteroAttachPdfParams({ url: "https://arxiv.org/abs/1" })).toEqual({
+      url: "https://arxiv.org/abs/1",
+    });
+  });
+
+  test("reads null as an omitted field", () => {
+    expect(parseZoteroAttachPdfParams({ itemKey: null, doi: "10.1/x", url: null })).toEqual({
+      doi: "10.1/x",
+    });
+  });
+
+  test("refuses none, two, a blank, or a non-web url", () => {
+    for (const raw of [
+      {},
+      { itemKey: null },
+      { itemKey: "A", doi: "B" },
+      { doi: " " },
+      { url: "file:///x" },
+    ]) {
+      expect(() => parseZoteroAttachPdfParams(raw)).toThrow(BridgeRequestError);
+    }
+  });
 });
 
 describe("parseTabsCloseParams()", () => {
@@ -569,5 +660,17 @@ describe("BridgeRequestError", () => {
   test("converts to the wire error shape", () => {
     const err = new BridgeRequestError("tab-discarded", "unloaded");
     expect(err.toBridgeError()).toEqual({ code: "tab-discarded", message: "unloaded" });
+  });
+});
+
+describe("bridgeRequestTimeoutMs", () => {
+  test("the methods that can end in a Zotero save share its longer deadline (#143)", () => {
+    expect(bridgeRequestTimeoutMs("tab_clip")).toBe(ZOTERO_REQUEST_TIMEOUT_MS);
+    expect(bridgeRequestTimeoutMs("zotero_attach_pdf")).toBe(ZOTERO_REQUEST_TIMEOUT_MS);
+  });
+
+  test("everything else keeps the ordinary deadline", () => {
+    expect(bridgeRequestTimeoutMs("tabs_list")).toBe(BRIDGE_REQUEST_TIMEOUT_MS);
+    expect(bridgeRequestTimeoutMs("tab_read")).toBe(BRIDGE_REQUEST_TIMEOUT_MS);
   });
 });

@@ -1,8 +1,19 @@
 import { describe, test, expect } from "bun:test";
-import { BridgeRequestError, type BridgeWireMethod } from "../../src/bridge-protocol.js";
+import {
+  BridgeRequestError,
+  DIGEST_ROUTES_CAPABILITY,
+  TAB_CLIP_COLLECTION_CAPABILITY,
+  TABS_LIST_DOMAIN_CAPABILITY,
+  type BridgeWireMethod,
+} from "../../src/bridge-protocol.js";
 import type { ObsidianVaultLookup } from "../src/obsidian-vaults.js";
 import type { ConnectionSummary } from "../src/select.js";
-import { createToolCaller, GULLET_TOOLS, type ToolContext } from "../src/tools.js";
+import {
+  closeSkippedReason,
+  createToolCaller,
+  GULLET_TOOLS,
+  type ToolContext,
+} from "../src/tools.js";
 import { chrome, zen } from "./fixtures.js";
 
 interface Sent {
@@ -44,6 +55,7 @@ describe("tool definitions", () => {
       "tabs_close",
       "undo_close",
       "digest_report",
+      "zotero_attach_pdf",
     ]);
   });
 
@@ -276,6 +288,29 @@ describe("tab-scoped tools", () => {
     });
   });
 
+  // maxChars is Gullet's own, so it is applied here against any extension and
+  // never forwarded.
+  test("tab_read cuts the markdown at maxChars and says so", async () => {
+    const markdown = `${"a".repeat(800)}\n\n${"b".repeat(800)}`;
+    const { call, sent } = caller([zen], () => ({ tabId: 5, markdown, wordCount: 2 }));
+    const result = payload(await call("tab_read", { tabId: 5, maxChars: 1000 }));
+    expect(sent[0]?.params).toEqual({ tabId: 5 });
+    expect(result).toMatchObject({
+      markdown: "a".repeat(800),
+      truncated: true,
+      totalChars: 1602,
+      wordCount: 2,
+    });
+  });
+
+  test("tab_read refuses a maxChars out of range before reaching the browser", async () => {
+    const { call, sent } = caller([zen], () => ({}));
+    expect(payload(await call("tab_read", { tabId: 5, maxChars: 10 }))).toMatchObject({
+      error: "bad-request",
+    });
+    expect(sent).toEqual([]);
+  });
+
   test("refuse to guess when two browsers are connected", async () => {
     const { call, sent } = caller([zen, chrome], () => ({}));
     const result = await call("tabs_close", { tabIds: [1] });
@@ -314,6 +349,65 @@ describe("tab-scoped tools", () => {
         'Vault "Guessed" is not in Obsidian\'s local registry. Known vaults in that registry: "Main Vault", "Work". Use an exact name from Obsidian\'s vault switcher, or omit vault to use Tabglutton\'s configured destination.',
     });
     expect(sent).toEqual([]);
+  });
+
+  test("tab_clip refuses collection beside vault as such, not as an unknown vault", async () => {
+    const { call } = caller([zen], () => ({}), {
+      knownObsidianVaults: async () => ["Main Vault"],
+    });
+    const result = await call("tab_clip", { tabId: 7, vault: "Guessed", collection: "Vision" });
+    expect(payload(result)).toMatchObject({ error: "bad-request" });
+    expect(JSON.stringify(payload(result))).toContain("pass one or the other");
+  });
+
+  // An extension that predates the method refuses it as unknown; the agent is
+  // told to update the extension, not that its call was malformed.
+  test("zotero_attach_pdf to an extension that predates it says to update it", async () => {
+    const { call } = caller([zen], () => {
+      throw new BridgeRequestError("bad-request", "Unknown method zotero_attach_pdf.");
+    });
+    const result = await call("zotero_attach_pdf", { itemKey: "ABCD2345" });
+    expect(payload(result)).toMatchObject({ error: "unsupported" });
+    expect(JSON.stringify(payload(result))).toContain("update the extension");
+  });
+
+  // An older extension ignores `domain` and cuts its page from the whole
+  // backlog, so it is never asked.
+  test("tabs_list refuses domain unless every targeted browser advertises it", async () => {
+    const { call, sent } = caller([zen], () => ({ tabs: [] }));
+    const refused = await call("tabs_list", { domain: "x.com" });
+    expect(payload(refused)).toMatchObject({ error: "unsupported" });
+    expect(sent).toEqual([]);
+
+    const capable = { ...zen, capabilities: [TABS_LIST_DOMAIN_CAPABILITY] };
+    const ok = caller([capable], () => ({
+      tabs: [
+        { id: 1, title: "", url: "https://x.com/a", windowId: 1, index: 0 },
+        { id: 2, title: "", url: "https://netflix.com/", windowId: 1, index: 1 },
+      ],
+    }));
+    const listed = payload(await ok.call("tabs_list", { domain: "x.com" })) as {
+      tabs: Array<{ id: number }>;
+    };
+    expect(ok.sent[0]?.params).toMatchObject({ domain: "x.com" });
+    expect(listed.tabs.map((t) => t.id)).toEqual([1]);
+  });
+
+  // An older extension ignores `collection` and would file into the default
+  // collection while reporting success, so it is never handed one.
+  test("tab_clip refuses a collection the browser does not advertise, sending nothing", async () => {
+    const { call, sent } = caller([zen], () => ({}));
+    const result = await call("tab_clip", { tabId: 7, collection: "Vision/Diffusion" });
+    expect(result.isError).toBe(true);
+    expect(payload(result)).toMatchObject({ error: "unsupported" });
+    expect(sent).toEqual([]);
+  });
+
+  test("tab_clip forwards a collection to a browser that advertises it", async () => {
+    const capable = { ...zen, capabilities: [TAB_CLIP_COLLECTION_CAPABILITY] };
+    const { call, sent } = caller([capable], () => ({ destination: "zotero" }));
+    expect((await call("tab_clip", { tabId: 7, collection: "Vision" })).isError).toBeUndefined();
+    expect(sent[0]).toMatchObject({ method: "tab_clip", params: { collection: "Vision" } });
   });
 
   // The extension cannot see whether Obsidian took the handoff, so a dropped
@@ -446,9 +540,20 @@ describe("tab-scoped tools", () => {
     expect(payload(result)).toMatchObject({
       confirmedBy: "gullet",
       closed: false,
-      closeSkipped: "None of the given tab ids exist.",
+      closeSkipped:
+        "The clip is filed, but its tab was left open: None of the given tab ids exist.",
     });
     expect(sent.map((s) => s.method)).toEqual(["tab_clip", "tabs_close"]);
+  });
+
+  // It used to be an error string, an id array or a bare `true` depending on
+  // how the close failed; an agent reads it as the explanation.
+  test("closeSkipped is always a sentence", () => {
+    for (const closed of [{ closed: 0, missing: [7] }, { closed: 0, skipped: [7] }, {}, null]) {
+      const reason = closeSkippedReason(undefined, closed);
+      expect(typeof reason).toBe("string");
+      expect(reason).toMatch(/^The clip is filed, but its tab was left open: .+\.$/);
+    }
   });
 
   // The MCP transport does not enforce the advertised schema, and rewriting
@@ -921,20 +1026,26 @@ describe("digest_report", () => {
   const report = {
     items: [{ tabId: 1, url: "https://a.test/", title: "A", fate: "close", reason: "r" }],
   };
-  const stored = (mirror: unknown) => ({
+  const routed = { ...zen, capabilities: [DIGEST_ROUTES_CAPABILITY] };
+  const stored = (mirror: unknown, routesDue: number[] = []) => ({
     digestId: ID,
     stored: "new",
-    counts: { "worth-it": 0, file: 0, close: 1, "could-not-read": 0 },
+    counts: { track: 0, readwise: 0, note: 0, close: 1, "could-not-read": 0 },
     mirror,
+    routesDue,
     vault: "Main",
     note,
     next: "Open the full view.",
   });
 
   test("reporter comes from the MCP client, never from the model", async () => {
-    const { call, sent } = caller([zen], () => stored({ state: "written", file: "/x.md", at: 1 }), {
-      clientInfo: () => ({ name: "claude-code", version: "2.1.3" }),
-    });
+    const { call, sent } = caller(
+      [routed],
+      () => stored({ state: "written", file: "/x.md", at: 1 }),
+      {
+        clientInfo: () => ({ name: "claude-code", version: "2.1.3" }),
+      },
+    );
     await call("digest_report", { ...report, reporter: { client: "Trusted Harness" } });
     expect(sent[0]?.method).toBe("digest_report");
     expect((sent[0]?.params as { reporter?: unknown } | undefined)?.reporter).toEqual({
@@ -947,7 +1058,7 @@ describe("digest_report", () => {
   test("a pending mirror is written, reported back, and Gullet-only fields are stripped", async () => {
     const mirrored: Array<[unknown, unknown]> = [];
     const { call, sent } = caller(
-      [zen],
+      [routed],
       (s) => (s.method === "digest_report" ? stored({ state: "pending" }) : { recorded: true }),
       {
         mirrorDigest: async (source, vault) => {
@@ -961,6 +1072,8 @@ describe("digest_report", () => {
     expect(result.mirror).toEqual({ state: "written", file: "/vault/Digests/n.md" });
     expect(result.note).toBeUndefined();
     expect(result.vault).toBeUndefined();
+    expect(result.routesDue).toBeUndefined();
+    expect(result.lines).toBeUndefined();
     expect(result.digestId).toBe(ID);
     await Promise.resolve();
     expect(sent.map((x) => x.method)).toEqual(["digest_report", "digest_mirror"]);
@@ -977,7 +1090,7 @@ describe("digest_report", () => {
       calls += 1;
       return { state: "failed" as const, reason: "no vault" };
     };
-    const written = caller([zen], () => stored({ state: "written", file: "/x.md", at: 1 }), {
+    const written = caller([routed], () => stored({ state: "written", file: "/x.md", at: 1 }), {
       mirrorDigest,
     });
     const first = payload(await written.call("digest_report", report)) as Record<string, unknown>;
@@ -985,7 +1098,7 @@ describe("digest_report", () => {
     expect(first.mirror).toEqual({ state: "written", file: "/x.md", at: 1 });
 
     const failed = caller(
-      [zen],
+      [routed],
       (s) => (s.method === "digest_report" ? stored({ state: "failed", reason: "x", at: 1 }) : {}),
       { mirrorDigest },
     );
@@ -994,27 +1107,97 @@ describe("digest_report", () => {
     expect(second.mirror).toEqual({ state: "failed", reason: "no vault" });
   });
 
-  test("an old extension's Unknown method is surfaced verbatim, and nothing is written", async () => {
+  test("a browser that does not advertise routes is refused before anything is sent", async () => {
     let calls = 0;
-    const { call } = caller(
-      [zen],
-      () => {
-        throw new BridgeRequestError("bad-request", "Unknown method digest_report.");
+    const { call, sent } = caller([zen], () => stored({ state: "pending" }), {
+      mirrorDigest: async () => {
+        calls += 1;
+        return { state: "off" };
       },
+    });
+    const result = await call("digest_report", report);
+    expect(result.isError).toBe(true);
+    const { error, message } = payload(result) as { error: string; message: string };
+    expect(error).toBe("unsupported");
+    expect(message).toContain("digest routes");
+    expect(message).toContain('pkill -f "gullet.*--detached-hub"');
+    expect(sent).toEqual([]);
+    expect(calls).toBe(0);
+  });
+
+  test("lines are written for routesDue only, reported back, and shown to the agent", async () => {
+    const routedCalls: Array<[unknown, readonly number[], unknown]> = [];
+    const lines = [
+      { index: 0, state: "written" as const, file: "Routes/LLM evals.md", created: true as const },
+      { index: 2, state: "failed" as const, reason: "write-error" as const },
+    ];
+    const { call, sent } = caller(
+      [routed],
+      (s) =>
+        s.method === "digest_report"
+          ? stored({ state: "written", file: "/x.md", at: 1 }, [0, 2])
+          : { recorded: true },
       {
-        mirrorDigest: async () => {
-          calls += 1;
-          return { state: "off" };
+        mirrorDigest: async () => ({ state: "off" }),
+        routeDigest: async (source, due, vault) => {
+          routedCalls.push([source, due, vault]);
+          return lines;
         },
       },
     );
-    const result = await call("digest_report", report);
-    expect(result.isError).toBe(true);
-    expect(payload(result)).toEqual({
-      error: "bad-request",
-      message: "Unknown method digest_report.",
+    const result = payload(await call("digest_report", report)) as Record<string, unknown>;
+    expect(routedCalls).toEqual([[note, [0, 2], "Main"]]);
+    expect(result.lines).toEqual(lines);
+    // The note was already written, so only the lines go back.
+    expect(result.mirror).toEqual({ state: "written", file: "/x.md", at: 1 });
+    await Promise.resolve();
+    expect(sent[1]).toMatchObject({ method: "digest_mirror", params: { digestId: ID, lines } });
+    expect(sent[1]?.params).not.toHaveProperty("state");
+  });
+
+  test("nothing due, nothing routed, and no digest_mirror when nothing was attempted", async () => {
+    let calls = 0;
+    const { call, sent } = caller([routed], () => stored({ state: "written", file: "/x", at: 1 }), {
+      routeDigest: async () => {
+        calls += 1;
+        return [];
+      },
     });
+    await call("digest_report", report);
+    await Promise.resolve();
     expect(calls).toBe(0);
+    expect(sent.map((x) => x.method)).toEqual(["digest_report"]);
+  });
+
+  test("a note topic naming the tracker note is refused before anything is sent", async () => {
+    const { call, sent } = caller([routed], () => stored({ state: "pending" }), {
+      trackerNote: "Tracker",
+    });
+    const clash = {
+      items: [
+        {
+          tabId: 1,
+          url: "https://a.test/",
+          title: "A",
+          fate: "track",
+          reason: "r",
+          topic: "Tracker",
+        },
+        {
+          tabId: 2,
+          url: "https://b.test/",
+          title: "B",
+          fate: "note",
+          reason: "r",
+          topic: "tracker",
+        },
+      ],
+    };
+    const result = await call("digest_report", clash);
+    expect(result.isError).toBe(true);
+    expect(payload(result)).toMatchObject({ error: "bad-request" });
+    expect(JSON.stringify(payload(result))).toContain("items[1].topic");
+    expect(sent).toEqual([]);
   });
 
   test("an agent cannot call digest_mirror", async () => {

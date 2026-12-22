@@ -19,7 +19,6 @@ export interface Settings {
   stripFragment: boolean;
   extraStripParams: string[];
   scope: ScopeMode;
-  heuristicWarning: boolean;
   /**
    * Drop a small notice into the corner of the current page once the badge
    * count reaches `dupNoticeThreshold`. In-browser UI, never a system
@@ -87,7 +86,6 @@ const DEFAULTS: Readonly<Settings> = Object.freeze({
   extraStripParams: [],
   // Chrome has no tab.hidden / workspaces — the "hidden-false" mode is meaningless there.
   scope: IS_CHROME ? "current-window" : "hidden-false",
-  heuristicWarning: false,
   dupNoticeEnabled: false,
   dupNoticeThreshold: DEFAULT_DUP_NOTICE_THRESHOLD,
   clipDestination: "obsidian",

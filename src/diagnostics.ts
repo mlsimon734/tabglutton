@@ -153,6 +153,8 @@ export interface DiagnosticsDigestFacts {
   receivedAt: number;
   /** The agent's sections, by count. */
   fates: Record<DigestFate, number>;
+  /** Note and track lines Gullet wrote, and those it could not. */
+  lines: { written: number; failed: number };
   /** Absent until a Close has taken something. */
   receipt?: DigestReceipt;
 }
@@ -198,6 +200,14 @@ export interface DiagnosticsFacts {
    * read back off the form would hide it behind a plausible-looking summary.
    */
   background?: DiagnosticsBackgroundFacts;
+}
+
+/**
+ * What a log line may say about a caught error: its name, a closed set in
+ * practice. Never its message, which an engine may write a tab's URL into.
+ */
+export function errorName(err: unknown): string {
+  return err instanceof Error ? err.name : typeof err;
 }
 
 const MINUTE = 60_000;
@@ -247,9 +257,10 @@ function errorLines(errors: readonly BridgeErrorEntry[], now: number): string[] 
 function digestLines(digests: readonly DiagnosticsDigestFacts[], now: number): string[] {
   return digests.map((d) => {
     const fates = d.fates;
-    const total = fates["worth-it"] + fates.file + fates.close + fates["could-not-read"];
+    const total = Object.values(fates).reduce((n, count) => n + count, 0);
     const parts = [
-      `${total} tabs (worth ${fates["worth-it"]} · file ${fates.file} · close ${fates.close} · unread ${fates["could-not-read"]})`,
+      `${total} tabs (track ${fates.track} · readwise ${fates.readwise} · note ${fates.note} · close ${fates.close} · unread ${fates["could-not-read"]})`,
+      `lines ${d.lines.written}${d.lines.failed > 0 ? ` (${d.lines.failed} failed)` : ""}`,
     ];
     const r = d.receipt;
     if (!r) {
