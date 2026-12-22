@@ -10,8 +10,8 @@ most tabs from facts, ask you a few questions, and remember the answers. Around 
 can now be undone, the full view gains a week of history, and the popup leads with your backlog
 and works from the keyboard. The bridge protocol and the manifest's permissions are unchanged.
 No running hub has to be stopped: a 0.5.5 Gullet retires an older one when it arrives. The new
-digest needs both the extension and Gullet at 0.5.5, and the skill is installed (or updated)
-with `bunx tabglutton-gullet skill install claude` or `codex`.
+digest needs both the extension and Gullet at 0.5.5, and the skill now comes with a plugin for
+Claude Code and Codex.
 
 ### Features
 
@@ -42,7 +42,7 @@ with `bunx tabglutton-gullet skill install claude` or `codex`.
   Note rows have no line in any note, so they stay open until you move them to Close. A current
   Gullet refuses to send a digest to an older extension, and says how to fix it.
 
-- **The `/digest` skill keeps tabs for a reason, and can be installed.** The skill an agent
+- **The `/digest` skill keeps tabs for a reason.** The skill an agent
   follows to digest your tabs was rewritten around what the by-hand runs found: agents keep too
   much and close well. A tab is kept only when the agent can check its link to something you
   already do, and the reason says what it checked; a tab that is merely new to you becomes a
@@ -50,8 +50,7 @@ with `bunx tabglutton-gullet skill install claude` or `codex`.
   kept as dated lines in an `Interests.md` note in your vault, shown to you before they are
   written, so the same question is not asked twice. Duplicates, already-clipped pages, X posts
   and tabs opened from a feed post are settled from facts before anything is read, and a tab
-  used in the last day is left for tomorrow. `bunx tabglutton-gullet skill install claude` (or
-  `codex`) puts it where Claude Code or Codex look for skills; `skill` alone prints it. A note
+  used in the last day is left for tomorrow. A note
   topic that is the tracker note's name is now refused rather than mixing its line into the
   tracker.
 - **A digest can be reviewed by site or by topic, and a whole group moved at once.** The
@@ -148,6 +147,10 @@ with `bunx tabglutton-gullet skill install claude` or `codex`.
   open and loaded in a tab, Tabglutton fetches the PDF from inside that tab and attaches it to
   the item in Zotero. With no such tab, the agent is told to open the paper's page and try
   again. Tabglutton never opens, wakes or reloads a tab for this.
+- **Claude Code and Codex can install the agent half in two commands.** The repository is now a
+  plugin marketplace, and its one plugin adds Gullet and the `/digest` skill together. Settings
+  shows the commands, and [`gullet/README.md`](gullet/README.md#setup) has the rest. Turning the bridge on in the browser and
+  writing the token are unchanged.
 - **The popup can suggest what to clear, if you ask it to.** Two switches in Settings, both off.
   One offers to close X posts you have not touched for a week, once there are 10 or more. The
   other finds your biggest sitting, tabs last used close together more than a day ago, and copies a

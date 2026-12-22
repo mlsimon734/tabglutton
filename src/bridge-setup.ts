@@ -60,7 +60,20 @@ export interface AgentSnippet {
   text: string;
 }
 
+/** The plugin adds Gullet and `/digest` together, but cannot carry a port. */
 export function agentSnippets(portMode: "auto" | "fixed", fixedPort: number): AgentSnippet[] {
+  if (portMode === "auto") {
+    const install = (cli: string, verb: string) =>
+      `${cli} plugin marketplace add mlsimon734/tabglutton\n${cli} plugin ${verb} tabglutton@tabglutton`;
+    return [
+      {
+        agent: "Claude Code",
+        where: "Run once in a terminal.",
+        text: install("claude", "install"),
+      },
+      { agent: "Codex", where: "Run once in a terminal.", text: install("codex", "add") },
+    ];
+  }
   const args = gulletArgs(portMode, fixedPort);
   return [
     {

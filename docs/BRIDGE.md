@@ -1058,8 +1058,7 @@ _proved_. Anything still unproven has moved to Open questions, where it gets rea
    fixtures being tabs Zen had discarded on its own is what also finally exercised the Gecko
    `tab-discarded` path, which phase 1 could only manufacture on Chrome.
 3. **Curation workflow** — the `/digest` skill ships inside the Gullet package
-   (`gullet/skills/digest/SKILL.md`, installed with `bunx tabglutton-gullet skill install
-   claude|codex`; [#79](https://github.com/mlsimon734/tabglutton/issues/79)). It routes every
+   (`gullet/skills/digest/SKILL.md`, installed by the plugin in `gullet/.claude-plugin/`; [#79](https://github.com/mlsimon734/tabglutton/issues/79)). It routes every
    tab of a sitting to one of `digest_report`'s five fates: facts from the listing first
    (`dupOf`, `clipped`, the one-day grace period, chains through `openedFrom`), then read-only
    checks with the agent's own tools, titles, reads only for uncertain tabs touching a stated

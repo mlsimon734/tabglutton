@@ -21,3 +21,15 @@ test("GULLET_VERSION matches gullet/package.json", async () => {
   };
   expect(GULLET_VERSION).toBe(pkg.version);
 });
+
+// An installed plugin updates only when its version moves, so one that lags the
+// package would leave users on the old skill beside the new server.
+test("the plugin's version matches gullet/package.json", async () => {
+  const pkg = (await Bun.file(new URL("../package.json", import.meta.url)).json()) as {
+    version: string;
+  };
+  const plugin = (await Bun.file(
+    new URL("../.claude-plugin/plugin.json", import.meta.url),
+  ).json()) as { version: string };
+  expect(plugin.version).toBe(pkg.version);
+});
