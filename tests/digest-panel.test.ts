@@ -109,7 +109,7 @@ describe("rowStatus: at most two plain parts, the outcome first", () => {
       "held:active tab — left open",
     ]);
     expect(texts(row({ fate: "close", effectiveFate: "could-not-read" }))).toEqual([
-      "quiet:unticked",
+      "quiet:you moved it",
     ]);
     expect(texts(row({ fate: "readwise", effectiveFate: "close" }))).toEqual([
       "quiet:you moved it",

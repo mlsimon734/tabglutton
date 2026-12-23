@@ -358,7 +358,7 @@ describe("digest actions", () => {
     expect(after.view.moveUndo).toBeNull();
   });
 
-  test("unticking a close row moves it to could-not-read; ticking returns it", async () => {
+  test("a close row moves to could-not-read, and a null fate returns it", async () => {
     seed([item(1, "https://a.test/", "close"), item(2, "https://b.test/", "close")]);
     const h = harness([tab(1, "https://a.test/"), tab(2, "https://b.test/")]);
     const actions = new DigestActions(h.deps);

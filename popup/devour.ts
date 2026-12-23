@@ -1200,9 +1200,7 @@ function runCommand(cmd: ListCommand): boolean {
 document.addEventListener("keydown", (e) => {
   const target = e.target as HTMLElement | null;
   const tag = target?.tagName;
-  // A Digest close row's checkbox takes focus when clicked but holds no text,
-  // so there it must not swallow the list's keys.
-  // A row checkbox (a queue row's or a Digest close row's) keeps focus after a
+  // A queue row's checkbox keeps focus after a
   // click but holds no text, so it must not swallow the list's keys; Space
   // there is its own toggle.
   const checkbox = tag === "INPUT" && (target as HTMLInputElement).type === "checkbox";
@@ -1240,8 +1238,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.view === "digest") {
-    // `d` is not bound here and `x` only ticks a row in or out of Close, so a
-    // stray key cannot close a section.
+    // `d` and `x` are not bound here, so a stray key cannot close a section.
     if (digestPanel.handleKey(e)) e.preventDefault();
     return;
   }

@@ -266,8 +266,9 @@ takes the fill; in the full view Dedup is never filled.
   24rem measure, so switching lens moves neither the head nor the pane. The head
   is the sitting's label, a `.seg.digest-lens` (Verdict | Site | Topic) and the Earlier
   select, then one meta line. **Verdict lens:** rows tiered by section, Track rows with a
-  16:9 thumbnail, Readwise and Note rows two lines, Close and Leave open rows one line with a
-  checkbox. **Site and topic lenses** (`src/digest-lens.ts`): one line per row ending in its
+  16:9 thumbnail, Readwise and Note rows two lines, Close and Leave open rows one
+  line. A row drags into any section on screen (`.is-drop`); the fates without one wait as
+  `.fate-bucket`s over the header and bottom bar (`popup/fate-drag.ts`), never over a row. **Site and topic lenses** (`src/digest-lens.ts`): one line per row ending in its
   fate (`.dk-fate`, a dot and the name), on one column grid for the whole lens (`.lens-grid`,
   rows are subgrids) so host, status and fate line up down every group; the title takes the
   free space and truncates first, the host column fits an ordinary domain (8rem) and clips only
