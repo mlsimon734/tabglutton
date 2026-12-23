@@ -119,7 +119,8 @@ stripped, tracking parameters (utm_*, fbclid, gclid, si, …) dropped, remaining
 sorted, and optionally the #fragment removed. So two links to the same page match even
 when they don't look alike.
 
-The tab you touched most recently is the one kept. A toast offers Undo for ten seconds and
+A pinned copy is always the one kept, then the tab you are looking at, then the one with
+the clean address, then the one you used last. A toast offers Undo for ten seconds and
 restores closed tabs to their original positions.
 
 
