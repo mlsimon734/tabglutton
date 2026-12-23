@@ -24,6 +24,8 @@ export interface FateDragHost {
   /** The row under a press, or null when it cannot be moved. */
   row: (index: number) => { fate: DigestFate; card: HTMLElement } | null;
   count: (fate: DigestFate) => number;
+  /** A press held long enough to lift the row but never moved: a slow click. */
+  click: (index: number) => void;
   /** Make the move. Resolves to the row where it now is, when it is drawn. */
   drop: (index: number, fate: DigestFate) => Promise<HTMLElement | null>;
 }
@@ -70,6 +72,7 @@ interface Press {
   y: number;
   hold: ReturnType<typeof setTimeout>;
   lifted: boolean;
+  travelled: boolean;
 }
 
 interface Target {
@@ -141,11 +144,12 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
   };
 
   const place = (p: Press): void => {
-    const width = p.card.offsetWidth;
-    // Beside the pointer, and under it at the top edge or over it at the
-    // bottom, so the card never covers the name of the bucket aimed at.
+    const { offsetWidth: width, offsetHeight: height } = p.card;
     const x = Math.min(p.x + 14, innerWidth - width - 8);
-    const y = p.y > innerHeight / 2 ? p.y - p.card.offsetHeight - 12 : p.y + 16;
+    let y = p.y > innerHeight / 2 ? p.y - height - 12 : p.y + 16;
+    // Over a bucket the card waits just outside the bar, clear of the names in it.
+    const bar = target?.el.closest(".fate-dock")?.getBoundingClientRect();
+    if (bar) y = bar.top <= 0 ? bar.bottom + 8 : bar.top - height - 8;
     p.card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   };
 
@@ -157,8 +161,8 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
     document.body.classList.add("is-fate-dragging");
     document.body.append(p.card, docks.top, docks.bottom);
     drawDocks(p);
-    place(p);
     aim(p);
+    place(p);
   };
 
   /** Put everything back but the card, which `settle` takes away. */
@@ -192,7 +196,7 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
     end();
     const { clientX: x, clientY: y } = e;
     const hold = setTimeout(() => press && lift(press), HOLD_MS);
-    press = { index, ...row, li, x0: x, y0: y, x, y, hold, lifted: false };
+    press = { index, ...row, li, x0: x, y0: y, x, y, hold, lifted: false, travelled: false };
   });
 
   document.addEventListener("pointermove", (e) => {
@@ -200,10 +204,11 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
     if (!p) return;
     p.x = e.clientX;
     p.y = e.clientY;
-    if (!p.lifted && Math.hypot(p.x - p.x0, p.y - p.y0) >= LIFT_PX) lift(p);
+    if (Math.hypot(p.x - p.x0, p.y - p.y0) >= LIFT_PX) p.travelled = true;
+    if (p.travelled) lift(p);
     if (!p.lifted) return;
-    place(p);
     aim(p);
+    place(p);
   });
 
   document.addEventListener("pointerup", () => {
@@ -213,6 +218,7 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
     if (!p.lifted || to === undefined) {
       if (p.lifted) swallowClick();
       cancel();
+      if (p.lifted && !p.travelled) host.click(p.index);
       return;
     }
     swallowClick();

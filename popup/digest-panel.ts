@@ -452,6 +452,7 @@ export class DigestPanel {
         return { fate: row.effectiveFate, card };
       },
       count: (fate) => this.view?.items.filter((i) => i.effectiveFate === fate).length ?? 0,
+      click: (index) => this.focus(index),
       drop: (index, fate) => this.dropRow(index, fate),
     });
   }
@@ -1094,41 +1095,48 @@ export class DigestPanel {
   /**
    * Move one row. A fate key (1–5) or a fate button works down a list: in the
    * verdict lens a row that changes section leaves the place the user was
-   * working through, so focus goes on to the row after it. Undoing a drop
-   * follows the row back instead (`stay`). In a site or topic group the row
+   * working through, so focus goes on to the row after it. In a site or topic group the row
    * stays put, and so does focus.
    */
-  private async setFate(index: number, fate: DigestFate | null, stay = false): Promise<void> {
+  private async setFate(index: number, fate: DigestFate): Promise<boolean> {
     const row = this.view?.items[index];
-    if (!this.view || !row || row.locked) return;
-    const target = fate ?? row.fate;
-    if (
-      !stay &&
-      this.lens === "verdict" &&
-      target !== row.effectiveFate &&
-      index === this.focusedIndex
-    ) {
+    if (!this.view || !row || row.locked) return false;
+    if (this.lens === "verdict" && fate !== row.effectiveFate && index === this.focusedIndex) {
       const order = this.orderedIndices();
       const at = order.indexOf(index);
       const next = order[at + 1] ?? order[at - 1];
       if (next !== undefined) this.focusedIndex = next;
     }
-    await sendMessage({ type: "digest-set-fate", digestId: this.view.id, indexes: [index], fate });
+    const res = await sendMessage<{ ok: boolean; moved: number }>({
+      type: "digest-set-fate",
+      digestId: this.view.id,
+      indexes: [index],
+      fate,
+    });
     await this.refresh();
+    return res?.ok === true;
   }
 
   /**
    * A dragged row landed on another fate. The list keeps its place, on the row
-   * after the one that left, as it does for the keys; the toast can put it back.
+   * after the one that left, as it does for the keys. Undo names the digest the
+   * drop was made in, since another one may be showing by then.
    */
   private async dropRow(index: number, fate: DigestFate): Promise<HTMLElement | null> {
+    const digestId = this.view?.id;
     const row = this.view?.items[index];
-    if (!row) return null;
+    if (!digestId || !row) return null;
     const before = row.effectiveFate === row.fate ? null : row.effectiveFate;
     this.focusedIndex = index;
-    await this.setFate(index, fate);
-    if (this.view?.items[index]?.effectiveFate === fate) {
-      this.host.toast(`Moved to ${FATE_NAME[fate]}`, () => void this.setFate(index, before, true));
+    if (await this.setFate(index, fate)) {
+      this.host.toast(`Moved to ${FATE_NAME[fate]}`, () => {
+        void sendMessage({
+          type: "digest-set-fate",
+          digestId,
+          indexes: [index],
+          fate: before,
+        }).then(() => this.refresh());
+      });
     } else {
       this.host.toast("Nothing moved — the background page did not answer.");
     }
