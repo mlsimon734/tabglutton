@@ -8,6 +8,7 @@ import {
   clockRange,
   clockTime,
   computeDedupCount,
+  createCoalescer,
   createPressGate,
   devourTitle,
   listCommand,
@@ -515,6 +516,68 @@ describe("wheelPixels", () => {
   test("a page delta is a viewport each", () => {
     expect(wheelPixels(1, 2, 800)).toBe(800);
     expect(wheelPixels(-2, 2, 640)).toBe(-1280);
+  });
+});
+
+describe("createCoalescer", () => {
+  function clock() {
+    let now = 0;
+    let timers: { at: number; fn: () => void }[] = [];
+    const schedule = (fn: () => void, ms: number) => {
+      const timer = { at: now + ms, fn };
+      timers.push(timer);
+      return () => {
+        timers = timers.filter((t) => t !== timer);
+      };
+    };
+    const advance = (ms: number) => {
+      const end = now + ms;
+      for (;;) {
+        const next = timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!next) break;
+        now = next.at;
+        timers = timers.filter((t) => t !== next);
+        next.fn();
+      }
+      now = end;
+    };
+    return { schedule, advance };
+  }
+  const opts = { quietMs: 250, ceilingMs: 1000 };
+
+  test("a burst runs once, a quiet period after its last poke", () => {
+    const { schedule, advance } = clock();
+    let runs = 0;
+    const { poke } = createCoalescer(() => runs++, opts, schedule);
+    for (let i = 0; i < 180; i++) poke();
+    advance(249);
+    expect(runs).toBe(0);
+    advance(1);
+    expect(runs).toBe(1);
+    advance(5000);
+    expect(runs).toBe(1);
+  });
+
+  test("a burst that never goes quiet still runs at the ceiling", () => {
+    const { schedule, advance } = clock();
+    let runs = 0;
+    const { poke } = createCoalescer(() => runs++, opts, schedule);
+    for (let t = 0; t < 2500; t += 100) {
+      poke();
+      advance(100);
+    }
+    expect(runs).toBe(2);
+  });
+
+  test("a poke after a run starts a new burst", () => {
+    const { schedule, advance } = clock();
+    let runs = 0;
+    const { poke } = createCoalescer(() => runs++, opts, schedule);
+    poke();
+    advance(250);
+    poke();
+    advance(250);
+    expect(runs).toBe(2);
   });
 });
 
