@@ -204,15 +204,20 @@ export function visibleGroups(
   stickyOrder?: readonly string[] | null,
   clipFilter: ClipFilter = "all",
   syncedWindows?: readonly SyncedTab[],
+  /** Look: the tabs one suggestion is about (`suggestions.ts`). */
+  only?: ReadonlySet<number>,
 ): TabGroup[] {
   const ts = tokens(filter);
-  // Both filters answer the same question — is this row worth looking at — so
+  // Every filter answers the same question — is this row worth looking at — so
   // they narrow the same set, and duplicate sets go on being found across the
   // whole scope and shown whole. A clip filter that split a set would pin `keep`
   // on a copy Dedup is about to close, exactly as a text filter would.
   const matching = new Set(
     scopedTabs
-      .filter((tab) => tabMatches(tab, ts) && clipFilterMatches(tab, clipFilter))
+      .filter(
+        (tab) =>
+          tabMatches(tab, ts) && clipFilterMatches(tab, clipFilter) && (!only || only.has(tab.id)),
+      )
       .map((t) => t.id),
   );
 

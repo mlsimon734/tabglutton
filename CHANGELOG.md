@@ -155,9 +155,17 @@ Claude Code and Codex.
   list follows within about a quarter of a second, with no reload. Your scroll position, selection,
   and inspected tab stay where they were. The full view also now always lists its own window when
   scoped to the current window, rather than whichever window was focused last.
+- **The popup can suggest what to clear, if you ask it to.** Two switches in Settings, both off.
+  One offers to close X posts you have not touched for a week, once there are 10 or more. The
+  other finds your biggest sitting, tabs last used close together more than a day ago, and copies a
+  prompt that has your agent digest them; it needs the agent bridge. Suggestions appear only
+  when you open the popup and are worked out from what the browser already knows, with no model.
+  Look lists just the tabs one is about, closes can be undone, and × turns that suggestion off.
 
 ### Fixes
 
+- **The popup no longer keeps showing closed tabs on Zen.** With window sync on, closing a tab
+  left its copy from another window in the list until the popup was reopened.
 - **Dedup keeps the copy you meant to keep.** A pinned tab (a Zen essential among them) is now
   always the copy that survives, then the tab you are looking at, then the copy without
   `utm_source` or other tracking params, and only then the one used most recently. Before,

@@ -498,6 +498,15 @@ async function queryScopedTabs(ownWindow?: number): Promise<Tab[]> {
 }
 
 /**
+ * Tabs the browser has said are gone. `tabs.query` on Zen goes on returning a
+ * page's copy in another window for a while after its `onRemoved` (over 150 ms,
+ * measured on 1.27.1b), so a list redrawn on that event would show it again and
+ * have no later event to correct it. Ids are not reused within a session.
+ */
+const removedTabs = new Set<number>();
+browser.tabs.onRemoved.addListener((tabId) => void removedTabs.add(tabId));
+
+/**
  * Every window's tabs when they may be Zen's synced copies of one another, for
  * `groupDuplicates` to pair; undefined on Firefox and Chrome. Zen's sync setting
  * is not readable, so Zen is taken to sync: a wrong guess only hides
@@ -2443,7 +2452,9 @@ browser.runtime.onMessage.addListener(
       case "clip-current-result":
         return finishClipResult(msg);
       case "get-scoped-tabs": {
-        const scoped = (await queryScopedTabs(sender.tab?.windowId)).filter(tabInScope);
+        const scoped = (await queryScopedTabs(sender.tab?.windowId)).filter(
+          (t) => tabInScope(t) && !(t.id !== undefined && removedTabs.has(t.id)),
+        );
         // Both read once for the whole listing, not once per tab.
         const memory = await loadClipMemory();
         const ledger = await loadPageLedger();
@@ -2465,7 +2476,13 @@ browser.runtime.onMessage.addListener(
           const listed = new Set(tabs.map((t) => t.id));
           response.syncedElsewhere = synced
             .filter((t) => !listed.has(t.id))
-            .map((t) => ({ url: t.url, index: t.index }));
+            .map(({ url, index, active, pinned, lastAccessed }) => ({
+              url,
+              index,
+              active,
+              pinned,
+              ...(lastAccessed === undefined ? {} : { lastAccessed }),
+            }));
         }
         return response;
       }

@@ -555,6 +555,47 @@
         <p id="dupNoticeWarning" class="field-warning setting-note" role="status"></p>
       </section>
 
+      <section id="suggest" aria-labelledby="h-suggest">
+        <h2 class="section-heading" id="h-suggest">Suggestions</h2>
+
+        <div class="setting">
+          <div class="setting-text">
+            <label for="suggestOldPosts"><strong>Suggest closing old X posts</strong></label>
+            <small>
+              When you open the popup, offers to close X posts you have not touched for a week, once
+              there are 10 or more. Nothing closes until you press Close, and Undo reopens them.
+            </small>
+          </div>
+          <div class="setting-control">
+            <label class="switch">
+              <input type="checkbox" id="suggestOldPosts" />
+              <span class="switch-track" aria-hidden="true">
+                <span class="switch-thumb"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="setting">
+          <div class="setting-text">
+            <label for="suggestSittings"><strong>Suggest a sitting to digest</strong></label>
+            <small>
+              When you open the popup, finds your biggest sitting: tabs last used close together,
+              more than a day ago. Copies a prompt that has your agent digest them. Needs the agent
+              bridge.
+            </small>
+          </div>
+          <div class="setting-control">
+            <label class="switch">
+              <input type="checkbox" id="suggestSittings" />
+              <span class="switch-track" aria-hidden="true">
+                <span class="switch-thumb"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+      </section>
+
       <section id="page" aria-labelledby="h-page">
         <h2 class="section-heading" id="h-page">This page</h2>
 

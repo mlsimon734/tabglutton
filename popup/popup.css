@@ -245,6 +245,48 @@ main {
     calc(var(--chrome-bottom) + var(--space-2));
 }
 
+/* ---------- suggestions ---------- */
+
+/* Above the list and outside it: j/k walks tabs, and these are not tabs. */
+.suggestions {
+  list-style: none;
+  margin: 0 0 var(--group-gap);
+  padding: 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.suggestion {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 10px var(--space-2) 8px;
+}
+
+.suggestion + .suggestion {
+  border-top: 1px solid var(--hairline);
+}
+
+.suggestion-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.suggestion-text p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggestion-title {
+  font-weight: 500;
+}
+
+.suggestion-detail {
+  font-size: var(--fs-tiny);
+  color: var(--muted);
+}
+
 .empty {
   padding: 56px 20px;
 }
