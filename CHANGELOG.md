@@ -2,7 +2,7 @@
 
 All notable changes to Tabglutton are documented here.
 
-## [0.5.5](https://github.com/mlsimon734/tabglutton/compare/v0.5.4...v0.5.5) (unreleased)
+## [0.5.5](https://github.com/mlsimon734/tabglutton/compare/v0.5.4...v0.5.5) (2026-12-22)
 
 A digest now routes every tab to where it belongs, and the agent gets a `/digest` skill that
 produces one the way Tabglutton is built for: keep a tab only for a reason it can check, settle
