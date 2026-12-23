@@ -587,6 +587,41 @@ export function createPressGate(
   };
 }
 
+/** Arms `fn` to run after `ms`; the return value disarms it. */
+export type Schedule = (fn: () => void, ms: number) => () => void;
+
+const realSchedule: Schedule = (fn, ms) => {
+  const id = setTimeout(fn, ms);
+  return () => clearTimeout(id);
+};
+
+/**
+ * Turn a burst of `poke`s into one `run`: `quietMs` after the last poke, or
+ * `ceilingMs` after the first when the burst does not stop, so a page that keeps
+ * retitling itself cannot hold the update back forever.
+ */
+export function createCoalescer(
+  run: () => void,
+  { quietMs, ceilingMs }: { quietMs: number; ceilingMs: number },
+  schedule: Schedule = realSchedule,
+): { poke: () => void } {
+  let cancelQuiet: (() => void) | null = null;
+  let cancelCeiling: (() => void) | null = null;
+  const fire = (): void => {
+    cancelQuiet?.();
+    cancelCeiling?.();
+    cancelQuiet = cancelCeiling = null;
+    run();
+  };
+  return {
+    poke() {
+      cancelQuiet?.();
+      cancelQuiet = schedule(fire, quietMs);
+      cancelCeiling ??= schedule(fire, ceilingMs);
+    },
+  };
+}
+
 /** Whether DOM focus is a region's to put back after it rebuilds. */
 export interface FocusClaim {
   /**
@@ -645,6 +680,38 @@ export function dropClosedRows(tabs: PopupTab[], list: HTMLElement, tabIds: numb
   const closed = new Set(tabIds);
   for (const id of tabIds) list.querySelector(`.tab[data-tab-id="${id}"]`)?.remove();
   return tabs.filter((t) => !closed.has(t.id));
+}
+
+/**
+ * Rebuild `list` without moving what the reader is looking at. The browser's own
+ * scroll anchoring cannot help here: a rebuild replaces every row it would anchor
+ * to. Rows are tried top-down because the first one on screen may be the tab that
+ * just closed. With nothing scrolled there is nothing to hold, and no layout read.
+ */
+export function rebuildInPlace(
+  scrollers: readonly (HTMLElement | null)[],
+  list: HTMLElement,
+  rebuild: () => void,
+): void {
+  const scroller = scrollers.find((s) => s !== null && s.scrollTop > 0);
+  if (!scroller) {
+    rebuild();
+    return;
+  }
+  const view = scroller.getBoundingClientRect();
+  const onScreen: { id: string; top: number }[] = [];
+  for (const row of list.querySelectorAll<HTMLElement>(".tab[data-tab-id]")) {
+    const { top, bottom } = row.getBoundingClientRect();
+    if (bottom > view.top && top < view.bottom) onScreen.push({ id: row.dataset.tabId!, top });
+  }
+  rebuild();
+  for (const { id, top } of onScreen) {
+    const row = list.querySelector(`.tab[data-tab-id="${id}"]`);
+    if (row) {
+      scroller.scrollTop += row.getBoundingClientRect().top - top;
+      return;
+    }
+  }
 }
 
 /** Wire a gate to the page's pointer: any press holds, a release or lost focus lets go. */

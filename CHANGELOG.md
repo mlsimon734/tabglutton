@@ -151,6 +151,10 @@ Claude Code and Codex.
   plugin marketplace, and its one plugin adds Gullet and the `/digest` skill together. Settings
   shows the commands, and [`gullet/README.md`](gullet/README.md#setup) has the rest. Turning the bridge on in the browser and
   writing the token are unchanged.
+- **The full view keeps up with your tabs.** Open, close, move, or retitle a tab anywhere and the
+  list follows within about a quarter of a second, with no reload. Your scroll position, selection,
+  and inspected tab stay where they were. The full view also now always lists its own window when
+  scoped to the current window, rather than whichever window was focused last.
 - **The popup can suggest what to clear, if you ask it to.** Two switches in Settings, both off.
   One offers to close X posts you have not touched for a week, once there are 10 or more. The
   other finds your biggest sitting, tabs last used close together more than a day ago, and copies a

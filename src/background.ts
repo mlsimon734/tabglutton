@@ -482,10 +482,17 @@ function tabInScope(tab: Tab): boolean {
   return tab.hidden === false || tab.hidden === undefined;
 }
 
-async function queryScopedTabs(): Promise<Tab[]> {
+/**
+ * `ownWindow` is the asking page's window, when the page lives in a tab. Without
+ * it "current" means whichever window was last focused here, and a full view
+ * updating itself in the background would turn into another window's list.
+ */
+async function queryScopedTabs(ownWindow?: number): Promise<Tab[]> {
   // Chrome has no `hidden` filter, so always treat scope as current-window there.
   if (IS_CHROME || settings.scope === "current-window") {
-    return browser.tabs.query({ currentWindow: true });
+    return browser.tabs.query(
+      ownWindow === undefined ? { currentWindow: true } : { windowId: ownWindow },
+    );
   }
   return browser.tabs.query({ hidden: false });
 }
@@ -2445,7 +2452,7 @@ browser.runtime.onMessage.addListener(
       case "clip-current-result":
         return finishClipResult(msg);
       case "get-scoped-tabs": {
-        const scoped = (await queryScopedTabs()).filter(
+        const scoped = (await queryScopedTabs(sender.tab?.windowId)).filter(
           (t) => tabInScope(t) && !(t.id !== undefined && removedTabs.has(t.id)),
         );
         // Both read once for the whole listing, not once per tab.
