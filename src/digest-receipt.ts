@@ -29,7 +29,7 @@ export interface DigestReceipt {
   reopened: number;
   /** Items Undo put back. */
   undone: number;
-  /** Rows the user moved out of the agent's section, unticked close rows included. */
+  /** Rows the user moved out of the agent's section. */
   moved: number;
   /** The moves by the agent's section and the user's, largest first. */
   moves: Array<{ from: DigestFate; to: DigestFate; count: number }>;

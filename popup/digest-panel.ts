@@ -53,6 +53,7 @@ import {
   sendMessage,
   type FocusClaim,
 } from "./lib.js";
+import { mountFateDrag, type FateDrag } from "./fate-drag.js";
 
 export interface DigestPanelHost {
   /** Show a result, with Undo when `undo` is given. */
@@ -182,11 +183,6 @@ const OUTCOME_LABEL: Partial<Record<DigestItemOutcome, string>> = {
   failed: "could not be changed",
 };
 
-/** A close row the user unticked: it sits in Leave open, and ticking it returns it. */
-function isUnticked(row: DigestItemView): boolean {
-  return row.fate === "close" && row.effectiveFate === "could-not-read";
-}
-
 /** A closed row with no tab open on its page: folded after Close. */
 /** Whether a verdict-lens row carries the agent's reason itself; a brief row does not. */
 export function rowSaysReason(fate: DigestFate): boolean {
@@ -230,7 +226,6 @@ export function rowStatus(row: DigestItemView): StatusPart[] {
   if (isClosed(row)) return parts;
   const route = routeLabel(row);
   if (route) parts.push(route);
-  else if (isUnticked(row)) parts.push({ text: "unticked", tone: "quiet" });
   else if (row.fate !== row.effectiveFate) parts.push({ text: "you moved it", tone: "quiet" });
   else if (row.effectiveFate === "could-not-read" && row.unreadable) {
     parts.push({ text: UNREADABLE[row.unreadable], tone: "quiet" });
@@ -434,6 +429,8 @@ export class DigestPanel {
   private active = false;
   /** Whether a re-render puts DOM focus back on the focused row (lib.ts `createFocusClaim`). */
   private readonly focusClaim: FocusClaim;
+  /** Rows drag between sections; a lifted row holds off every rebuild. */
+  private readonly drag: FateDrag;
   private pane: HTMLElement | null = null;
   private tabsTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -442,6 +439,22 @@ export class DigestPanel {
     this.host = host;
     this.watchTabs();
     this.focusClaim = createFocusClaim(root);
+    this.drag = mountFateDrag(root, {
+      row: (index) => {
+        const row = this.view?.items[index];
+        if (!row || row.locked || this.busy) return null;
+        const card = el("div", "fate-card");
+        card.setAttribute("aria-hidden", "true");
+        card.append(
+          renderFavicon(row),
+          el("span", undefined, row.page?.title || row.title || row.host),
+        );
+        return { fate: row.effectiveFate, card };
+      },
+      count: (fate) => this.view?.items.filter((i) => i.effectiveFate === fate).length ?? 0,
+      click: (index) => this.focus(index),
+      drop: (index, fate) => this.dropRow(index, fate),
+    });
   }
 
   /**
@@ -512,6 +525,10 @@ export class DigestPanel {
       ...(this.selectedId ? { digestId: this.selectedId } : {}),
     });
     if (!res) return;
+    if (this.drag.active) {
+      this.refreshSoon();
+      return;
+    }
     this.list = res.list;
     this.host.onList(this.list);
     if (!this.active) return;
@@ -746,7 +763,10 @@ export class DigestPanel {
   private renderGroup(view: DigestView, group: LensGroup): HTMLElement {
     const section = el("section", "digest-section");
     section.dataset.group = group.key;
-    if (group.fate) section.dataset.fate = group.fate;
+    if (group.fate) {
+      section.dataset.fate = group.fate;
+      section.dataset.drop = `Move to ${FATE_NAME[group.fate]}`;
+    }
 
     const head = el("div", "section-head");
     const title = el("h3", "section-title", group.label);
@@ -890,8 +910,9 @@ export class DigestPanel {
     if (row.index === this.focusedIndex) li.classList.add("focused");
     if (row.live !== "open") li.classList.add("is-gone");
     if (isClosed(row)) li.classList.add("is-closed");
+    if (row.locked) li.classList.add("is-locked");
     li.addEventListener("click", (e) => {
-      if ((e.target as HTMLElement).closest("input, button")) return;
+      if ((e.target as HTMLElement).closest("button")) return;
       this.focus(row.index);
     });
     return li;
@@ -925,7 +946,7 @@ export class DigestPanel {
     } else {
       const l1 = el("div", "dk-l1");
       l1.append(this.titleEl(row), this.hostEl(row));
-      li.append(this.renderTick(row), renderFavicon(row), l1, renderStatus(status));
+      li.append(renderFavicon(row), l1, renderStatus(status));
     }
     if (fate !== "track") li.append(this.renderPeek(row));
     return li;
@@ -952,31 +973,6 @@ export class DigestPanel {
     fate.append(el("i"), FATE_NAME[row.effectiveFate]);
     li.append(renderStatus(rowStatus(row)), fate, this.renderPeek(row));
     return li;
-  }
-
-  /**
-   * A close row's checkbox. Unticking moves the row to Leave open (a user
-   * fate, no new state); an unticked row keeps an empty box there, and ticking
-   * it returns the row to the agent's Close.
-   */
-  private renderTick(row: DigestItemView): HTMLElement {
-    const inClose = row.effectiveFate === "close";
-    if (!inClose && !isUnticked(row)) return el("span", "dk-tick-slot");
-    const box = el("input", "dk-tick");
-    box.type = "checkbox";
-    box.checked = inClose;
-    box.disabled = this.busy || row.locked;
-    box.setAttribute(
-      "aria-label",
-      inClose ? "Included in Close — untick to leave it open" : "Left open — tick to close it",
-    );
-    box.addEventListener("change", () => {
-      // The row whose box was clicked becomes the focused row, so the keys
-      // that follow act on it and not on whichever row was focused before.
-      this.focus(row.index);
-      void this.setFate(row.index, box.checked ? null : "could-not-read", true);
-    });
-    return box;
   }
 
   /** The hover card: the page's own image, site line, and description. */
@@ -1099,28 +1095,52 @@ export class DigestPanel {
   /**
    * Move one row. A fate key (1–5) or a fate button works down a list: in the
    * verdict lens a row that changes section leaves the place the user was
-   * working through, so focus goes on to the row after it. The Close tick
-   * (`x`, or its checkbox) is a toggle, so focus stays with the row wherever
-   * it lands (`stay`), and `x` `x` puts it back. In a site or topic group the
-   * row stays put, and so does focus.
+   * working through, so focus goes on to the row after it. In a site or topic group the row
+   * stays put, and so does focus.
    */
-  private async setFate(index: number, fate: DigestFate | null, stay = false): Promise<void> {
+  private async setFate(index: number, fate: DigestFate): Promise<boolean> {
     const row = this.view?.items[index];
-    if (!this.view || !row || row.locked) return;
-    const target = fate ?? row.fate;
-    if (
-      !stay &&
-      this.lens === "verdict" &&
-      target !== row.effectiveFate &&
-      index === this.focusedIndex
-    ) {
+    if (!this.view || !row || row.locked) return false;
+    if (this.lens === "verdict" && fate !== row.effectiveFate && index === this.focusedIndex) {
       const order = this.orderedIndices();
       const at = order.indexOf(index);
       const next = order[at + 1] ?? order[at - 1];
       if (next !== undefined) this.focusedIndex = next;
     }
-    await sendMessage({ type: "digest-set-fate", digestId: this.view.id, indexes: [index], fate });
+    const res = await sendMessage<{ ok: boolean; moved: number }>({
+      type: "digest-set-fate",
+      digestId: this.view.id,
+      indexes: [index],
+      fate,
+    });
     await this.refresh();
+    return res?.ok === true;
+  }
+
+  /**
+   * A dragged row landed on another fate. The list keeps its place, on the row
+   * after the one that left, as it does for the keys. Undo names the digest the
+   * drop was made in, since another one may be showing by then.
+   */
+  private async dropRow(index: number, fate: DigestFate): Promise<HTMLElement | null> {
+    const digestId = this.view?.id;
+    const row = this.view?.items[index];
+    if (!digestId || !row) return null;
+    const before = row.effectiveFate === row.fate ? null : row.effectiveFate;
+    this.focusedIndex = index;
+    if (await this.setFate(index, fate)) {
+      this.host.toast(`Moved to ${FATE_NAME[fate]}`, () => {
+        void sendMessage({
+          type: "digest-set-fate",
+          digestId,
+          indexes: [index],
+          fate: before,
+        }).then(() => this.refresh());
+      });
+    } else {
+      this.host.toast("Nothing moved — the background page did not answer.");
+    }
+    return this.rowEl(index);
   }
 
   /** Move a whole group: one message, one write, then one line saying what moved. */
@@ -1222,9 +1242,9 @@ export class DigestPanel {
 
   /**
    * Digest-mode keys: j/k move, Shift+J/K jump a group, 1-5 move the focused
-   * row to a fate and Shift+1-5 its whole group, l switches lens, x ticks a
-   * close row in or out, Enter shows it. `d` is deliberately not bound, and no
-   * key here closes anything. Returns whether the key was handled.
+   * row to a fate and Shift+1-5 its whole group, l switches lens, Enter
+   * shows it. `d` and `x` are deliberately not bound, and no key here closes
+   * anything. Returns whether the key was handled.
    */
   handleKey(e: Pick<KeyboardEvent, "key" | "code" | "shiftKey">): boolean {
     const key = e.key;
@@ -1257,7 +1277,7 @@ export class DigestPanel {
       this.moveTo(index);
       return true;
     }
-    // A row (or its checkbox) holding DOM focus is the one the key is for.
+    // A row holding DOM focus is the one the key is for.
     const active = document.activeElement?.closest<HTMLElement>(".dk-row");
     if (
       active &&
@@ -1267,7 +1287,6 @@ export class DigestPanel {
       this.focus(Number(active.dataset.index));
     }
     if (this.focusedIndex === null || !this.view) return false;
-    const row = this.view.items[this.focusedIndex];
     const digit = /^(?:Digit|Numpad)([1-5])$/.exec(e.code)?.[1];
     if (e.shiftKey && digit) {
       const fate = FATE_KEYS.find((f) => f.key === digit)?.fate;
@@ -1279,10 +1298,6 @@ export class DigestPanel {
     const fate = e.shiftKey ? undefined : FATE_KEYS.find((f) => f.key === key)?.fate;
     if (fate) {
       void this.setFate(this.focusedIndex, fate);
-      return true;
-    }
-    if (key === "x" && row && (row.effectiveFate === "close" || isUnticked(row))) {
-      void this.setFate(row.index, row.effectiveFate === "close" ? "could-not-read" : null, true);
       return true;
     }
     if (key === "Enter") {

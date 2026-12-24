@@ -9,6 +9,7 @@ const SINKS =
   /\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment)\b/;
 const FILES = [
   "popup/digest-panel.ts",
+  "popup/fate-drag.ts",
   "popup/recent-panel.ts",
   "popup/devour.ts",
   "popup/popup.ts",

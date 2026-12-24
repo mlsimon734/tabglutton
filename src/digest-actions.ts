@@ -173,8 +173,7 @@ export class DigestActions {
    * Move rows. A row a close already took (and whose tab is still gone) is
    * locked: moving it would describe something that already happened as
    * something that has not, so it is left where it is and the rest move.
-   * Unticking a close row is this same move, to could-not-read; ticking it
-   * again returns it to the agent's fate. `moved` counts the rows whose
+   * A null fate returns a row to the agent's. `moved` counts the rows whose
    * section changed.
    */
   private async setFate(msg: DigestSetFateMessage): Promise<{ ok: boolean; moved: number }> {

@@ -4,6 +4,19 @@ All notable changes to Tabglutton are documented here.
 
 ## [0.5.6](https://github.com/mlsimon734/tabglutton/compare/v0.5.5...v0.5.6) (unreleased)
 
+### Features
+
+- **Drag a digest row to another section.** Pick up a row and drop it on any section you can
+  see. While you drag, the sections you cannot see wait as small buckets to the right of the
+  list, level with the row, so you never have to scroll with a row in hand. Holding a row still shows them
+  too. Escape puts the row back, and the message after a drop has Undo. It works when the
+  digest is grouped by site or topic as well.
+
+### Changes
+
+- **Close rows in a digest have no checkbox.** Drag the row to Leave open, or press `5`; `4`
+  puts it back in Close. The `x` key, which ticked the box, does nothing in the digest now.
+
 ### Bug Fixes
 
 - **An agent's reads no longer time out in batches.** A page stuck loading used to hold its
