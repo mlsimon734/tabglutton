@@ -69,6 +69,7 @@ import type { NormalizeOpts } from "./normalize.js";
 import { isPdfUrl, tabExportSource, urlPaperSource } from "./paper-source.js";
 import { abstractPageRead } from "./landing-page.js";
 import { getFilePlatformOnce } from "./platform.js";
+import { isPlaceholderReading, readWhenSettled } from "./read-settle.js";
 import { createTaskQueue, delay } from "./serialize.js";
 import type { ZoteroSaveReceipt } from "./zotero.js";
 import type { ZoteroCitation } from "./zotero-item.js";
@@ -133,6 +134,8 @@ export interface BridgeExtractResult {
    * comment records where a divergence between the two actually fails.
    */
   guarded?: ThinClipVerdict & { payload: ClipPayload };
+  /** Age of the document that was read; see `src/read-settle.ts`. */
+  documentAgeMs?: number;
 }
 
 export interface BridgeMethodDeps {
@@ -140,9 +143,15 @@ export interface BridgeMethodDeps {
   /**
    * Extract the tab through Defuddle WITHOUT waking it. Waking is its own
    * explicitly-gated act (`tabs_load`), so reading never navigates as a side
-   * effect — a discarded tab is reported as discarded instead.
+   * effect — a discarded tab is reported as discarded instead. `deadline` is
+   * epoch ms, and covers any wait for the page or for other reads.
    */
-  extract: (tabId: number) => Promise<BridgeExtractResult>;
+  extract: (tabId: number, deadline: number) => Promise<BridgeExtractResult>;
+  /**
+   * What a read finally saw of a page, once per read: attempts made while the
+   * page was still rendering are not the page's own voice.
+   */
+  recordRead: (tabId: number, payload: ClipPayload) => void;
   /** Reload a discarded tab and resolve once it is loaded. Backs `tabs_load`. */
   load: (tabId: number, timeoutMs: number) => Promise<void>;
   openObsidianUrl: (url: string) => Promise<void>;
@@ -188,6 +197,12 @@ const TAB_LOAD_TIMEOUT_MS = 20_000;
  * twenty pages simultaneously would spend exactly what the discarder saved.
  */
 const TABS_LOAD_CONCURRENCY = 3;
+
+/**
+ * One read's whole budget, under BRIDGE_REQUEST_TIMEOUT_MS so that the agent is
+ * told what went wrong with the page instead of that Gullet stopped waiting.
+ */
+const TAB_READ_DEADLINE_MS = 40_000;
 
 /**
  * Gecko was observed rejecting the first script injection after `tabs_load`
@@ -627,13 +642,25 @@ export class BridgeMethodRunner {
    * refusing would cost an agent every legitimately short page — a
    * one-paragraph issue, a link post, a docs page that is mostly code — with no
    * override, in order to withhold text the agent can judge for itself. It takes
-   * the text and the label instead.
+   * the text and the label instead. The one thing it refuses is a page with no
+   * text of its own, only a blank or a notice about JavaScript.
    */
   private thinRead(
     guarded: ThinClipVerdict & { payload: ClipPayload },
     refuseThin: boolean,
   ): { payload: ClipPayload; guarded: ThinClipVerdict } {
     if (refuseThin) fail(guarded.reason, guarded.message);
+    // Not a short page but none at all, so there is no text to judge. Whatever
+    // stood in its place is quoted, so nothing is withheld.
+    if (isPlaceholderReading(guarded)) {
+      const shown = guarded.payload.markdown.replace(/\s+/g, " ").trim().slice(0, 200);
+      fail(
+        "extract-failed",
+        shown
+          ? `The page never rendered its content. All it showed was a notice about JavaScript: "${shown}". Open the tab to see what it needs.`
+          : "The page has loaded but shows no readable text. It may not have rendered yet, or it may have none; open the tab to see.",
+      );
+    }
     return { payload: guarded.payload, guarded };
   }
 
@@ -647,7 +674,18 @@ export class BridgeMethodRunner {
     { refuseThin }: { refuseThin: boolean },
   ): Promise<{ payload: ClipPayload; guarded?: ThinClipVerdict }> {
     const tab = await this.loadedTab(tabId);
-    let result = await this.deps.extract(tabId);
+    const deadline = Date.now() + TAB_READ_DEADLINE_MS;
+    const read = async (): Promise<BridgeExtractResult> => {
+      const reading = await readWhenSettled(
+        () => this.deps.extract(tabId, deadline),
+        deadline,
+        delay,
+      );
+      const payload = reading.payload ?? reading.guarded?.payload;
+      if (payload) this.deps.recordRead(tabId, payload);
+      return reading;
+    };
+    let result = await read();
     // Ahead of everything below, because none of it applies: the injection ran
     // and the page answered, so site access is plainly held and there is no
     // second document arriving to make a retry worth its 250ms. Both of those
@@ -671,7 +709,7 @@ export class BridgeMethodRunner {
       // those causes is a page that will never be readable.
       if (isNoInjectionTargetError(result.error)) {
         await delay(TRANSIENT_EXTRACT_RETRY_MS);
-        result = await this.deps.extract(tabId);
+        result = await read();
         // The retry goes through the same guard, and this is the likeliest way
         // to meet one: a challenge swapping documents is exactly what makes the
         // first attempt report no injection target. Checked again rather than
