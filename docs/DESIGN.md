@@ -282,7 +282,11 @@ takes the fill; in the full view Dedup is never filled.
   `--muted-soft` / hairline, so Close is not red. **Two voices, visibly apart:** upright text and
   images are the page's own (recorded by the extension), italic text behind a dashed rule
   labelled "Agent" is the agent's claim; a quote that only repeats the description is not
-  shown. Compact rows pop B's hover card (`.dk-peek`) after 350ms, never on the focused row,
+  shown. **The line that will be written is a third voice, the user's:** in the pane a Note or
+  Track row shows it with the note's name (`.dk-note`), and `e` or a click turns both into
+  fields in place, Enter keeps and Escape drops. The section's button says what it will do:
+  **Write and close** / **Write and move to top** while a line is pending, plain **Close** /
+  **Move to top** when none is. A failed line says why on its row (`.st-failed`). Compact rows pop B's hover card (`.dk-peek`) after 350ms, never on the focused row,
   below the desk width, or without a hover pointer. A missing image is the favicon tile, not
   a blank. Fate sections reuse `.section-head`; **Move to top** is `.primary` (the only fill
   on the page), **Close n** `.danger`, and after an action the head carries the result line

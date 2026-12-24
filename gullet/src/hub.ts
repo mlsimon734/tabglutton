@@ -14,6 +14,7 @@ import {
   BRIDGE_PROBE_BODY_PREFIX,
   BRIDGE_PROTO,
   bridgeRequestTimeoutMs,
+  GULLET_CAPABILITIES,
   BridgeRequestError,
   compareGulletVersions,
   deriveProof,
@@ -131,6 +132,9 @@ interface Connection extends ConnectionSummary {
   awaitingPong: boolean;
 }
 
+/** Answers one browser request, or rejects with what to tell it. `method` is as it arrived. */
+export type BrowserServer = (method: unknown, params: unknown) => Promise<unknown>;
+
 export interface HubOptions {
   port: number;
   token: string;
@@ -150,6 +154,11 @@ export interface HubOptions {
   version?: string;
   /** Sessions crossed into or out of zero. The detached runner's idle clock. */
   onSessionsChange?: (count: number) => void;
+  /**
+   * Serve what a browser asks of Gullet (`BRIDGE_HUB_METHODS`). Absent, the hub
+   * advertises nothing and refuses every such request.
+   */
+  serveBrowser?: BrowserServer;
   /** A newer peer asked us to stand aside; the runner exits on this. */
   onRetire?: () => void;
 }
@@ -476,6 +485,9 @@ export class Hub {
         }
         return;
       }
+      case "request":
+        await this.serveBrowser(ws, msg.id, msg.method, msg.params);
+        return;
       case "ping":
         this.send(ws, { type: "pong", t: msg.t });
         return;
@@ -484,6 +496,22 @@ export class Hub {
         return;
       default:
         return;
+    }
+  }
+
+  /** Only ever reached by a connection that proved the token as a browser. */
+  private async serveBrowser(
+    ws: Bun.ServerWebSocket<SocketData>,
+    id: string,
+    method: unknown,
+    params: unknown,
+  ): Promise<void> {
+    try {
+      const serve = this.options.serveBrowser;
+      if (!serve) throw new BridgeRequestError("unsupported", "This Gullet serves no requests.");
+      this.send(ws, { type: "response", id, result: await serve(method, params) });
+    } catch (err) {
+      this.send(ws, { type: "response", id, error: toBridgeError(err) });
     }
   }
 
@@ -622,6 +650,7 @@ export class Hub {
       // an ack, and an ack minted here is worthless anywhere else.
       proof: await deriveProof(this.options.token, nonce, "server", this.port),
       sessions: this.sessions,
+      ...(this.options.serveBrowser ? { capabilities: [...GULLET_CAPABILITIES] } : {}),
     });
   }
 

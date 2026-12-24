@@ -11,6 +11,8 @@ import {
   freshDigest,
   isSenderPage,
   lineLeftBehind,
+  lineToRemove,
+  lineToWrite,
   migrateV1Fate,
   noteSourceFor,
   observeReport,
@@ -20,13 +22,16 @@ import {
   resolveDigestItems,
   retainDigests,
   routeGate,
-  routesDue,
   sectionAction,
   summarizeDigest,
   waitingDigests,
   moveUndoState,
   withClose,
   withMove,
+  wantedLine,
+  withLineResults,
+  withLinesTried,
+  withoutLineFailure,
   withRoutes,
   DIGEST_FRESH_MS,
   DIGEST_STORE_VERSION,
@@ -591,20 +596,113 @@ describe("isSenderPage", () => {
 describe("routes", () => {
   const written = { state: "written" as const, file: "Routes/LLM evals.md", at: 5 };
 
-  test("the gate: a note row needs its own written line, a readwise row the agent's claim", () => {
-    expect(routeGate({ fate: "note", route: written })).toBeNull();
-    expect(routeGate({ fate: "note" })).toBe("no-line");
-    expect(routeGate({ fate: "note", route: { state: "failed", reason: "off", at: 5 } })).toBe(
+  const gate = (extra: Partial<DigestItemRecord>) => routeGate(rec(1, "https://a.test/", extra));
+
+  test("the gate: a note row needs its own current line, a readwise row the agent's claim", () => {
+    expect(gate({ fate: "note", topic: "T", route: written })).toBeNull();
+    expect(gate({ fate: "note" })).toBe("no-line");
+    expect(gate({ fate: "note", route: { state: "failed", reason: "off", at: 5 } })).toBe(
       "line-failed",
     );
     // A tracker line does not vouch for a row moved into Note.
-    expect(routeGate({ fate: "track", userFate: "note", route: written })).toBe("no-line");
-    expect(routeGate({ fate: "close", userFate: "note" })).toBe("no-line");
-    expect(routeGate({ fate: "readwise", readwise: "saved" })).toBeNull();
-    expect(routeGate({ fate: "readwise" })).toBe("not-saved");
-    expect(routeGate({ fate: "close", userFate: "readwise" })).toBe("not-saved");
-    expect(routeGate({ fate: "note", userFate: "close" })).toBeNull();
-    expect(routeGate({ fate: "track" })).toBeNull();
+    expect(gate({ fate: "track", userFate: "note", route: written })).toBe("no-line");
+    expect(gate({ fate: "close", userFate: "note" })).toBe("no-line");
+    // Nor does a line that says something else than the row does now.
+    expect(gate({ fate: "note", topic: "T", route: written, userLine: { text: "mine" } })).toBe(
+      "no-line",
+    );
+    expect(gate({ fate: "readwise", readwise: "saved" })).toBeNull();
+    expect(gate({ fate: "readwise" })).toBe("not-saved");
+    expect(gate({ fate: "close", userFate: "readwise" })).toBe("not-saved");
+    expect(gate({ fate: "note", userFate: "close" })).toBeNull();
+    expect(gate({ fate: "track" })).toBeNull();
+  });
+
+  test("a moved-in row gets a line in the user's words, and closes on it", () => {
+    const moved = rec(1, "https://a.test/", { userFate: "note", userLine: { text: "mine" } });
+    expect(wantedLine(moved)).toMatchObject({ fate: "note", reason: "mine", topic: "Inbox" });
+    const change = lineToWrite(moved, 0);
+    expect(change?.was).toEqual([]);
+    const done = withLineResults(
+      record([moved]),
+      [change!],
+      [{ index: 0, state: "written", file: "Routes/Inbox.md" }],
+      9,
+    );
+    expect(routeGate(done.items[0]!)).toBeNull();
+    expect(lineToWrite(done.items[0]!, 0)).toBeNull();
+    // Out again: the line it wrote is what is taken out.
+    expect(lineToRemove({ ...done.items[0]!, userFate: "close" }, 0)).toEqual({
+      index: 0,
+      want: null,
+      was: [change!.want!],
+    });
+  });
+
+  test("a line asked for and never answered is known of afterwards", () => {
+    const r = record([rec(1, "https://a.test/", { fate: "note", topic: "T" })]);
+    const change = lineToWrite(r.items[0]!, 0)!;
+    const asked = withLinesTried(r, [change]);
+    const lost = withLineResults(asked, [change], [], 9).items[0]!;
+    expect(lost.route).toEqual({ state: "failed", reason: "no-answer", at: 9 });
+    const edited = { ...lost, userLine: { text: "mine" } };
+    expect(lineToWrite(edited, 0)?.was).toEqual([change.want!]);
+    expect(lineToRemove({ ...lost, userFate: "close" }, 0)?.was).toEqual([change.want!]);
+    // A request that never left cannot have written anything.
+    const offline = withLineResults(
+      asked,
+      [change],
+      [{ index: 0, state: "failed", reason: "offline" }],
+      9,
+    ).items[0]!;
+    expect(offline.lineTried).toBeUndefined();
+    expect(lineToRemove({ ...offline, userFate: "close" }, 0)).toBeNull();
+  });
+
+  test("a failed change keeps the line that is on disk, and says why", () => {
+    const item = rec(1, "https://a.test/", {
+      fate: "note",
+      topic: "T",
+      route: written,
+      userLine: { text: "mine" },
+    });
+    const change = lineToWrite(item, 0)!;
+    // Written before 0.6.0: the agent's own line is what is on disk.
+    expect(change.was).toMatchObject([{ fate: "note", topic: "T", reason: item.reason }]);
+    const kept = withLineResults(
+      record([item]),
+      [change],
+      [{ index: 0, state: "failed", reason: "edited" }],
+      9,
+    ).items[0]!;
+    expect(kept.route).toEqual({ ...written, problem: "edited" });
+    expect(routeGate(kept)).toBe("line-failed");
+    expect(withoutLineFailure(kept).route).toEqual(written);
+  });
+
+  test("the user's line and Gullet's bookkeeping survive the store and never reach the report", () => {
+    const item = rec(1, "https://a.test/", {
+      fate: "note",
+      topic: "T",
+      userLine: { text: "mine", topic: "Mine" },
+    });
+    const change = lineToWrite(item, 0)!;
+    const r = withLinesTried(record([item]), [change]);
+    const done = withLineResults(
+      r,
+      [change],
+      [{ index: 0, state: "written", file: "Routes/Mine.md" }],
+      9,
+    );
+    for (const stored of [r, done]) {
+      expect(
+        parseDigestStore(JSON.parse(JSON.stringify({ v: 2, digests: [stored] }))).digests,
+      ).toEqual([stored]);
+    }
+    expect(noteSourceFor(r).items[0]).not.toHaveProperty("userLine");
+    expect(noteSourceFor(r).items[0]).not.toHaveProperty("lineTried");
+    const bad = { ...r, items: [{ ...r.items[0]!, userLine: { topic: "a/b" } }] };
+    expect(parseDigestStore({ v: 2, digests: [bad] }).digests).toEqual([]);
   });
 
   test("each section plans its own action behind the gate; track never closes", () => {
@@ -638,7 +736,6 @@ describe("routes", () => {
       rec(2, "https://b.test/", { fate: "track" }),
       rec(3, "https://c.test/"),
     ]);
-    expect(routesDue(r)).toEqual([0, 1]);
     const next = withRoutes(
       r,
       [
@@ -657,17 +754,16 @@ describe("routes", () => {
     });
     expect(next.items[1]?.route).toEqual({ state: "failed", reason: "no-vault", at: 7 });
     expect(next.items[2]?.route).toBeUndefined();
-    expect(routesDue(next)).toEqual([1]);
     const kept = withRoutes(next, [{ index: 0, state: "failed", reason: "write-error" }], 8);
     expect(kept.items[0]?.route?.state).toBe("written");
   });
 
   test("a row moved out of its routed fate reports the line it left behind", () => {
-    expect(lineLeftBehind({ fate: "note", userFate: "close", route: written })).toBe(
-      "Routes/LLM evals.md",
-    );
-    expect(lineLeftBehind({ fate: "note", route: written })).toBeNull();
-    expect(lineLeftBehind({ fate: "note", userFate: "close" })).toBeNull();
+    const left = (extra: Partial<DigestItemRecord>) =>
+      lineLeftBehind(rec(1, "https://a.test/", { fate: "note", ...extra }));
+    expect(left({ userFate: "close", route: written })).toBe("Routes/LLM evals.md");
+    expect(left({ route: written })).toBeNull();
+    expect(left({ userFate: "close" })).toBeNull();
   });
 
   test("the view carries the gate, the route, and each section's own latest close", () => {

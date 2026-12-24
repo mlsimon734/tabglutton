@@ -180,15 +180,20 @@ at all, which is the way to keep digests when clips go to the download folder:
 }
 ```
 
-A digest's routes are written the same way. For every `note` item Gullet appends one line to
-the topic note the agent named (`Routes/<topic>.md`, created if it is new), and for every
-`track` item one line to the tracker note (`Routes/Tracker.md`): a link to the page and the
-agent's one-line reason, a checkbox for "to try" and for tracked items (with the due date),
-and a block id such as `^tg-0123456789ab-4` that lets a re-sent report find its own line and
-append nothing. Lines are built from the report's checked fields with every markup character
+A digest's lines go to the same vault, but only after you approve them. In the Digest panel
+you can edit each line and the note it goes to; the section's button then has Gullet write
+them. A Note row's line goes to its topic note (`Routes/<topic>.md`, created if it is new), a
+Track row's to the tracker note (`Routes/Tracker.md`): a link to the page and the one-line
+reason, a checkbox for "to try" and for tracked items (with the due date),
+and a block id such as `^tg-0123456789ab-4` that lets Gullet find its own line again, to
+replace it when you edit it or take it out when you move the row. A line you changed in
+Obsidian is left alone. Lines are built from the report's checked fields with every markup character
 escaped, never from markdown the agent wrote, and a topic that is not a bare note name is
 refused, and so is a `note` topic that is the tracker note's name. Gullet tells the extension which lines it wrote, and a Note row in the Digest panel
-closes only once its line is written. `routes` follows `digestMirror`: `enabled` and `folder`
+closes only once its line is written. Approving needs a running Gullet: the background hub below stays
+up for six hours after your last agent session, and until one runs the rows say so and stay
+open. An extension older than 0.6.0 has no approval step, so for it Gullet still writes the
+lines as the report arrives. `routes` follows `digestMirror`: `enabled` and `folder`
 mean the same, in the same vault, and `tracker` names the tracker note:
 
 ```jsonc

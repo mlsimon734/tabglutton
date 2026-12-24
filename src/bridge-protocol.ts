@@ -287,8 +287,8 @@ export const TABS_LIST_DOMAIN_CAPABILITY = "tabs_list.domain";
 /**
  * `digest_report.routes`: `digest_report` takes the five route fates (`track`,
  * `readwise`, `note`, `close`, `could-not-read`) with `topic`, `try`, `due` and
- * `readwise`, answers `routesDue`, and `digest_mirror` records each line's
- * outcome. An older extension knows four other fates and would store a
+ * `readwise`, answers `routesDue` (always empty since 0.6.0, when lines began
+ * to wait for the user), and `digest_mirror` records each line's outcome. An older extension knows four other fates and would store a
  * close-only report with no route at all.
  */
 export const DIGEST_ROUTES_CAPABILITY = "digest_report.routes";
@@ -297,6 +297,16 @@ export const EXTENSION_CAPABILITIES: readonly string[] = [
   TABS_LIST_DOMAIN_CAPABILITY,
   DIGEST_ROUTES_CAPABILITY,
 ];
+
+/**
+ * What this Gullet serves when the extension asks, advertised on the hello-ack.
+ * The same rule in the other direction: the extension never sends a hub method
+ * the hub did not name, because an older hub drops the frame without answering.
+ *
+ * `digest_lines`: write, replace and remove a digest's lines on the user's
+ * approval. The one hub method, and the only traffic that starts in the browser.
+ */
+export const GULLET_CAPABILITIES: readonly string[] = ["digest_lines"];
 
 export interface ChallengeMessage {
   type: "challenge";
@@ -411,6 +421,8 @@ export interface HelloAckMessage {
    * off against exactly the hubs that need it most.
    */
   sessions?: number;
+  /** The hub's GULLET_CAPABILITIES. Absent means none: an older hub sends no list. */
+  capabilities?: string[];
 }
 
 /**
@@ -446,6 +458,14 @@ export interface RequestMessage {
   params: unknown;
 }
 
+/** The extension asking the hub for something: `RequestMessage` the other way round. */
+export interface HubRequestMessage {
+  type: "request";
+  id: string;
+  method: BridgeHubMethod;
+  params: unknown;
+}
+
 export interface ResponseMessage {
   type: "response";
   id: string;
@@ -468,11 +488,17 @@ export type ServerMessage =
   | HelloAckMessage
   | HelloErrorMessage
   | RequestMessage
+  | ResponseMessage
   | SessionsMessage
   | PingMessage
   | PongMessage;
 
-export type ClientMessage = HelloMessage | ResponseMessage | PingMessage | PongMessage;
+export type ClientMessage =
+  | HelloMessage
+  | HubRequestMessage
+  | ResponseMessage
+  | PingMessage
+  | PongMessage;
 
 export type BridgeMessage = ServerMessage | ClientMessage;
 
@@ -609,6 +635,13 @@ export function isBridgeWireMethod(value: unknown): value is BridgeWireMethod {
     (typeof value === "string" && (BRIDGE_SIDECAR_METHODS as readonly string[]).includes(value))
   );
 }
+
+/**
+ * Methods the hub serves to the extension, and to nothing else: a peer's frames
+ * go to another parser, and none of these is an agent tool.
+ */
+export const BRIDGE_HUB_METHODS = ["digest_lines"] as const;
+export type BridgeHubMethod = (typeof BRIDGE_HUB_METHODS)[number];
 
 /**
  * How well a page's filing is known, for a page the extension remembers filing.
@@ -1359,7 +1392,7 @@ export interface DigestReportItem {
   readwise?: "saved";
 }
 
-/** Why Gullet could not write an item's line. A closed set: it is stored and shown. */
+/** Why an item's line was not written. A closed set: it is stored and shown. */
 export const DIGEST_ROUTE_FAILURES = [
   /** `routes.enabled` is false in Gullet's config. */
   "off",
@@ -1369,6 +1402,19 @@ export const DIGEST_ROUTE_FAILURES = [
   "outside-folder",
   /** The file system refused the write. */
   "write-error",
+  /** The line is on disk and no longer reads as Tabglutton wrote it, so it is the user's now. */
+  "edited",
+  /** The topic names the tracker note, where only track lines go. */
+  "tracker-topic",
+  // The rest are the extension's own: the request never got an answer.
+  /** The agent bridge is switched off. */
+  "bridge-off",
+  /** No Gullet is connected. */
+  "offline",
+  /** The connected Gullet cannot write on approval. */
+  "outdated",
+  /** Gullet was asked and did not answer. The line may or may not be on disk. */
+  "no-answer",
 ] as const;
 export type DigestRouteFailure = (typeof DIGEST_ROUTE_FAILURES)[number];
 
@@ -1378,13 +1424,59 @@ export type DigestRouteFailure = (typeof DIGEST_ROUTE_FAILURES)[number];
  * note for this line — a new topic. Absent on an item: never attempted.
  */
 export type DigestRoute =
-  | { state: "written"; file: string; created?: true; at: number }
+  | {
+      state: "written";
+      file: string;
+      created?: true;
+      at: number;
+      /**
+       * The line as it was written. Absent on one written before 0.6.0, which
+       * is the agent's own line for the agent's fate.
+       */
+      wrote?: DigestLineItem;
+      /** Why the latest attempt to change or remove it did not. */
+      problem?: DigestRouteFailure;
+    }
   | { state: "failed"; reason: DigestRouteFailure; at: number };
 
 /** One line's outcome, as Gullet reports it over `digest_mirror`. */
 export type DigestLineOutcome =
   | { index: number; state: "written"; file: string; created?: true }
   | { index: number; state: "failed"; reason: DigestRouteFailure };
+
+/** What a line is made of: the fields `routeLine` prints, and the fate that picks its note. */
+export interface DigestLineItem {
+  fate: "note" | "track";
+  url: string;
+  title: string;
+  reason: string;
+  /** `note` only, and required there: the note the line goes to. */
+  topic?: string;
+  try?: true;
+  due?: string;
+}
+
+/**
+ * One line to change. `want` is the line as approved, or null to take it out.
+ * `was` is every form it may have on disk: a line that reads otherwise was
+ * edited by the user, and is never touched.
+ */
+export interface DigestLineChange {
+  index: number;
+  want: DigestLineItem | null;
+  was: DigestLineItem[];
+}
+
+/** Extension → hub, once the user has approved: see `BRIDGE_HUB_METHODS`. */
+export interface DigestLinesParams {
+  digestId: string;
+  /** As `DigestReportResult.vault`. */
+  vault?: string;
+  lines: DigestLineChange[];
+}
+
+/** `removed`: no line of ours for this item is on disk any more. */
+export type DigestLineResult = DigestLineOutcome | { index: number; state: "removed" };
 
 /**
  * Who wrote the report, as Gullet heard it from the MCP client's own
@@ -1446,8 +1538,10 @@ export interface DigestReportResult {
   unmatched?: number[];
   mirror: DigestMirrorState;
   /**
-   * Indices of the `note` and `track` items whose line is not yet written, so
-   * a re-sent report retries only those. Gullet strips it with `note`.
+   * Always empty since 0.6.0: lines wait for the user's approval and are asked
+   * for with `digest_lines`. An older extension lists the `note` and `track`
+   * items to write at once, which Gullet still does for it; an older Gullet
+   * reads the empty list and writes nothing unreviewed. Gullet strips it.
    */
   routesDue: number[];
   /**
@@ -1472,7 +1566,7 @@ export function digestCounts(
 
 /** What `digest_report` tells the agent to tell the user. */
 export const DIGEST_REPORT_NEXT =
-  "The digest is in Tabglutton's full view, under Digest (the popup offers Review digest). Nothing was moved or closed: the user decides from there.";
+  "The digest is in Tabglutton's full view, under Digest (the popup offers Review digest). Nothing was moved, closed or written to a topic or tracker note: the user edits and approves the lines there.";
 
 /**
  * Gullet → extension: what became of the note (`state`, see
@@ -1816,8 +1910,9 @@ function digestUrl(
   key: string,
   where: string,
   required: boolean,
+  max: number = DIGEST_LIMITS.url,
 ): string | undefined {
-  const value = digestString(obj, key, where, DIGEST_LIMITS.url, required);
+  const value = digestString(obj, key, where, max, required);
   if (value === undefined) return undefined;
   let parsed: URL;
   try {
@@ -2026,6 +2121,88 @@ export function parseDigestReportParams(raw: unknown): DigestReportParams {
     };
   }
   return params;
+}
+
+/** Room for a tab's own URL, which replaces a clipped one and is not held to the report's limit. */
+const LINE_URL_MAX = 32_768;
+
+function parseLineItem(raw: unknown, where: string): DigestLineItem {
+  const obj = asRecord(raw);
+  if (!obj) badRequest(`${where} must be an object`);
+  const fate = obj.fate;
+  if (fate !== "note" && fate !== "track") badRequest(`${where}.fate must be note or track`);
+  const url = digestUrl(obj, "url", where, true, LINE_URL_MAX) as string;
+  const title = digestString(obj, "title", where, DIGEST_LIMITS.title, true) as string;
+  const reason = digestString(obj, "reason", where, DIGEST_LIMITS.reason, true) as string;
+  const { topic, due } = obj;
+  if (fate === "note") {
+    const problem = typeof topic === "string" ? digestTopicProblem(topic) : "must be a string";
+    if (problem) badRequest(`${where}.topic ${problem}`);
+  }
+  if (due !== undefined && (typeof due !== "string" || !isIsoDate(due))) {
+    badRequest(`${where}.due must be a date written YYYY-MM-DD`);
+  }
+  return {
+    fate,
+    url,
+    title,
+    reason,
+    ...(fate === "note" ? { topic: topic as string } : {}),
+    ...(fate === "note" && obj.try === true ? { try: true as const } : {}),
+    ...(fate === "track" && due !== undefined ? { due } : {}),
+  };
+}
+
+/** Narrow a `digest_lines` request. Gullet's gate, as `parseDigestReportParams` is the extension's. */
+export function parseDigestLinesParams(raw: unknown): DigestLinesParams {
+  const obj = asRecord(raw);
+  if (!obj) badRequest("params must be an object");
+  const { digestId, vault, lines } = obj;
+  if (typeof digestId !== "string" || !/^[0-9a-f]{32}$/.test(digestId)) {
+    badRequest("digestId must be a digest id");
+  }
+  if (vault !== undefined && typeof vault !== "string") badRequest("vault must be a string");
+  if (!Array.isArray(lines) || lines.length === 0 || lines.length > DIGEST_LIMITS.items) {
+    badRequest(`lines must hold 1 to ${DIGEST_LIMITS.items} entries`);
+  }
+  const seen = new Set<number>();
+  return {
+    digestId,
+    ...(vault ? { vault } : {}),
+    lines: lines.map((entry, i): DigestLineChange => {
+      const where = `lines[${i}]`;
+      const line = asRecord(entry);
+      if (!line) badRequest(`${where} must be an object`);
+      const { index, was } = line;
+      if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || seen.has(index)) {
+        badRequest(`${where}.index must be an item index, named once`);
+      }
+      seen.add(index);
+      if (!Array.isArray(was)) badRequest(`${where}.was must be an array`);
+      return {
+        index,
+        want: line.want === null ? null : parseLineItem(line.want, `${where}.want`),
+        was: was.map((w, n) => parseLineItem(w, `${where}.was[${n}]`)),
+      };
+    }),
+  };
+}
+
+/** Narrow the hub's answer. An entry that does not parse is left out, and its line reads as unanswered. */
+export function parseDigestLineResults(raw: unknown): DigestLineResult[] {
+  const lines = asRecord(raw)?.lines;
+  if (!Array.isArray(lines)) return [];
+  return lines.flatMap((entry, i): DigestLineResult[] => {
+    const obj = asRecord(entry);
+    if (obj?.state === "removed" && Number.isInteger(obj.index)) {
+      return [{ index: obj.index as number, state: "removed" }];
+    }
+    try {
+      return [parseLineOutcome(entry, i)];
+    } catch {
+      return [];
+    }
+  });
 }
 
 function parseLineOutcome(raw: unknown, i: number): DigestLineOutcome {

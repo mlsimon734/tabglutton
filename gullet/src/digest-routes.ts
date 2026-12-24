@@ -1,7 +1,9 @@
 // A digest's routes on disk: one line per `note` item in the running note its
-// `topic` names, and one per `track` item in the tracker note, appended by
-// Gullet once the extension has accepted the report (docs/ROADMAP.md bet 3:
-// the agent proposes, Gullet writes, the panel shows the line).
+// `topic` names, and one per `track` item in the tracker note.
+//
+// Since 0.6.0 the user approves each line first, and `digest-lines.ts` writes
+// it. This file holds what a line looks like and where it goes, and the append
+// that follows a report from an older extension, which still asks for one.
 //
 // The digest mirror is the pattern (`digest-mirror.ts`): the lines are
 // generated from the parsed, sanitized fields the extension stored, never from
@@ -64,7 +66,7 @@ export interface DigestRoutesFs extends DigestMirrorFs {
   append: (path: string, text: string) => Promise<void>;
 }
 
-const nodeRoutesFs: DigestRoutesFs = {
+export const nodeRoutesFs: DigestRoutesFs = {
   ...nodeFs,
   append: (path, text) => appendFile(path, text, "utf8"),
 };
@@ -94,7 +96,7 @@ export function routeLine(item: DigestNoteItem, digestId: string, index: number)
  * Whether two note names are one file. The default file systems on macOS and
  * Windows ignore case, so `tracker` and `Tracker` are the same note there.
  */
-function sameNoteName(a: string, b: string): boolean {
+export function sameNoteName(a: string, b: string): boolean {
   return a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
 }
 

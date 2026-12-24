@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import type { DigestLineChange } from "../src/bridge-protocol.js";
 import type { CloseOutcome } from "../src/tab-close.js";
 import {
   DIGESTS_KEY,
@@ -82,6 +83,8 @@ interface Harness {
   live: LiveTab[];
   log: UndoBatch[];
   closed: number[][];
+  /** Requests for lines, as Gullet got them. */
+  asked: DigestLineChange[][];
   moves: Array<[number, number[]]>;
   restored: TabPosition[][];
 }
@@ -91,6 +94,7 @@ function harness(live: LiveTab[], overrides: Partial<DigestActionDeps> = {}): Ha
     live,
     log: [],
     closed: [],
+    asked: [],
     moves: [],
     restored: [],
     deps: undefined as never,
@@ -143,6 +147,17 @@ function harness(live: LiveTab[], overrides: Partial<DigestActionDeps> = {}): Ha
     restoreOrder: async (from) => {
       h.restored.push(from);
       return { restored: from.length, skipped: 0 };
+    },
+    writeLines: async ({ lines }) => {
+      h.asked.push(lines);
+      return {
+        ok: true,
+        lines: lines.map(({ index, want }) =>
+          want
+            ? { index, state: "written", file: `Routes/${want.topic ?? "Tracker"}.md` }
+            : { index, state: "removed" },
+        ),
+      };
     },
     pageFacts: async () => [],
     focusTab: async () => {},
@@ -450,36 +465,137 @@ describe("digest actions", () => {
     expect(writes).toBe(0);
   });
 
-  test("a Note close takes only rows whose line Gullet wrote, and is its section's own", async () => {
-    const line = { state: "written" as const, file: "Routes/T.md", at: 1 };
+  const note = (id: number, url: string, extra: Partial<DigestItemRecord> = {}) => ({
+    ...item(id, url, "note"),
+    topic: "T",
+    ...extra,
+  });
+  const abc = () => ["a", "b", "c"].map((n, i) => tab(i + 1, `https://${n}.test/`));
+
+  test("the Note press writes its rows' lines, then closes the ones it wrote", async () => {
     seed([
-      { ...item(1, "https://a.test/", "note"), topic: "T", route: line },
-      { ...item(2, "https://b.test/", "note"), topic: "T" },
-      item(3, "https://c.test/", "close"),
+      note(1, "https://a.test/", { userLine: { text: "my words" } }),
+      // Moved in, with no topic of its own.
+      { ...item(2, "https://b.test/", "close"), userFate: "note" },
+      // Moved out before anything was written.
+      note(3, "https://c.test/", { userFate: "could-not-read" }),
     ]);
-    const h = harness([
-      tab(1, "https://a.test/"),
-      tab(2, "https://b.test/"),
-      tab(3, "https://c.test/"),
-    ]);
+    const h = harness(abc());
     const actions = new DigestActions(h.deps);
     const res = await actions.act(ID, "note");
-    expect(res).toMatchObject({
-      ok: true,
-      fate: "note",
-      action: "close",
-      done: 1,
-      outcomes: [
-        { index: 0, outcome: "closed" },
-        { index: 1, outcome: "no-line" },
-      ],
-    });
-    expect(h.closed).toEqual([[1]]);
-    expect(stored().closes[0]?.fate).toBe("note");
+    expect(res).toMatchObject({ ok: true, done: 2, lines: { written: 2, failed: 0 } });
+    expect(h.asked).toHaveLength(1);
+    expect(h.asked[0]?.map((c) => [c.index, c.want?.reason, c.want?.topic])).toEqual([
+      [0, "my words", "T"],
+      [1, "r", "Inbox"],
+    ]);
+    expect(h.closed).toEqual([[1, 2]]);
+    expect(stored().closes[0]).toMatchObject({ fate: "note", wrote: 2 });
     const got = (await actions.handle({ type: "get-digests", view: true })) as {
       view: { undo: { fate: string } | null };
     };
     expect(got.view.undo?.fate).toBe("note");
+  });
+
+  test("a row whose line failed keeps its tab, and the next press asks again", async () => {
+    seed([note(1, "https://a.test/"), note(2, "https://b.test/")]);
+    const h = harness(abc(), {
+      writeLines: async () => ({
+        ok: true,
+        lines: [
+          { index: 0, state: "written", file: "Routes/T.md" },
+          { index: 1, state: "failed", reason: "write-error" },
+        ],
+      }),
+    });
+    const res = await new DigestActions(h.deps).act(ID, "note");
+    expect(res).toMatchObject({
+      done: 1,
+      lines: { written: 1, failed: 1, reason: "write-error" },
+      outcomes: [
+        { index: 0, outcome: "closed" },
+        { index: 1, outcome: "line-failed" },
+      ],
+    });
+    expect(h.closed).toEqual([[1]]);
+    const again = harness(h.live);
+    await new DigestActions(again.deps).act(ID, "note");
+    expect(again.asked[0]?.map((c) => c.index)).toEqual([1]);
+    expect(again.closed).toEqual([[2]]);
+  });
+
+  test("with Gullet away or too old, nothing closes and every row says why", async () => {
+    for (const reason of ["offline", "outdated", "bridge-off", "no-answer"] as const) {
+      seed([note(1, "https://a.test/")]);
+      const h = harness(abc(), { writeLines: async () => ({ ok: false, reason }) });
+      const res = await new DigestActions(h.deps).act(ID, "note");
+      expect(res).toMatchObject({ ok: true, done: 0, lines: { written: 0, failed: 1, reason } });
+      expect(h.closed).toEqual([]);
+      expect(stored().items[0]?.route).toMatchObject({ state: "failed", reason });
+    }
+  });
+
+  test("a row edited while its line was being written is not closed on the old words", async () => {
+    seed([note(1, "https://a.test/")]);
+    const h = harness(abc());
+    const write = h.deps.writeLines;
+    const actions = new DigestActions({
+      ...h.deps,
+      writeLines: async (req) => {
+        await actions.handle({ type: "digest-edit-line", digestId: ID, index: 0, text: "later" });
+        return write(req);
+      },
+    });
+    expect(await actions.act(ID, "note")).toMatchObject({ done: 0 });
+    expect(h.closed).toEqual([]);
+  });
+
+  test("Track writes its lines and moves its tabs whether or not they landed", async () => {
+    seed([item(1, "https://a.test/", "track")]);
+    const h = harness(abc(), { writeLines: async () => ({ ok: false, reason: "offline" }) });
+    const res = await new DigestActions(h.deps).act(ID, "track");
+    expect(res).toMatchObject({ done: 1, lines: { failed: 1, reason: "offline" } });
+    expect(h.moves).toEqual([[1, [1]]]);
+  });
+
+  test("moving a row out takes its written line out, and leaves an unwritten one unasked", async () => {
+    const route = { state: "written" as const, file: "Routes/T.md", at: 1 };
+    seed([note(1, "https://a.test/", { route }), note(2, "https://b.test/")]);
+    const h = harness(abc());
+    const actions = new DigestActions(h.deps);
+    await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [0, 1], fate: "close" });
+    await Bun.sleep(5);
+    expect(h.asked).toMatchObject([[{ index: 0, want: null, was: [{ topic: "T", reason: "r" }] }]]);
+    expect(stored().items[0]?.route).toBeUndefined();
+  });
+
+  test("a line that would not leave stays named, and can be tried again", async () => {
+    const route = { state: "written" as const, file: "Routes/T.md", at: 1 };
+    seed([note(1, "https://a.test/", { route, userFate: "close" })]);
+    const h = harness(abc(), { writeLines: async () => ({ ok: false, reason: "offline" }) });
+    const remove = { type: "digest-remove-line" as const, digestId: ID, index: 0 };
+    expect(await new DigestActions(h.deps).handle(remove)).toEqual({ ok: false });
+    expect(stored().items[0]?.route).toMatchObject({ state: "written", problem: "offline" });
+    expect(await new DigestActions(harness(abc()).deps).handle(remove)).toEqual({ ok: true });
+    expect(stored().items[0]?.route).toBeUndefined();
+  });
+
+  test("editing keeps the user's words, writes nothing, and refuses a bad name", async () => {
+    seed([note(1, "https://a.test/"), item(2, "https://b.test/", "close")]);
+    const h = harness(abc());
+    const actions = new DigestActions(h.deps);
+    const edit = (index: number, change: { text?: string | null; topic?: string | null }) =>
+      actions.handle({ type: "digest-edit-line", digestId: ID, index, ...change });
+    expect(await edit(0, { text: " two\nlines ", topic: "Mine" })).toEqual({ ok: true });
+    expect(stored().items[0]?.userLine).toEqual({ text: "two lines", topic: "Mine" });
+    expect(await edit(0, { topic: "a/b" })).toMatchObject({ ok: false });
+    expect(await edit(0, { text: "x".repeat(241) })).toMatchObject({ ok: false });
+    expect(await edit(1, { text: "no line here" })).toMatchObject({ ok: false });
+    expect(stored().items[0]?.userLine).toEqual({ text: "two lines", topic: "Mine" });
+    // The agent's own words, or none, are not an edit.
+    expect(await edit(0, { text: "r", topic: null })).toEqual({ ok: true });
+    expect(stored().items[0]?.userLine).toBeUndefined();
+    expect(h.asked).toEqual([]);
   });
 
   test("Could not read has no action", async () => {

@@ -5,8 +5,8 @@
 // A digest keeps three kinds of fact apart, because later work extends each
 // separately: the agent's claims (`fate`, `reason`, `quote`), what the browser
 // observed when the report arrived (`observed`, `anchor`), and what the user
-// decided (`userFate`, the recorded actions). A fourth, `route`, is what Gullet
-// wrote to disk for the item, recorded only from Gullet's own report.
+// decided (`userFate`, `userLine`, the recorded actions). A fourth, `route`, is
+// what Gullet wrote to disk for the item, recorded only from Gullet's own report.
 
 import {
   asRecord,
@@ -18,13 +18,17 @@ import {
   fateHasLine,
   tabDomain,
   type DigestFate,
+  type DigestLineChange,
+  type DigestLineItem,
   type DigestLineOutcome,
+  type DigestLineResult,
   type DigestMirrorState,
   type DigestNoteItem,
   type DigestNoteSource,
   type DigestReportParams,
   type DigestReporter,
   type DigestRoute,
+  type DigestRouteFailure,
 } from "./bridge-protocol.js";
 import type { DigestReceipt } from "./digest-receipt.js";
 import type { TabPosition } from "./move-to-top.js";
@@ -47,6 +51,15 @@ export const DIGEST_FRESH_MS = 7 * 24 * 60 * 60 * 1000;
 /** Close batches remembered per digest, newest first. The undo log holds the truth. */
 const CLOSE_HISTORY = 5;
 
+/** The note a row moved into Note goes to until the user names one, when the agent gave no topic. */
+export const DEFAULT_NOTE_TOPIC = "Inbox";
+
+/** The user's own words for a row's line. A field left out is the agent's. */
+export interface DigestUserLine {
+  text?: string;
+  topic?: string;
+}
+
 /** What the browser saw of the named tab when the report arrived. */
 export interface DigestObserved {
   /** The named tab was open, on the item's page. */
@@ -68,12 +81,19 @@ export interface DigestItemRecord extends DigestNoteItem {
   observed: DigestObserved;
   /** The user moved the row. `effectiveFate` is this, else the agent's `fate`. */
   userFate?: DigestFate;
+  /** What the user made of the line, kept while the row moves around. */
+  userLine?: DigestUserLine;
   /**
-   * The line Gullet wrote for the agent's `fate` (`note` or `track`), or why it
-   * could not. Absent: not attempted. It belongs to the agent's fate, so it
-   * never vouches for a row the user moved into another routed section.
+   * The line Gullet wrote for this item, or why it could not. Absent: not
+   * attempted. It vouches for the row only while it reads as the row does now
+   * (`lineIsCurrent`).
    */
   route?: DigestRoute;
+  /**
+   * Lines Gullet was asked to write with no answer kept, so each may be on disk.
+   * Recorded before the request goes out; a clear answer empties it.
+   */
+  lineTried?: DigestLineItem[];
 }
 
 /**
@@ -97,7 +117,8 @@ export type DigestItemOutcome =
 
 /**
  * Why a row's route holds it open whatever its tab is doing: a `note` row
- * whose line Gullet has not written (`no-line`) or could not (`line-failed`),
+ * whose line is not on disk as it reads now (`no-line`, or `line-failed` once
+ * Gullet could not write it),
  * and a `readwise` row the agent did not say it saved (`not-saved`).
  */
 export type DigestGate = Extract<DigestItemOutcome, "no-line" | "line-failed" | "not-saved">;
@@ -110,6 +131,8 @@ export interface DigestActionRecord {
   batchId?: string;
   /** The section whose button this was. Absent on a version 1 close: the Close section. */
   fate?: DigestFate;
+  /** Lines written by the same press. */
+  wrote?: number;
   outcomes: Array<{ index: number; outcome: DigestItemOutcome }>;
 }
 
@@ -175,38 +198,176 @@ export function sectionAction(fate: DigestFate): DigestAction | null {
   }
 }
 
+/** The line an item gets under `fate`, in the user's words where they gave any, or null. */
+function lineUnder(
+  item: DigestNoteItem,
+  fate: DigestFate,
+  user: DigestUserLine | undefined,
+): DigestLineItem | null {
+  if (!fateHasLine(fate)) return null;
+  return {
+    fate,
+    url: item.url,
+    title: item.title,
+    reason: user?.text ?? item.reason,
+    ...(fate === "note" ? { topic: user?.topic ?? item.topic ?? DEFAULT_NOTE_TOPIC } : {}),
+    ...(fate === "note" && item.try ? { try: true as const } : {}),
+    ...(fate === "track" && item.due ? { due: item.due } : {}),
+  };
+}
+
+/** The line this row should have where it sits now, or null for a section with none. */
+export function wantedLine(
+  item: DigestNoteItem & Pick<DigestItemRecord, "userFate" | "userLine">,
+): DigestLineItem | null {
+  return lineUnder(item, effectiveFate(item), item.userLine);
+}
+
+/** The line on disk, as it was written. One from before 0.6.0 is the agent's own. */
+function writtenLine(item: DigestItemRecord): DigestLineItem | null {
+  if (item.route?.state !== "written") return null;
+  return item.route.wrote ?? lineUnder(item, item.fate, undefined);
+}
+
+function sameLine(a: DigestLineItem, b: DigestLineItem): boolean {
+  const keys = ["fate", "url", "title", "reason", "topic", "try", "due"] as const;
+  return keys.every((k) => a[k] === b[k]);
+}
+
+/** Whether the row's line is on disk reading exactly as the row does. */
+export function lineIsCurrent(item: DigestItemRecord): boolean {
+  const want = wantedLine(item);
+  const written = writtenLine(item);
+  return want !== null && written !== null && sameLine(want, written);
+}
+
 /**
  * Why the row's route holds it open in the section it sits in, or null. Pure
- * and per row: a `note` row closes only once its own line is written — the
- * agent proposed `note` and Gullet wrote it — and a `readwise` row only on the
- * agent's `saved`. A row the user moved into either has neither, so it stays
- * open, and the gate says why.
+ * and per row: a `note` row closes only once its line is on disk as the user
+ * approved it, whoever put the row in Note, and a `readwise` row only on the
+ * agent's `saved`.
  */
-export function routeGate(
-  item: Pick<DigestItemRecord, "fate" | "userFate" | "route" | "readwise">,
-): DigestGate | null {
+export function routeGate(item: DigestItemRecord): DigestGate | null {
   const fate = effectiveFate(item);
   if (fate === "note") {
-    if (item.fate !== "note" || item.route === undefined) return "no-line";
-    return item.route.state === "written" ? null : "line-failed";
+    if (lineIsCurrent(item)) return null;
+    const route = item.route;
+    const failed = route?.state === "failed" || route?.problem !== undefined;
+    return failed ? "line-failed" : "no-line";
   }
   if (fate === "readwise") return item.readwise === "saved" ? null : "not-saved";
   return null;
 }
 
-/**
- * The line on disk a row has left behind: written for the agent's fate, which
- * the user has since moved the row out of. The line stays where it is — nothing
- * here edits a note — and the panel says so.
- */
-export function lineLeftBehind(
-  item: Pick<DigestItemRecord, "fate" | "userFate" | "route">,
-): string | null {
+/** The file holding a line for a section the user has since moved the row out of, or null. */
+export function lineLeftBehind(item: DigestItemRecord): string | null {
   if (item.route?.state !== "written") return null;
-  return effectiveFate(item) === item.fate ? null : item.route.file;
+  return wantedLine(item) === null ? item.route.file : null;
 }
 
-/** Record Gullet's line outcomes on the items they name. Unknown or unrouted indices are ignored. */
+/** Everything of this item's that may be on disk: what was written, and what was tried. */
+function linesOnDisk(item: DigestItemRecord): DigestLineItem[] {
+  const written = writtenLine(item);
+  return [...(written ? [written] : []), ...(item.lineTried ?? [])];
+}
+
+/** The change that brings one row's line to what it reads now, or null when it is there. */
+export function lineToWrite(item: DigestItemRecord, index: number): DigestLineChange | null {
+  const want = wantedLine(item);
+  if (want === null || lineIsCurrent(item)) return null;
+  return { index, want, was: linesOnDisk(item) };
+}
+
+/**
+ * The change that takes out a line its row has left: moved to a section with no
+ * line, or from Note to Track or back. The new section's line still waits for
+ * the user's approval. Null when nothing of the row's can be on disk.
+ */
+export function lineToRemove(item: DigestItemRecord, index: number): DigestLineChange | null {
+  const was = linesOnDisk(item);
+  const fate = effectiveFate(item);
+  return was.length > 0 && was.every((line) => line.fate !== fate)
+    ? { index, want: null, was }
+    : null;
+}
+
+const LINES_TRIED = 4;
+
+/** Note, before a request goes out, that these lines may reach the disk. */
+export function withLinesTried(
+  record: DigestRecord,
+  changes: readonly DigestLineChange[],
+): DigestRecord {
+  const items = record.items.map((item, index) => {
+    const want = changes.find((c) => c.index === index)?.want;
+    if (!want) return item;
+    const tried = (item.lineTried ?? []).filter((line) => !sameLine(line, want));
+    return { ...item, lineTried: [want, ...tried].slice(0, LINES_TRIED) };
+  });
+  return { ...record, items };
+}
+
+/** Failures that mean the request was never sent, so nothing new can be on disk. */
+const NEVER_SENT: ReadonlySet<DigestRouteFailure> = new Set(["bridge-off", "offline", "outdated"]);
+
+/**
+ * Record what became of `changes`. A change with no result is `no-answer`. A
+ * failure never unwrites a line: it is kept beside it as `problem`.
+ */
+export function withLineResults(
+  record: DigestRecord,
+  changes: readonly DigestLineChange[],
+  results: readonly DigestLineResult[],
+  at: number,
+): DigestRecord {
+  const items = record.items.map((item, index): DigestItemRecord => {
+    const change = changes.find((c) => c.index === index);
+    if (!change) return item;
+    const result = results.find((r) => r.index === index);
+    const { route, lineTried, ...rest } = item;
+    if (result?.state === "removed") return rest;
+    if (result?.state === "written" && change.want) {
+      const created = result.created ? { created: true as const } : {};
+      const wrote = change.want;
+      return { ...rest, route: { state: "written", file: result.file, ...created, at, wrote } };
+    }
+    const reason = result?.state === "failed" ? result.reason : "no-answer";
+    const tried = NEVER_SENT.has(reason)
+      ? change.was.filter((w) => !isWritten(item, w))
+      : lineTried;
+    return {
+      ...rest,
+      ...(tried && tried.length > 0 ? { lineTried: tried } : {}),
+      ...(route?.state === "written"
+        ? // A line that would not leave its old note is only worth a word on a row
+          // that has none of its own now; on another, the new line is what counts.
+          { route: change.want || lineLeftBehind(item) ? { ...route, problem: reason } : route }
+        : change.want
+          ? { route: { state: "failed", reason, at } }
+          : {}),
+    };
+  });
+  return { ...record, items };
+}
+
+function isWritten(item: DigestItemRecord, line: DigestLineItem): boolean {
+  const written = writtenLine(item);
+  return written !== null && sameLine(written, line);
+}
+
+/** An item whose last failure no longer describes it: the row moved, or its line changed. */
+export function withoutLineFailure(item: DigestItemRecord): DigestItemRecord {
+  const { route, ...rest } = item;
+  if (route?.state === "failed") return rest;
+  if (route?.problem === undefined) return item;
+  const { problem: _spent, ...kept } = route;
+  return { ...rest, route: kept };
+}
+
+/**
+ * Record the lines a Gullet before 0.6.0 wrote for the agent's fates. This
+ * extension never asks for one, so it only hears of a line already written.
+ */
 export function withRoutes(
   record: DigestRecord,
   lines: readonly DigestLineOutcome[],
@@ -217,7 +378,7 @@ export function withRoutes(
     if (!line || !fateHasLine(item.fate)) return item;
     // A written line is the fact; a later failure to re-find it (a retry
     // against a moved vault) does not unwrite it.
-    if (item.route?.state === "written" && line.state === "failed") return item;
+    if (item.route?.state === "written") return item;
     const route: DigestRoute =
       line.state === "written"
         ? { state: "written", file: line.file, ...(line.created ? { created: true } : {}), at }
@@ -225,13 +386,6 @@ export function withRoutes(
     return { ...item, route };
   });
   return { ...record, items };
-}
-
-/** The agent's `note` and `track` items whose line is not yet written. */
-export function routesDue(record: Pick<DigestRecord, "items">): number[] {
-  return record.items.flatMap((item, index) =>
-    fateHasLine(item.fate) && item.route?.state !== "written" ? [index] : [],
-  );
 }
 
 export function effectiveFate(item: Pick<DigestItemRecord, "fate" | "userFate">): DigestFate {
@@ -602,7 +756,16 @@ export function noteSourceFor(record: DigestRecord): DigestNoteSource {
     reporter: record.reporter,
     sitting: record.sitting,
     items: record.items.map(
-      ({ tabIdHint: _t, anchor: _a, observed: _o, userFate: _u, route: _r, ...claims }) => claims,
+      ({
+        tabIdHint: _t,
+        anchor: _a,
+        observed: _o,
+        userFate: _u,
+        userLine: _l,
+        route: _r,
+        lineTried: _d,
+        ...claims
+      }) => claims,
     ),
   };
 }
@@ -629,16 +792,40 @@ const OUTCOMES: ReadonlySet<string> = new Set([
   "not-saved",
 ]);
 
+const isRouteFailure = (v: unknown): v is DigestRouteFailure =>
+  isStr(v) && (DIGEST_ROUTE_FAILURES as readonly string[]).includes(v);
+
+const isTopic = (v: unknown): boolean => isStr(v) && digestTopicProblem(v) === null;
+
+function isLine(value: unknown): value is DigestLineItem {
+  const o = asRecord(value);
+  return (
+    o !== null &&
+    (o.fate === "note" ? isTopic(o.topic) : o.fate === "track" && o.topic === undefined) &&
+    isStr(o.url) &&
+    isStr(o.title) &&
+    isStr(o.reason) &&
+    (o.try === undefined || o.try === true) &&
+    optStr(o.due)
+  );
+}
+
+function isUserLine(value: unknown): value is DigestUserLine {
+  const o = asRecord(value);
+  return o !== null && optStr(o.text) && (o.topic === undefined || isTopic(o.topic));
+}
+
 function isRoute(value: unknown): value is DigestRoute {
   const o = asRecord(value);
   if (!o || !isNum(o.at)) return false;
   if (o.state === "written")
-    return isStr(o.file) && (o.created === undefined || o.created === true);
-  return (
-    o.state === "failed" &&
-    isStr(o.reason) &&
-    (DIGEST_ROUTE_FAILURES as readonly string[]).includes(o.reason)
-  );
+    return (
+      isStr(o.file) &&
+      (o.created === undefined || o.created === true) &&
+      (o.wrote === undefined || isLine(o.wrote)) &&
+      (o.problem === undefined || isRouteFailure(o.problem))
+    );
+  return o.state === "failed" && isRouteFailure(o.reason);
 }
 
 function isItem(value: unknown): value is DigestItemRecord {
@@ -662,7 +849,9 @@ function isItem(value: unknown): value is DigestItemRecord {
     (o.try === undefined || o.try === true) &&
     optStr(o.due) &&
     (o.readwise === undefined || o.readwise === "saved") &&
+    (o.userLine === undefined || isUserLine(o.userLine)) &&
     (o.route === undefined || isRoute(o.route)) &&
+    (o.lineTried === undefined || (Array.isArray(o.lineTried) && o.lineTried.every(isLine))) &&
     observed !== null &&
     typeof observed.open === "boolean" &&
     optNum(observed.lastAccessed) &&
@@ -679,6 +868,7 @@ function isAction(value: unknown): value is DigestActionRecord {
     optNum(o.at) &&
     optStr(o.batchId) &&
     (o.fate === undefined || isFate(o.fate)) &&
+    optNum(o.wrote) &&
     Array.isArray(o.outcomes) &&
     o.outcomes.every((x) => {
       const r = asRecord(x);
@@ -828,6 +1018,17 @@ export function parseDigestStore(raw: unknown): {
  */
 export type DigestPageView = Omit<PageFacts, "tabId" | "url">;
 
+/** A row's line as the panel edits it: the user's words where `yours`, else the agent's. */
+export interface DigestLineView {
+  text: string;
+  yours: boolean;
+  /** The note it goes to. Absent for Track, whose tracker note Gullet names. */
+  topic?: string;
+  topicYours: boolean;
+  /** Not on disk as it reads here, so the section's button would write it. */
+  pending: boolean;
+}
+
 /**
  * One row as the panel renders it. Every string here but `host` and `page` is
  * agent text; all of it renders through textContent only.
@@ -849,8 +1050,10 @@ export interface DigestItemView {
   due?: string;
   /** The agent's claim that it saved the page to Readwise. Never checked. */
   readwise?: "saved";
-  /** What Gullet did with the line for the agent's fate. */
+  /** What became of the row's line. */
   route?: DigestRoute;
+  /** The line this row gets where it sits now. Absent in a section with none. */
+  line?: DigestLineView;
   /** Why this row's route holds it open in its current section. */
   gate?: DigestGate;
   /** The file a line was written to for a fate the row has been moved out of. */
@@ -887,7 +1090,7 @@ export interface DigestSummary {
   track: number;
   openedAt?: number;
   /**
-   * A Close took a tab or a Move to top moved one: the announcement's job is
+   * A press closed a tab, moved one to the top or wrote a line: the announcement's job is
    * done. A press that did nothing (every row held, gone or pinned) is not acting.
    */
   acted: boolean;
@@ -932,8 +1135,9 @@ export function summarizeDigest(record: DigestRecord): DigestSummary {
     track: record.items.filter((i) => effectiveFate(i) === "track").length,
     ...(record.openedAt !== undefined ? { openedAt: record.openedAt } : {}),
     acted:
-      record.closes.some((c) => c.outcomes.some((o) => o.outcome === "closed")) ||
-      (record.top?.outcomes.some((o) => o.outcome === "moved") ?? false),
+      record.closes.some((c) => c.wrote || c.outcomes.some((o) => o.outcome === "closed")) ||
+      (record.top?.outcomes.some((o) => o.outcome === "moved") ?? false) ||
+      (record.top?.wrote ?? 0) > 0,
   };
 }
 
@@ -997,6 +1201,8 @@ export function buildDigestView(
       : undefined;
     const gate = routeGate(item);
     const leftBehind = lineLeftBehind(item);
+    const line = wantedLine(item);
+    const topic = item.userLine?.topic ?? item.topic;
     const favIconUrl = tab?.favIconUrl ?? page?.favicon;
     return {
       index,
@@ -1010,11 +1216,22 @@ export function buildDigestView(
       ...(item.interest ? { interest: item.interest } : {}),
       ...(item.link ? { link: item.link } : {}),
       ...(item.unreadable ? { unreadable: item.unreadable } : {}),
-      ...(item.topic ? { topic: item.topic } : {}),
+      ...(topic ? { topic } : {}),
       ...(item.try ? { try: true as const } : {}),
       ...(item.due ? { due: item.due } : {}),
       ...(item.readwise ? { readwise: item.readwise } : {}),
       ...(item.route ? { route: item.route } : {}),
+      ...(line
+        ? {
+            line: {
+              text: line.reason,
+              yours: item.userLine?.text !== undefined,
+              ...(line.topic ? { topic: line.topic } : {}),
+              topicYours: item.userLine?.topic !== undefined,
+              pending: !lineIsCurrent(item),
+            },
+          }
+        : {}),
       ...(gate ? { gate } : {}),
       ...(leftBehind ? { lineLeftBehind: leftBehind } : {}),
       live: tab ? "open" : r.kind === "ambiguous" ? "ambiguous" : "gone",

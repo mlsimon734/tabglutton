@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { DigestItemView } from "../src/digest.js";
 import {
+  actLabel,
   actionSummary,
+  linesProblem,
   routeLabel,
   rowSaysReason,
   rowStatus,
@@ -43,27 +45,33 @@ describe("routeLabel says exactly what is known", () => {
     );
   });
 
-  test("no line, a failed line, and a row moved in stand out, and are never called written", () => {
-    expect(routeLabel(row({ gate: "no-line" }))).toMatchObject({
-      text: "no line yet — stays open",
-      tone: "held",
-    });
-    expect(
-      routeLabel(row({ gate: "line-failed", route: { state: "failed", reason: "off", at: 1 } })),
-    ).toMatchObject({ text: "line failed: routes are off in Gullet", tone: "failed" });
-    expect(routeLabel(row({ fate: "close", gate: "no-line" }))).toMatchObject({
-      text: "no line — you moved it",
-      tone: "held",
-    });
-    // A track line is not a note line.
-    expect(routeLabel(row({ fate: "track", route: written, gate: "no-line" }))?.text).toBe(
-      "no line — you moved it",
+  const pending = { text: "r", yours: false, topic: "T", topicYours: false, pending: true };
+
+  test("a line waiting for approval is quiet, whoever put the row there", () => {
+    const waiting = { text: "not written yet", tone: "quiet" };
+    expect(routeLabel(row({ gate: "no-line", line: pending }))).toMatchObject(waiting);
+    expect(routeLabel(row({ fate: "close", gate: "no-line", line: pending }))).toMatchObject(
+      waiting,
     );
-    // Track stays open whatever its line did, so a missing one is not held.
-    expect(routeLabel(row({ fate: "track", effectiveFate: "track" }))).toMatchObject({
-      text: "no line yet",
-      tone: "quiet",
+    // Written, then edited: what is on disk is not what the row says.
+    expect(routeLabel(row({ gate: "no-line", route: written, line: pending }))).toMatchObject(
+      waiting,
+    );
+  });
+
+  test("a failed line says why, and is never called written", () => {
+    const failed = (reason: "offline" | "outdated") =>
+      routeLabel(
+        row({ gate: "line-failed", line: pending, route: { state: "failed", reason, at: 1 } }),
+      );
+    expect(failed("offline")).toMatchObject({
+      text: "line failed: Gullet is not running",
+      tone: "failed",
     });
+    expect(failed("outdated")?.text).toBe("line failed: update Gullet first");
+    expect(
+      routeLabel(row({ route: { ...written, problem: "edited" }, line: pending })),
+    ).toMatchObject({ text: "line failed: you changed it in the note", tone: "failed" });
   });
 
   test("Readwise is always the agent's word", () => {
@@ -80,7 +88,19 @@ describe("routeLabel says exactly what is known", () => {
   test("a row moved out of Note keeps its line, and says where", () => {
     expect(
       routeLabel(row({ effectiveFate: "close", route: written, lineLeftBehind: written.file })),
-    ).toMatchObject({ text: "line stays in LLM evals.md", tone: "quiet" });
+    ).toMatchObject({ text: "line still in LLM evals.md", tone: "quiet" });
+    expect(
+      routeLabel(
+        row({
+          effectiveFate: "close",
+          route: { ...written, problem: "edited" },
+          lineLeftBehind: written.file,
+        }),
+      ),
+    ).toMatchObject({
+      text: "line still in LLM evals.md: you changed it in the note",
+      tone: "held",
+    });
     expect(routeLabel(row({ fate: "close", effectiveFate: "close" }))).toBeNull();
   });
 });
@@ -97,7 +117,7 @@ describe("rowStatus: at most two plain parts, the outcome first", () => {
   test("a move to the top reads as done beside the route; a closed row says only closed", () => {
     expect(texts(row({ fate: "track", effectiveFate: "track", outcome: "moved" }))).toEqual([
       "done:moved to top",
-      "quiet:no line yet",
+      "quiet:not written yet",
     ]);
     expect(
       texts(row({ fate: "close", effectiveFate: "close", outcome: "closed", live: "gone" })),
@@ -134,7 +154,7 @@ describe("section notes count what the gate holds open", () => {
         row({ gate: "line-failed" }),
         row({}),
       ]),
-    ).toBe("close once Gullet writes their line · 3 held open");
+    ).toBe("write their lines, then close · 1 held open");
     expect(sectionNote("close", [row({})])).toBe("close as one batch you can undo");
   });
 
@@ -148,6 +168,22 @@ describe("section notes count what the gate holds open", () => {
         ],
       }),
     ).toBe("Closed 1 · 1 held open");
+    const outcomes = [{ index: 0, outcome: "pinned" as const }];
+    expect(actionSummary("close", { startedAt: 0, wrote: 1, outcomes })).toBe(
+      "Wrote 1 line · 1 pinned, left in place",
+    );
+  });
+
+  test("the button says what the press does, and the toast what it could not write", () => {
+    expect(actLabel("close", 3, 3)).toBe("Write and close");
+    expect(actLabel("top", 2, 1)).toBe("Write and move to top");
+    expect(actLabel("close", 2, 0)).toBe("Write");
+    expect(actLabel("close", 0, 2)).toBe("Close");
+    expect(linesProblem({ written: 2, failed: 0 })).toBeNull();
+    expect(linesProblem(undefined)).toBeNull();
+    expect(linesProblem({ written: 0, failed: 2, reason: "offline" })).toBe(
+      "2 lines not written: Gullet is not running",
+    );
   });
 });
 
