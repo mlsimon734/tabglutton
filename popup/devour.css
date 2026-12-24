@@ -2036,58 +2036,51 @@ body.is-fate-dragging .section-acts {
   visibility: hidden;
 }
 
-/* The buckets for sections that are not on screen. They stand in for the two
-   bars, which a drag has no use for, and reach the edge of the window. */
-.fate-dock {
+/* The preview pane, which the rail lies over. */
+.desk-pane {
+  transition: opacity var(--duration-fast) var(--easing);
+}
+
+body.is-fate-dragging .desk-pane {
+  opacity: 0.35;
+}
+
+/* The buckets for sections that are not on screen, in a rail beside the list,
+   centred between the two bars. fate-drag.ts sets `left`. */
+.fate-rail {
   position: fixed;
-  left: 0;
-  right: 0;
+  top: calc((100vh + var(--chrome-top) - var(--chrome-bottom)) / 2);
+  transform: translateY(-50%);
   z-index: 25;
   display: none;
-  padding-inline: var(--edge);
-}
-
-.fate-dock.is-on {
-  display: block;
-}
-
-.fate-dock.is-top {
-  top: 0;
-  padding-top: var(--space-3);
-}
-
-.fate-dock.is-bottom {
-  bottom: 0;
-  padding-bottom: var(--space-3);
-}
-
-.fate-dock-tray {
-  display: flex;
+  flex-direction: column;
   gap: 6px;
   box-sizing: border-box;
-  height: max(52px, calc(var(--chrome-top) - var(--space-3)));
+  width: clamp(148px, 24vw, 240px);
+  max-height: calc(100vh - var(--chrome-top) - var(--chrome-bottom) - var(--space-4));
   padding: 6px;
   border-radius: var(--radius-float);
   background: var(--paper-raised);
   box-shadow:
     0 0 0 1px var(--hairline-strong),
     0 14px 34px -14px var(--glass-shade);
-  animation: fate-dock-in 140ms var(--easing);
+  pointer-events: none;
+  animation: fate-rail-in 140ms var(--easing);
 }
 
-.is-bottom > .fate-dock-tray {
-  height: max(52px, calc(var(--chrome-bottom) - var(--space-3)));
+.fate-rail.is-on {
+  display: flex;
 }
 
-@keyframes fate-dock-in {
+@keyframes fate-rail-in {
   from {
     opacity: 0;
   }
 }
 
 .fate-bucket {
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 0 1 76px;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2146,7 +2139,7 @@ body.is-fate-dragging .section-acts {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fate-dock-tray {
+  .fate-rail {
     animation: none;
   }
 }

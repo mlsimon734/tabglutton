@@ -7,8 +7,8 @@ All notable changes to Tabglutton are documented here.
 ### Features
 
 - **Drag a digest row to another section.** Pick up a row and drop it on any section you can
-  see. While you drag, the sections you cannot see wait as buckets along the top and bottom of
-  the window, so you never have to scroll with a row in hand. Holding a row still shows them
+  see. While you drag, the sections you cannot see wait as buckets to the right of the list,
+  so you never have to scroll with a row in hand. Holding a row still shows them
   too. Escape puts the row back, and the message after a drop has Undo. It works when the
   digest is grouped by site or topic as well.
 
