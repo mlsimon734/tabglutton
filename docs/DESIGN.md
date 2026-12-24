@@ -268,7 +268,7 @@ takes the fill; in the full view Dedup is never filled.
   select, then one meta line. **Verdict lens:** rows tiered by section, Track rows with a
   16:9 thumbnail, Readwise and Note rows two lines, Close and Leave open rows one
   line. A row drags into any section on screen (`.is-drop`); the fates without one wait as
-  `.fate-bucket`s in a `.fate-rail` to the right of the list, over the preview pane
+  `.fate-bucket`s in a small `.fate-rail` to the right of the list, level with the lifted row, over the preview pane
   (`popup/fate-drag.ts`), so sections are a move up or down and buckets a move across. Below the
   desk width the rail lies over the list's right edge, or its left when the row was taken near
   the right; it never opens within 64px of the pointer unless the window is too small for that. **Site and topic lenses** (`src/digest-lens.ts`): one line per row ending in its
