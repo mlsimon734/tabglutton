@@ -35,7 +35,7 @@ The fate built on these is still **digest**, widened from a verdict per tab to a
 The extension inventories, wakes, reads, applies fates, and keeps the undo log; the agent the
 user already runs reads and proposes. Tabglutton is the browser-side half of that loop.
 
-## Where it stands (0.5.5)
+## Where it stands (0.6.0)
 
 | Release | Shipped                                                                                                                                                                                                                                                                                                                                                         |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -45,12 +45,13 @@ user already runs reads and proposes. Tabglutton is the browser-side half of tha
 | 0.5.3   | Off this path: paper tabs into Zotero with their PDFs, a per-paper collection, no paper filed twice, and `zotero_attach_pdf`.                                                                                                                                                                                                                                   |
 | 0.5.4   | Off this path: bookmarking X posts from the full view, which closes the post's tab once X confirms.                                                                                                                                                                                                                                                             |
 | 0.5.5   | Bets 2–6 and the skill half of bet 1 (below), ahead of the experiments that were to gate them. Five fates with routes written by Gullet; review by verdict, site or topic; every close in the undo log and a Recent view; `dupOf`, `domain`, `openedAt` / `openedFrom` in `tabs_list`; `/digest` rewritten and installed by a plugin for Claude Code and Codex. |
+| 0.6.0   | Note and Track lines are edited in the Digest panel and written only once the user approves them. Rows are dragged between sections. `tab_read` waits for slow and unrendered pages.                                                                                                                                                                            |
 
 Not built: the fate ledger beyond its undo-log slice (#80), sittings as a unit the extension
 offers (#81; the provenance they need is recorded), the mailbox (#82). Order by priority
 ([#112](https://github.com/mlsimon734/tabglutton/issues/112)) was a draft in #121, paused by
-this revision (see Decisions) and closed unmerged on 2026-12-22. Nothing in 0.5.5 has been run against the
-continuation bar.
+this revision (see Decisions) and closed unmerged on 2026-12-22. Nothing since 0.5.5 has been
+run against the continuation bar.
 
 ## What the November runs found
 
@@ -198,7 +199,7 @@ moved to the keep side and to the number of decisions.
    _0.5.5: built. Note and track lines go to `Routes/<topic>.md` and `Routes/Tracker.md`; a
    Note row closes only on its written line, a Readwise row only on the agent's claim to have
    saved it. Track is one line in one tracker note, not a note per item. Never yet written
-   into a real vault._
+   into a real vault. 0.6.0: a line is written when the user approves it, not on arrival._
 4. **Chains and the grace period.** Record opener and creation time at `tabs.onCreated`, keyed
    by `normalizeUrl` at the first committed URL (#81's design). Gated on the provenance
    experiment below. Without it, chains fall back to page links, which cost a read.
@@ -225,6 +226,7 @@ below bumps `BRIDGE_PROTO`.
 | --------- | --------------------------------------------------------------------------------------------------------------------- |
 | **0.5.2** | As merged: receipts, Zotero local API, Zen dedup.                                                                     |
 | **0.5.5** | As built on the omnibus branch: bets 2–6 and the skill half of bet 1 (0.5.3 and 0.5.4 shipped other work).            |
+| **0.6.0** | Lines the user edits and approves, dragging between sections, and steadier page reads.                                |
 | **next**  | Round three and provenance survival, run against real use of 0.5.5 rather than ahead of it, and read against the bar. |
 | **later** | The fate ledger and mailbox only as far as receipts say.                                                              |
 

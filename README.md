@@ -130,20 +130,22 @@ you can undo.
 
 An agent that should not close anything on its own sends a **digest** instead: each tab gets
 one of five fates, which you review in the full view's Digest, moving any row you disagree
-with, before anything closes.
+with, before anything closes. The Track and Note lines are yours to edit, and none is written
+until you approve it.
 
-- **Track** — a deadline, or something in progress. It stays open, and Gullet adds a line to
-  a tracker note in your vault, with the due date when there is one.
+- **Track** — a deadline, or something in progress. It stays open, and once you
+  approve it Gullet adds a line to a tracker note in your vault, with the due date when there
+  is one.
 - **Readwise** — something to read or watch start to finish. The agent saves it with its own
   Readwise tools, and the tab closes only if the agent says it did.
-- **Note** — something you might need again. Gullet appends one line to a running note for
-  its topic, and the tab closes only once the line is written.
+- **Note** — something you might need again. Once you approve it, Gullet appends one
+  line to a running note for its topic, and the tab closes only when that line is written.
 - **Close** — nothing worth keeping.
 - **Leave open** — the agent could not read it, or you took it out of Close.
 
-Gullet writes the digest itself to `Digests/` in your vault and the Track and Note lines to
-`Routes/`; the `digestMirror` and `routes` keys in its `config.json` move them or switch them
-off.
+Gullet writes the digest itself to `Digests/` in your vault when it arrives, and the approved
+Track and Note lines to `Routes/`; the `digestMirror` and `routes` keys in its `config.json`
+move them or switch them off.
 
 The agent half is a skill, `/digest`, that ships with Gullet. It teaches the agent to keep
 tabs for a reason it can check against your projects, to settle most tabs from facts before

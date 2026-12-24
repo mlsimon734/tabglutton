@@ -2,12 +2,13 @@
 
 All notable changes to Tabglutton are documented here.
 
-## [0.6.0](https://github.com/mlsimon734/tabglutton/compare/v0.5.5...v0.6.0) (unreleased)
+## [0.6.0](https://github.com/mlsimon734/tabglutton/compare/v0.5.5...v0.6.0) (2026-12-23)
 
 The lines a digest adds to your Obsidian notes are now yours to edit, and nothing is written
 until you approve it. This needs both the extension and Gullet at 0.6.0. With an older Gullet
 the digest still opens and its Close and Readwise rows still work, but Note rows stay open and
-say to update Gullet.
+say to update Gullet. The bridge protocol and the manifest's permissions are unchanged, and no
+running hub has to be stopped: a 0.6.0 Gullet retires an older one when it arrives.
 
 ### Features
 
@@ -25,9 +26,9 @@ say to update Gullet.
     last agent session.
 - **Drag a digest row to another section.** Pick up a row and drop it on any section you can
   see. While you drag, the sections you cannot see wait as small buckets to the right of the
-  list, level with the row, so you never have to scroll with a row in hand. Holding a row still shows them
-  too. Escape puts the row back, and the message after a drop has Undo. It works when the
-  digest is grouped by site or topic as well.
+  list, level with the row, so you never have to scroll with a row in hand. Holding a row still
+  shows them too. Escape puts the row back, and the message after a drop has Undo. It works when
+  the digest is grouped by site or topic as well.
 
 ### Changes
 
