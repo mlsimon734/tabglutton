@@ -18,7 +18,7 @@ import {
 import { delay } from "../../src/serialize.js";
 import type { TokenResolver } from "./config.js";
 import { spawnDetachedHub } from "./detached.js";
-import { Hub } from "./hub.js";
+import { Hub, type BrowserServer } from "./hub.js";
 import { PeerClient } from "./peer.js";
 import { probeCandidate } from "./probe.js";
 import type { ConnectionSummary } from "./select.js";
@@ -105,6 +105,8 @@ export interface SupervisorOptions {
   detach?: boolean;
   /** Where a spawned hub writes its diagnostics. */
   hubLogPath?: string;
+  /** For a hub bound here rather than spawned: see `HubOptions.serveBrowser`. */
+  serveBrowser?: BrowserServer;
   /** Injected so tests exercise the election without starting real processes. */
   spawnHub?: (options: { token: string; port?: number }) => Promise<number | null>;
 }
@@ -265,7 +267,12 @@ export class Supervisor implements BridgeBackend {
         // No `detached` here, so this hub counts itself as one session: its
         // lifetime is this agent session's, which is what made a live socket
         // proof of entitlement in the first place.
-        const hub = new Hub({ port, token: this.token, version: GULLET_VERSION });
+        const hub = new Hub({
+          port,
+          token: this.token,
+          version: GULLET_VERSION,
+          ...(this.options.serveBrowser ? { serveBrowser: this.options.serveBrowser } : {}),
+        });
         try {
           hub.listen();
           this.hub = hub;

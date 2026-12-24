@@ -378,7 +378,9 @@ One JSON object per WebSocket frame (the frame is the delimiter), versioned:
   honours that an older one would silently ignore (today `tab_clip.collection`,
   `tabs_list.domain` and `digest_report.routes`); absent means
   none.
-- Sidecar → extension: `{ type: "hello-ack", proto, connectionId, proof, sessions? }`, or
+- Sidecar → extension: `{ type: "hello-ack", proto, connectionId, proof, sessions?,
+  capabilities? }` (`capabilities` is what the hub serves when the extension asks, today
+  `digest_lines`; absent means none), or
   `{ type: "hello-error", error }`.
 - Sidecar → extension requests: `{ type: "request", id, method, params }`; responses
   `{ type: "response", id, result }` or `{ type: "response", id, error: { code, message } }`.
@@ -387,6 +389,10 @@ One JSON object per WebSocket frame (the frame is the delimiter), versioned:
   launched was found on disk. That list is separate from `BRIDGE_METHODS` because
   `BRIDGE_METHODS` doubles as Gullet's MCP routing table, and an agent able to call
   `clip_confirm` could assert a page was verified without anything having looked.
+- Extension → sidecar requests: the same two frames the other way, for `BRIDGE_HUB_METHODS`
+  only, which is just `digest_lines`. The extension sends one only to a hub whose hello-ack
+  named it, because an older hub drops the frame without answering. The hub answers it itself;
+  no agent session sees it, and no agent can send one.
 - Sidecar → extension: `{ type: "sessions", count }` whenever the number of agent sessions
   the hub serves changes. This is the extension's entitlement to hold its background page
   awake, which a hub outliving its sessions can no longer imply from the socket alone. An
@@ -448,6 +454,15 @@ route anywhere, so Gullet refuses every `digest_report` with `unsupported` unles
 advertises it; the error carries the stale-hub `pkill` line, as `collection`'s does. The
 `digest_mirror` change that comes with it (`lines`, and `state` optional beside it) is
 sidecar-only and sent only to such an extension.
+
+▸ **`digest_lines` is the user's approval, and the only request that starts in the browser**
+(0.6.0). `{ digestId, vault?, lines: [{ index, want, was }] }`: `want` is the line as approved
+(the fields it is built from, never markdown), or `null` to take it out; `was` is every form it
+may have on disk. The hub answers `{ lines: [{ index, state: "written" | "removed" | "failed",
+… }] }`. No `BRIDGE_PROTO` bump, because both mixed pairs are safe without one: a 0.6.0
+extension always answers `routesDue: []`, so an older Gullet writes no line unreviewed, and its
+rows say to update Gullet; a 0.6.0 Gullet still writes what an older extension lists in
+`routesDue`.
 
 ▸ **The token is not sent.** The sketch had the extension put its token in the hello and
 the sidecar echo it back, which proves nothing in the return direction. Instead each side
@@ -522,7 +537,7 @@ extension and Gullet so the contract is typechecked from one definition.
 | `tab_clip`          | existing `clip-format.ts` + `obsidian://new` handoff, or `clip-file.ts` + `downloads` | Files exactly as manual Devour does, into whichever destination `clipDestination` names — the vault (including the extension-origin redirect-page dance on both engines) or a markdown file — unless **Route papers to Zotero** is on and the tab carries citation data, which takes it instead. An optional `vault` overrides all of that for one call. See below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `tabs_close`        | `tabs.remove`                                                                         | Batched, ids deduplicated. Entries (title, url, pinned, window, index, private) are recorded in an undo log in `storage.local` _before_ the removal, and the batch id comes back with the result.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `undo_close`        | reopen from the log                                                                   | Safety valve for the one destructive act. Omit the batch id to undo the newest batch an **agent** closed: since 0.5.5 the same log holds every close the user makes too (`src/tab-close.ts`), each batch says who closed it, and an id-less undo never reaches past an agent batch to the user's own. A named batch reopens whoever closed it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `digest_report`     | `storage.local` (`digests`), then a note and route lines written by Gullet            | An agent's route for each of a sitting's tabs (`track` / `readwise` / `note` / `close` / `could-not-read`), with `topic` (required for `note`, a bare note name; Gullet refuses a `note` topic that is the tracker note's name), `try` (note), `due` (track) and `readwise: "saved"` (the agent's claim). At most 150 items: a report is one sitting, or one honest group of it. Stored and shown in the full view's Digest panel; **nothing is moved or closed on receipt** — the user acts from the panel. Idempotent by content hash. Behind `digest_report.routes`. Gullet overwrites `reporter` from MCP `clientInfo`, writes the note, appends a line per `note` / `track` item still in `routesDue` (`gullet/src/digest-routes.ts`), returns `lines` to the agent, and reports both back through the sidecar-only `digest_mirror`.                                                                                                                                                                                                                                           |
+| `digest_report`     | `storage.local` (`digests`), then a note written by Gullet                            | An agent's route for each of a sitting's tabs (`track` / `readwise` / `note` / `close` / `could-not-read`), with `topic` (required for `note`, a bare note name; Gullet refuses a `note` topic that is the tracker note's name), `try` (note), `due` (track) and `readwise: "saved"` (the agent's claim). At most 150 items: a report is one sitting, or one honest group of it. Stored and shown in the full view's Digest panel; **nothing is moved or closed on receipt** — the user acts from the panel. Idempotent by content hash. Behind `digest_report.routes`. Gullet overwrites `reporter` from MCP `clientInfo`, writes the note, and reports it back through the sidecar-only `digest_mirror`. The `note` / `track` lines wait for the user, who approves them in the panel (`digest_lines`, `gullet/src/digest-lines.ts`); `routesDue` is empty except from an extension older than 0.6.0.                                                                                                                                                                             |
 | `zotero_attach_pdf` | Zotero local API + the background's PDF fetch                                         | Attaches the PDF an item already in the library lacks, named by `itemKey`, `doi` or `url`. The address is derived on the known paper hosts only, never taken from the caller. Opens no tab. See below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 Deliberately absent: navigate, click, type, evaluate.
@@ -539,8 +554,9 @@ after the pinned tabs, and records where each came from for its Undo (pinned and
 tabs excluded; nothing is grouped); **Close** (Readwise, Note, Close) goes through the same
 closer `tabs_close` uses (`src/tab-close.ts`) as one batch recorded under the digest's id and
 the section's fate (pinned and active tabs excluded), and the panel's Undo is read from the
-undo log by batch id. The route gate (`routeGate`, `src/digest.ts`) holds a Note row open until
-Gullet reports its line written, and a Readwise row unless the agent said `saved`. No
+undo log by batch id. Either press on Track or Note first sends that section's lines to Gullet
+(`digest_lines`). The route gate (`routeGate`, `src/digest.ts`) holds a Note row open until
+Gullet reports its line written as it now reads, and a Readwise row unless the agent said `saved`. No
 `BRIDGE_PROTO` bump: Gullet refuses a report with `unsupported` before sending it to an
 extension that does not advertise `digest_report.routes`, naming the update or the stale hub,
 and an old Gullet never advertises the tool. The note is Gullet's to write because Gullet can see the disk — written

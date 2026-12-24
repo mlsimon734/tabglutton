@@ -56,14 +56,7 @@ import {
   type ClipMemory,
   type ClipTarget,
 } from "./clip-memory.js";
-import {
-  digestCounts,
-  digestId,
-  noteSourceFor,
-  observeReport,
-  routesDue,
-  withRoutes,
-} from "./digest.js";
+import { digestCounts, digestId, noteSourceFor, observeReport, withRoutes } from "./digest.js";
 import { announceDigestsChanged, insertDigest, toLiveTab, updateDigest } from "./digest-store.js";
 import type { NormalizeOpts } from "./normalize.js";
 import { isPdfUrl, tabExportSource, urlPaperSource } from "./paper-source.js";
@@ -451,7 +444,7 @@ export class BridgeMethodRunner {
       counts: digestCounts(record.items),
       ...(unmatched.length > 0 ? { unmatched } : {}),
       mirror: record.mirror,
-      routesDue: routesDue(record),
+      routesDue: [],
       // The note follows the user's own choice of destination: a vault is
       // offered only when clips go to Obsidian. Gullet's config can name an
       // absolute folder instead, which needs no vault at all.

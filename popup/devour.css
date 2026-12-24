@@ -938,8 +938,7 @@ select.digest-earlier {
 }
 
 .digest-meta,
-.digest-provenance,
-.digest-caution,
+.digest-problem,
 .digest-receipt {
   margin: 0;
   font-size: var(--fs-small);
@@ -949,17 +948,18 @@ select.digest-earlier {
 }
 
 .digest-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   font-size: var(--fs-body);
   color: var(--ink-soft);
 }
 
-.digest-provenance strong,
 .digest-receipt strong {
   font-weight: 600;
   color: var(--ink-soft);
 }
 
-.digest-provenance .mono,
 .dk-url.mono,
 .dk-tag .mono {
   font-family: var(--font-mono);
@@ -967,11 +967,7 @@ select.digest-earlier {
   overflow-wrap: anywhere;
 }
 
-.digest-provenance .mono {
-  color: var(--ink-soft);
-}
-
-.digest-provenance .is-failed {
+.digest-problem {
   color: var(--danger);
 }
 
@@ -1614,11 +1610,6 @@ button.group-move-btn {
   overflow-wrap: anywhere;
 }
 
-.dk-excerpt.is-missing {
-  color: var(--muted);
-  font-size: var(--fs-small);
-}
-
 /* ---- the agent's voice: italic, behind a dashed rule, labelled ---- */
 
 .dk-agent {
@@ -1672,6 +1663,82 @@ button.group-move-btn {
 
 /* The agent's tags are text in a run, not chips: a bordered pill here read as
    one more button. */
+/* ---- the line editor: the one place in the digest that holds the user's own words ---- */
+
+.dk-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dk-note-foot {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.dk-note-foot button {
+  padding: 0 6px;
+  font-size: var(--fs-small);
+}
+
+.dk-note textarea.field {
+  width: 100%;
+  resize: none;
+  field-sizing: content;
+  min-height: 58px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Still the agent's words: the agent's italics, until the user changes them. */
+.dk-note.is-agent textarea.field:not(:focus) {
+  font-style: italic;
+  color: var(--ink-soft);
+}
+
+.dk-note-foot label {
+  display: flex;
+  flex: 0 1 17rem;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.dk-note-foot .field {
+  min-width: 0;
+  padding: 3px 8px;
+  font-size: var(--fs-small);
+}
+
+.dk-note-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.dk-note-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-small);
+}
+
+/* A row whose line the user has edited speaks in the user's voice. */
+.dk-say.is-yours {
+  font-style: normal;
+}
+
+.dk-remove-line {
+  align-self: flex-start;
+  padding: 4px 12px;
+  font-size: var(--fs-small);
+}
+
 .dk-agent-meta {
   display: flex;
   flex-wrap: wrap;

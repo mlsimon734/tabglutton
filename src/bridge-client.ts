@@ -26,6 +26,7 @@ import {
   orderedBridgePortCandidates,
   toBridgeError,
   BridgeRequestError,
+  type BridgeHubMethod,
   type BridgeWireMethod,
   type ClientMessage,
   type HelloMessage,
@@ -179,6 +180,19 @@ const PROBE_MISSES_BEFORE_DIALLING_BLIND = 4;
  */
 const IDLE_PROBE_MS = 3_000;
 
+/**
+ * How long a request of our own waits for a connection. The page may have just
+ * been woken by the click that asks, with the first probe still to come; past
+ * this the honest answer is that no Gullet is there.
+ */
+const HUB_CONNECT_WAIT_MS = 5_000;
+/** How long the hub has to answer. Under Gecko's 30s idle timeout together with the wait. */
+const HUB_REQUEST_TIMEOUT_MS = 20_000;
+
+/** Why the hub gave no result. A subset of the reasons a digest line keeps. */
+export type HubFailure = "bridge-off" | "offline" | "outdated" | "no-answer" | "write-error";
+export type HubAnswer = { ok: true; result: unknown } | { ok: false; reason: HubFailure };
+
 export type BridgeStatus =
   | "disabled"
   | "idle"
@@ -229,6 +243,12 @@ export class BridgeClient {
    * report any. Null is *entitled*: see the keepalive notes above.
    */
   private sessions: number | null = null;
+  /** What the connected hub serves to us (`GULLET_CAPABILITIES`). */
+  private hubCapabilities: readonly string[] = [];
+  /** Our own requests the hub has not answered. */
+  private readonly asked = new Map<string, (answer: HubAnswer) => void>();
+  /** Callers of `request` waiting for a connection. */
+  private readonly openWaiters = new Set<() => void>();
   private awaitingPong = false;
   /** A probe is in flight; `phase` is still "closed", so ticks need their own guard. */
   private probing = false;
@@ -406,6 +426,47 @@ export class BridgeClient {
 
   get connectedPort(): number | undefined {
     return this.phase === "open" ? (this.socketPort ?? undefined) : undefined;
+  }
+
+  /**
+   * Ask the hub for something and wait for its answer. Never rejects, and sends
+   * nothing to a hub that does not advertise the method: an older one drops the
+   * frame, which would read as a Gullet that hung.
+   */
+  async request(method: BridgeHubMethod, params: unknown): Promise<HubAnswer> {
+    if (!this.isConfigured(this.deps.getSettings())) return { ok: false, reason: "bridge-off" };
+    if (this.phase !== "open") {
+      this.tick();
+      await new Promise<void>((resolve) => {
+        const done = (): void => {
+          clearTimeout(timer);
+          this.openWaiters.delete(done);
+          resolve();
+        };
+        const timer = setTimeout(done, HUB_CONNECT_WAIT_MS);
+        this.openWaiters.add(done);
+      });
+    }
+    const socket = this.socket;
+    if (this.status === "incompatible-sidecar") return { ok: false, reason: "outdated" };
+    if (this.phase !== "open" || !socket || socket.readyState !== WebSocket.OPEN) {
+      return { ok: false, reason: "offline" };
+    }
+    if (!this.hubCapabilities.includes(method)) return { ok: false, reason: "outdated" };
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const settle = (answer: HubAnswer): void => {
+        clearTimeout(timer);
+        this.asked.delete(id);
+        resolve(answer);
+      };
+      const timer = setTimeout(
+        () => settle({ ok: false, reason: "no-answer" }),
+        HUB_REQUEST_TIMEOUT_MS,
+      );
+      this.asked.set(id, settle);
+      this.send(socket, { type: "request", id, method, params });
+    });
   }
 
   /** Oldest first. Copies, so a caller cannot edit the log by holding it. */
@@ -752,7 +813,12 @@ export class BridgeClient {
         }
         this.clearHandshakeTimer();
         this.clearFastRetry();
+        // Before the phase opens: a waiting `request` reads the list next.
+        this.hubCapabilities = Array.isArray(msg.capabilities)
+          ? msg.capabilities.filter((c) => typeof c === "string")
+          : [];
         this.setPhase("open");
+        for (const done of this.openWaiters) done();
         this.sessions = typeof msg.sessions === "number" ? msg.sessions : null;
         this.startHeartbeat(socket);
         const settings = this.deps.getSettings();
@@ -815,6 +881,17 @@ export class BridgeClient {
       case "pong":
         this.awaitingPong = false;
         return;
+      case "response": {
+        const settle = this.asked.get(msg.id);
+        if (!settle) return;
+        if (msg.error) {
+          // The code alone: the message can quote what was asked, which is the
+          // user's own text.
+          console.warn("[tabglutton] Gullet refused a request:", String(msg.error.code));
+          settle({ ok: false, reason: "write-error" });
+        } else settle({ ok: true, result: msg.result });
+        return;
+      }
       case "request": {
         if (this.phase !== "open") return;
         // Before serving, not after: a slow method must not let the page suspend
@@ -1024,7 +1101,9 @@ export class BridgeClient {
     // page against a hub serving nobody or let it suspend against one that is.
     // Null is the honest starting state, and it errs towards staying awake.
     this.sessions = null;
+    this.hubCapabilities = [];
     this.phase = "closed";
+    for (const settle of this.asked.values()) settle({ ok: false, reason: "no-answer" });
     if (socket && socket.readyState <= WebSocket.OPEN) {
       try {
         socket.close();

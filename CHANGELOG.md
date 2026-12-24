@@ -2,10 +2,27 @@
 
 All notable changes to Tabglutton are documented here.
 
-## [0.5.6](https://github.com/mlsimon734/tabglutton/compare/v0.5.5...v0.5.6) (unreleased)
+## [0.6.0](https://github.com/mlsimon734/tabglutton/compare/v0.5.5...v0.6.0) (unreleased)
+
+The lines a digest adds to your Obsidian notes are now yours to edit, and nothing is written
+until you approve it. This needs both the extension and Gullet at 0.6.0. With an older Gullet
+the digest still opens and its Close and Readwise rows still work, but Note rows stay open and
+say to update Gullet.
 
 ### Features
 
+- **Edit a digest's note lines before they are saved.** Focus a Note or Track row and press
+  `e`, or click its line, to change the words and the name of the note it goes to. The
+  section's button writes the lines: **Write and close** for Note, **Write and move to top**
+  for Track. Before you press it, nothing is added to your topic notes or your tracker.
+  - A row you move out of Note or Track leaves no line behind. If its line was already
+    written, it is taken out again, unless you have changed it in Obsidian since.
+  - A row you move into Note gets a line too, so it can close. It goes to a note called
+    `Inbox` unless you name another.
+  - A line that could not be written says why on its row, and a Note row's tab stays open.
+    A Track tab still moves to the top, because it stays open either way.
+  - Gullet has to be running when you press the button. It stays up for six hours after your
+    last agent session.
 - **Drag a digest row to another section.** Pick up a row and drop it on any section you can
   see. While you drag, the sections you cannot see wait as small buckets to the right of the
   list, level with the row, so you never have to scroll with a row in hand. Holding a row still shows them
@@ -14,6 +31,12 @@ All notable changes to Tabglutton are documented here.
 
 ### Changes
 
+- **Gullet no longer writes topic and tracker lines when a digest arrives.** It waits for you.
+  The digest's own note in `Digests/` is still written on arrival. Digests you already have
+  keep the lines that were written, and the rest wait for your approval.
+- **The digest is quieter.** What a section does, who reported the digest and what its verdicts
+  are worth now sit behind an info badge that opens on hover or keyboard focus. Rows show a
+  status only when there is something to know: a failure, a tab left alone, a line written.
 - **Close rows in a digest have no checkbox.** Drag the row to Leave open, or press `5`; `4`
   puts it back in Close. The `x` key, which ticked the box, does nothing in the digest now.
 

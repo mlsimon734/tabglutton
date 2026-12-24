@@ -8,6 +8,7 @@ import { detachedHubLogPath, runDetachedHub } from "./detached.js";
 import { serveStdio } from "./mcp.js";
 import { createClipVerifier } from "./clip-verify.js";
 import { createDigestMirror } from "./digest-mirror.js";
+import { createLineServer } from "./digest-lines.js";
 import { createDigestRouter } from "./digest-routes.js";
 import { createObsidianVaultLookup, createObsidianVaultPathLookup } from "./obsidian-vaults.js";
 import {
@@ -35,6 +36,14 @@ export async function main(
     return 1;
   }
 
+  const vaultPaths = createObsidianVaultPathLookup();
+  // Read again for each approval: a detached hub outlives the config it started
+  // with by hours, and a routes folder changed since is where the user looks.
+  const serveBrowser = createLineServer(
+    async () => (await loadConfig(["--detached-hub"], env)).routes,
+    vaultPaths,
+  );
+
   // The detached hub is a different program wearing the same binary: no MCP
   // server, no stdio contract, no agent. It reads its token from stdin (argv is
   // world-readable and this token is the whole of the bridge's authentication)
@@ -48,6 +57,7 @@ export async function main(
     return runDetachedHub({
       token,
       version: GULLET_VERSION,
+      serveBrowser,
       ...(config.portMode === "fixed" ? { port: config.port } : {}),
     });
   }
@@ -62,6 +72,7 @@ export async function main(
     resolveToken: config.resolveToken,
     detach: config.detach,
     hubLogPath: detachedHubLogPath(env),
+    serveBrowser,
   });
 
   // Losing the port is no longer a failure. Whoever binds it serves the browser
@@ -88,7 +99,6 @@ export async function main(
   process.on("SIGTERM", shutdown);
 
   const knownObsidianVaults = createObsidianVaultLookup();
-  const vaultPaths = createObsidianVaultPathLookup();
   const verifyClip = createClipVerifier(vaultPaths);
   const mirrorDigest = createDigestMirror(config.digestMirror, vaultPaths);
   const routeDigest = createDigestRouter(config.routes, vaultPaths);

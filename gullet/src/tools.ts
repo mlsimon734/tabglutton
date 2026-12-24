@@ -140,8 +140,8 @@ with close: true. Both return a batchId that undo_close reverses. Get the user's
 before closing tabs they did not ask you to close.
 
 digest_report hands the user a route for every tab of a sitting: track, readwise, note,
-close or could-not-read. It stores them for the user to approve in Tabglutton's full view
-and closes nothing; Gullet writes the note and track lines into the vault.
+close or could-not-read. It stores them for the user to edit and approve in Tabglutton's full
+view and closes nothing; Gullet writes the note and track lines once the user approves them.
 
 zotero_attach_pdf attaches the PDF a Zotero item lacks, from a known paper host its own URL
 or DOI leads to. It opens and wakes no tab; use it after a tab_clip result says the PDF failed
@@ -343,14 +343,14 @@ export const GULLET_TOOLS: readonly McpTool[] = [
     description:
       `Hand the user a route for every tab of a sitting, as one report — or, for a sitting of more than ${DIGEST_LIMITS.items} tabs, as one report per honest group of it (one site, or one topic) of at most ${DIGEST_LIMITS.items}. **The extension closes nothing on receipt** — it stores the digest and shows it in Tabglutton's full view (Digest), one section per fate, and the user approves each section with one click they can undo. Nothing you send here is executed; it is shown as text, labelled as an agent's reading of web pages.\n\n` +
       `Every item gets one fate. Pinned and active tabs are never offered, so there is no "keep".\n` +
-      `- \`track\` — a deadline, or in progress. Stays open (the user can move it to the top of its window), and Gullet adds a line to the tracker note; \`due\` (YYYY-MM-DD) when there is a date.\n` +
+      `- \`track\` — a deadline, or in progress. Stays open (the user can move it to the top of its window), and its line goes to the tracker note once the user approves it; \`due\` (YYYY-MM-DD) when there is a date.\n` +
       `- \`readwise\` — the user will read or watch it start to finish. Save it to Readwise yourself with your own Readwise tools, then report \`readwise: "saved"\`. The row closes only with that claim, and the user sees it as your claim, never as checked. Without Readwise tools, or if the save failed, leave \`readwise\` out and the row stays open.\n` +
-      `- \`note\` — the user might need it again for something they already do. \`topic\` is required: the running note Gullet appends one line to (one note per topic, never per tab), and never the tracker note's name. \`try: true\` makes the line a checkbox, "to try". The row closes only once Gullet has written the line.\n` +
+      `- \`note\` — the user might need it again for something they already do. \`topic\` is required: the running note its line goes to, once the user approves it (one note per topic, never per tab), and never the tracker note's name. \`try: true\` makes the line a checkbox, "to try". The row closes only once Gullet has written the line.\n` +
       `- \`close\` — read and judged.\n` +
       `- \`could-not-read\` — the reading never reached the content; add \`unreadable\`. Left open.\n\n` +
-      `\`topic\` may be set on any item (the panel will group by it) and is a bare note name: at most ${DIGEST_LIMITS.topic} characters, none of / \\ : * ? " < > | # ^ [ ], no leading dot and no trailing dot or space. Reuse the user's existing topic names. Limits are refused, never truncated: \`reason\` is one line of at most ${DIGEST_LIMITS.reason} characters for every fate (it becomes the note line), \`title\` ≤ ${DIGEST_LIMITS.title}, \`quote\` ≤ ${DIGEST_LIMITS.quote}, at most ${DIGEST_LIMITS.items} items and ${DIGEST_LIMITS.paramsBytes / 1000} KB in all. On \`bad-request\`, fix the field it names and send the report again.\n\n` +
+      `\`topic\` may be set on any item (the panel will group by it) and is a bare note name: at most ${DIGEST_LIMITS.topic} characters, none of / \\ : * ? " < > | # ^ [ ], no leading dot and no trailing dot or space. Reuse the user's existing topic names. Limits are refused, never truncated: \`reason\` is one line of at most ${DIGEST_LIMITS.reason} characters for every fate (it becomes the note line, which the user can edit first), \`title\` ≤ ${DIGEST_LIMITS.title}, \`quote\` ≤ ${DIGEST_LIMITS.quote}, at most ${DIGEST_LIMITS.items} items and ${DIGEST_LIMITS.paramsBytes / 1000} KB in all. On \`bad-request\`, fix the field it names and send the report again.\n\n` +
       `Each item names the tab you read by \`tabId\` and \`url\` from tabs_list; both must still agree when the user acts, or the item is left alone. Account for each tab exactly once. \`unmatched\` in the result lists items whose tab had changed by the time the report arrived. Re-sending an identical report is safe: it answers \`stored: "duplicate"\`, and writes no line twice.\n\n` +
-      `Gullet writes the digest as a markdown note (\`mirror\`) and, in \`lines\`, says per note and track item whether its line was written (\`file\`, and \`created: true\` for a new note) or why not. Relay \`next\` to the user, and any failed line.`,
+      `Gullet writes the digest itself as a markdown note (\`mirror\`). The note and track lines are not written yet: the user edits and approves them in the panel, so never say they are saved. Only an older extension has them written at once; then \`lines\` says per item whether its line was written (\`file\`) or why not. Relay \`next\` to the user, and any failed line.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -424,8 +424,8 @@ export const GULLET_TOOLS: readonly McpTool[] = [
       required: ["items"],
       additionalProperties: false,
     },
-    // Stores a digest, writes one note and appends route lines; removes
-    // nothing. Idempotent by content: an identical report is recognised and
+    // Stores a digest and writes one note (for an older extension, its route
+    // lines too); removes nothing. Idempotent by content: an identical report is recognised and
     // stored once, and a line already in its note is not appended again.
     annotations: {
       readOnlyHint: false,
@@ -702,7 +702,9 @@ export function closeSkippedReason(
 }
 
 /**
- * Forward a digest, then write its note and its lines.
+ * Forward a digest, then write its note, and its lines for an extension that
+ * has no approval step. From 0.6.0 the extension answers `routesDue: []` and
+ * asks for each line once the user approves it (`digest-lines.ts`).
  *
  * `reporter` is Gullet's to write: whatever the model put there is dropped and
  * replaced with the MCP client's own `initialize` self-description, so a model

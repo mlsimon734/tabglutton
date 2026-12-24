@@ -17,6 +17,7 @@ import {
 } from "./tab-close.js";
 import {
   digestCounts,
+  parseDigestLineResults,
   type ClipMark,
   type ZoteroAttachPdfParams,
   type ZoteroAttachPdfResult,
@@ -2217,6 +2218,15 @@ const digestActions = new DigestActions({
   undoClose: (batchId) => undoClose(batchId, normalizeOptsFrom(settings)),
   moveToTop: moveTabsToTop,
   restoreOrder: restoreTabOrder,
+  writeLines: async (request) => {
+    const vault = settings.obsidianVault.trim();
+    const answer = await bridge.request("digest_lines", {
+      ...request,
+      // The same vault `digest_report` offers, under the same condition.
+      ...(settings.clipDestination === "obsidian" && vault ? { vault } : {}),
+    });
+    return answer.ok ? { ok: true, lines: parseDigestLineResults(answer.result) } : answer;
+  },
   pageFacts: readPageFacts,
   focusTab,
   openUrl: async (url) => {
@@ -2555,6 +2565,8 @@ browser.runtime.onMessage.addListener(
       case "digest-seen":
       case "digest-set-fate":
       case "digest-act":
+      case "digest-edit-line":
+      case "digest-remove-line":
       case "digest-undo":
       case "digest-undo-move":
       case "digest-show":

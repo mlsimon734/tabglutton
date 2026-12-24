@@ -13,6 +13,7 @@ import {
   randomNonce,
   RETIRING_FOR_NEWER_PEER,
   type BridgeMessage,
+  type HelloAckMessage,
   type ProofRole,
 } from "../../src/bridge-protocol.js";
 import { Hub, isExtensionOrigin } from "../src/hub.js";
@@ -86,6 +87,14 @@ class FakeExtension {
 
   /** Answer the challenge and verify the server's counter-proof. */
   async handshake(token = TOKEN, proto = BRIDGE_PROTO, capabilities?: string[]): Promise<string> {
+    return (await this.handshakeAck(token, proto, capabilities)).connectionId;
+  }
+
+  async handshakeAck(
+    token = TOKEN,
+    proto = BRIDGE_PROTO,
+    capabilities?: string[],
+  ): Promise<HelloAckMessage> {
     const challenge = await this.next();
     if (challenge.type !== "challenge")
       throw new Error(`expected challenge, got ${challenge.type}`);
@@ -105,7 +114,7 @@ class FakeExtension {
     if (!proofsMatch(ack.proof, await this.proofFor(nonce, "server"))) {
       throw new Error("server failed the counter-challenge");
     }
-    return ack.connectionId;
+    return ack;
   }
 }
 
@@ -434,6 +443,50 @@ describe("request routing", () => {
 // whenever no agent is using the bridge, which destroys the socket, and it only
 // redials when its alarm fires. Waiting out one reconnect period is what turns
 // that from a spurious "no browser is connected" into a slow first call.
+describe("requests from the browser", () => {
+  test("a hub that serves them says so on the ack, and answers by id", async () => {
+    const seen: unknown[] = [];
+    const h = new Hub({
+      port: 0,
+      token: TOKEN,
+      serveBrowser: async (method, params) => {
+        seen.push(method, params);
+        if (method !== "digest_lines") throw new BridgeRequestError("bad-request", "no");
+        return { lines: [] };
+      },
+    });
+    h.listen();
+    hub = h;
+    const ext = new FakeExtension(h.port);
+    const ack = await ext.handshakeAck();
+    expect(ack.capabilities).toEqual(["digest_lines"]);
+    ext.send({ type: "request", id: "q1", method: "digest_lines", params: { a: 1 } });
+    expect(await ext.next()).toEqual({ type: "response", id: "q1", result: { lines: [] } });
+    expect(seen).toEqual(["digest_lines", { a: 1 }]);
+    ext.send({ type: "request", id: "q2", method: "tabs_list", params: {} });
+    expect(await ext.next()).toMatchObject({ id: "q2", error: { code: "bad-request" } });
+  });
+
+  test("a hub without one advertises nothing and refuses", async () => {
+    const ext = new FakeExtension(startHub().port);
+    expect((await ext.handshakeAck()).capabilities).toBeUndefined();
+    ext.send({ type: "request", id: "q", method: "digest_lines", params: {} });
+    expect(await ext.next()).toMatchObject({ id: "q", error: { code: "unsupported" } });
+  });
+
+  test("nothing is served before the token is proved", async () => {
+    let served = 0;
+    const h = new Hub({ port: 0, token: TOKEN, serveBrowser: async () => void (served += 1) });
+    h.listen();
+    hub = h;
+    const ext = new FakeExtension(h.port);
+    expect((await ext.next()).type).toBe("challenge");
+    ext.send({ type: "request", id: "q", method: "digest_lines", params: {} });
+    await Bun.sleep(30);
+    expect(served).toBe(0);
+  });
+});
+
 describe("connectionsWithin", () => {
   test("returns at once when a browser is already connected", async () => {
     const started = startHub();

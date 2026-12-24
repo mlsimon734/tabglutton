@@ -27,7 +27,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { bridgePortCandidates, CONFIG_DIR_NAME, errorMessage } from "../../src/bridge-protocol.js";
 import { delay } from "../../src/serialize.js";
-import { Hub } from "./hub.js";
+import { Hub, type BrowserServer } from "./hub.js";
 import { PeerClient } from "./peer.js";
 import { probeCandidate } from "./probe.js";
 
@@ -258,6 +258,8 @@ export interface DetachedHubOptions {
   port?: number;
   candidates?: readonly number[];
   version: string;
+  /** See `HubOptions.serveBrowser`. */
+  serveBrowser?: BrowserServer;
   /** Overrides DETACHED_HUB_IDLE_EXIT_MS so the exit path is testable. */
   idleExitMs?: number;
   /** How the process ends. Injected by tests; `process.exit` in production. */
@@ -332,6 +334,7 @@ export async function runDetachedHub(options: DetachedHubOptions): Promise<numbe
       token: options.token,
       detached: true,
       version: options.version,
+      ...(options.serveBrowser ? { serveBrowser: options.serveBrowser } : {}),
       onSessionsChange: armIdleExit,
       onRetire: () => shutdown("a newer Gullet asked for the port", 0),
     });

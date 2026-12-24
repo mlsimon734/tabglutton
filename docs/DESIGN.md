@@ -277,7 +277,11 @@ takes the fill; in the full view Dedup is never filled.
   free space and truncates first, the host column fits an ordinary domain (8rem) and clips only
   a long one from the end, an ordinary status ellipsizes and a failed or held one wraps; and the head of the group being worked in (focused,
   hovered or holding focus) swaps its counts for "All N to" and five `.group-move-btn`s, by
-  opacity only. **Statuses are text, never chips:** `.dk-status` is quiet `--muted`;
+  opacity only. **The expected case is silent.** What explains the
+  panel (what a section's button does, who reported the digest, that a Readwise save is only
+  the agent's word) sits behind an `.info-badge`, an "i" in a circle that shows its text on
+  hover and keyboard focus; what the user may act on (a failure, a row held open, a result)
+  stays visible. A row waiting for its first write, or one the user moved, has no status. **Statuses are text, never chips:** `.dk-status` is quiet `--muted`;
   `.st-held` (ink, 550) only for a row Close will leave open, `.st-failed` (`--danger`) only
   for a failed line, `.st-done` (`--success`) for "moved to top". Section titles are sentence
   case with a plain count. Fate names come from one table (`FATE_NAME`): Track, Readwise,
@@ -285,7 +289,12 @@ takes the fill; in the full view Dedup is never filled.
   `--muted-soft` / hairline, so Close is not red. **Two voices, visibly apart:** upright text and
   images are the page's own (recorded by the extension), italic text behind a dashed rule
   labelled "Agent" is the agent's claim; a quote that only repeats the description is not
-  shown. Compact rows pop B's hover card (`.dk-peek`) after 350ms, never on the focused row,
+  shown. **The line that will be written is the user's to edit:** in the pane a Note or
+  Track row carries it in a field, with the note's name below (`.dk-note`) and no caption. It
+  is italic while it is still the agent's words and upright once edited; `e` goes to it, Enter
+  or leaving keeps the edit, Escape drops it, and characters are counted only near the limit. The section's button says what it will do:
+  **Write and close** / **Write and move to top** while a line is pending, plain **Close** /
+  **Move to top** when none is. A failed line says why on its row (`.st-failed`). Compact rows pop B's hover card (`.dk-peek`) after 350ms, never on the focused row,
   below the desk width, or without a hover pointer. A missing image is the favicon tile, not
   a blank. Fate sections reuse `.section-head`; **Move to top** is `.primary` (the only fill
   on the page), **Close n** `.danger`, and after an action the head carries the result line

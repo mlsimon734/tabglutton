@@ -141,8 +141,9 @@ those clusters by what the user said and record the answers as above.
 
 Each fate has the user's own test. Every item takes `tabId` and `url` exactly as `tabs_list`
 gave them, a `title`, the `fate`, and a `reason` of one line of at most 240 characters. For a
-note or track item, the reason is the line Gullet writes into the vault, so write it to be
-read cold months from now: what the page is and why it is kept. `topic` (a bare note name, at
+note or track item, the reason is the line that goes into the vault once the user approves it
+(they can edit it first), so write it to be read cold months from now: what the page is and why
+it is kept. `topic` (a bare note name, at
 most 60 characters) is optional on every fate, and the panel's topic lens groups rows by it.
 
 | Fate             | Test                                                                  | Example reason                                                                           |
@@ -153,13 +154,13 @@ most 60 characters) is optional on every fate, and the panel's topic lens groups
 | `close`          | Done with it, already using it, or sure to hear about it again?       | "Launch post for a CLI the user already has installed (brew: ripgrep)."                  |
 | `could-not-read` | The reading never reached the content. Stays open, with `unreadable`. | "Login wall; only the sign-in page came back."                                           |
 
-- **track** takes `due` (`YYYY-MM-DD`) when there is a date. Gullet adds a line to the tracker
+- **track** takes `due` (`YYYY-MM-DD`) when there is a date. Its line goes to the tracker
   note, which is called `Tracker` unless the user's Gullet config renames it.
 - **readwise**: save the page with your own Readwise tools first (Readwise ships an MCP
   server), then report it with `readwise: "saved"`. If you have no Readwise tools, or the save
   failed, report the fate without the field. The row then stays open, and the user knows it is
   not saved. Never claim a save you did not make.
-- **note** requires `topic`, the running note Gullet appends the line to. `try: true` makes the
+- **note** requires `topic`, the running note the line goes to. `try: true` makes the
   line a checkbox, for something to try. Reuse topics. Before naming a new one, list the routes
   folder (`Routes/` beside `Digests/` in the vault, unless Gullet's `config.json` moves it) and
   take the existing name that fits. One note per topic, never one per tab, and never the
@@ -196,6 +197,7 @@ most 60 characters) is optional on every fate, and the panel's topic lens groups
   current Tabglutton extension, or a stale hub needs stopping with
   `pkill -f "gullet.*--detached-hub"`. Say which, and give the digest in chat instead.
 - **Tell the user**, briefly: the counts per fate, the questions you asked and what was
-  recorded in the interests note, any line in the result's `lines` that `failed` (with its
-  reason), how many items came back `unmatched` because their tab had changed, and the
+  recorded in the interests note, that the note and track lines wait for their approval in the
+  digest (never say they are saved; only an older extension writes them at once, and then name
+  any line in the result's `lines` that `failed`, with its reason), how many items came back `unmatched` because their tab had changed, and the
   result's `next` sentence, which says where the digest is.
