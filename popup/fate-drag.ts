@@ -31,7 +31,7 @@ export interface FateDragHost {
   /** The row under a press, or null when it cannot be moved. */
   row: (index: number) => { fate: DigestFate; card: HTMLElement } | null;
   count: (fate: DigestFate) => number;
-  /** A press held long enough to lift the row but never moved: a slow click. */
+  /** Select the row: a press that lifted it but never moved (a slow click), or Escape. */
   click: (index: number) => void;
   /** Make the move. Resolves to the row where it now is, when it is drawn. */
   drop: (index: number, fate: DigestFate) => Promise<HTMLElement | null>;
@@ -275,7 +275,12 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
       if (!press?.lifted) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.key === "Escape") cancel();
+      if (e.key !== "Escape") return;
+      const { index } = press;
+      cancel();
+      // The press left DOM focus on this row and the key made it visible, which
+      // opens the hover card of any row but the selected one.
+      host.click(index);
     },
     { capture: true },
   );
