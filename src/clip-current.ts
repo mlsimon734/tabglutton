@@ -12,6 +12,8 @@ interface ClipResultMessage {
   ok: boolean;
   payload?: ClipPayload;
   error?: string;
+  /** How long this document has had to render; see `src/read-settle.ts`. */
+  documentAgeMs?: number;
 }
 
 declare global {
@@ -107,6 +109,7 @@ void (async () => {
       type: "clip-current-result",
       requestId,
       ok: true,
+      documentAgeMs: Math.round(performance.now()),
       payload: payloadFrom(await defuddle.parseAsync()),
     };
   } catch (err) {
