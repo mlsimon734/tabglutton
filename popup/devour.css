@@ -2060,6 +2060,11 @@ body.is-fate-dragging .digest {
   pointer-events: none;
 }
 
+/* Keyboard focus opens a hover card too, and a drag can start with it. */
+body.is-fate-dragging .dk-peek {
+  display: none;
+}
+
 .dk-row.is-lifted > * {
   opacity: 0.35;
 }
