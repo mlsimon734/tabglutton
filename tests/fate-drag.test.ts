@@ -1,24 +1,49 @@
 import { describe, expect, test } from "bun:test";
 import { DIGEST_FATES } from "../src/bridge-protocol.js";
-import { bucketFates, showsEnough } from "../popup/fate-drag.js";
+import { bucketFates, railLeft, showsEnough } from "../popup/fate-drag.js";
 
-describe("which fates wait at an edge", () => {
-  test("the ones off screen, above or below as their sections are", () => {
-    expect(bucketFates("close", new Set(["note", "close"]))).toEqual({
-      top: ["track", "readwise"],
-      bottom: ["could-not-read"],
-    });
+describe("which fates wait in the rail", () => {
+  test("the ones off screen, in section order", () => {
+    expect(bucketFates("close", new Set(["note", "close"]))).toEqual([
+      "track",
+      "readwise",
+      "could-not-read",
+    ]);
   });
 
   test("never the row's own fate, on screen or not", () => {
     for (const own of DIGEST_FATES) {
-      const { top, bottom } = bucketFates(own, new Set());
-      expect([...top, ...bottom]).toEqual(DIGEST_FATES.filter((f) => f !== own));
+      expect(bucketFates(own, new Set())).toEqual(DIGEST_FATES.filter((f) => f !== own));
     }
   });
 
   test("nothing when every section shows", () => {
-    expect(bucketFates("note", new Set(DIGEST_FATES))).toEqual({ top: [], bottom: [] });
+    expect(bucketFates("note", new Set(DIGEST_FATES))).toEqual([]);
+  });
+});
+
+describe("where the rail opens", () => {
+  const list = { left: 20, right: 800 };
+  const pane = { left: 820, right: 1240 };
+  test("beside the list, at the start of the pane", () => {
+    expect(railLeft(300, 240, list, pane)).toBe(820);
+  });
+  test("further across when the row was taken by its right end", () => {
+    expect(railLeft(790, 240, list, pane)).toBe(854);
+  });
+  test("never past the pane", () => {
+    expect(railLeft(790, 400, list, pane)).toBe(840);
+  });
+  test("over the right of the list when there is no pane", () => {
+    expect(railLeft(300, 160, list, null)).toBe(640);
+  });
+  test("over the left when the press was too near the right", () => {
+    expect(railLeft(600, 160, list, null)).toBe(20);
+  });
+  test("over whichever side is further when neither is clear", () => {
+    const tight = { left: 0, right: 400 };
+    expect(railLeft(190, 160, tight, null)).toBe(240);
+    expect(railLeft(210, 160, tight, null)).toBe(0);
   });
 });
 

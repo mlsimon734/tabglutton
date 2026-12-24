@@ -1,8 +1,11 @@
 // Dragging a digest row into another section. A section on screen takes the
 // drop itself. The ones that are not (scrolled away, empty, or absent because
-// the rows are grouped by site or topic) wait as buckets laid over the header
-// and the bottom bar for as long as the drag lasts, so no drag has to scroll
-// and no bucket ever opens under the pointer or over a row.
+// the rows are grouped by site or topic) wait as buckets in a rail to the right
+// of the list for as long as the drag lasts, so no drag has to scroll. Sections
+// are reached by going up or down and buckets by going across, so neither is
+// hit on the way to the other. The rail lies over the preview pane, which a drag
+// has no use for; without one (a narrow window) it lies over the side of the
+// list away from the pointer.
 //
 // Pointer only: the keys 1-5 already do the same move, so everything drawn here
 // is `aria-hidden`. Positions are read as geometry, not from `event.target`,
@@ -17,6 +20,8 @@ const HOLD_MS = 220;
 const LIFT_PX = 6;
 /** A bucket is no target until the pointer has gone this far from the press. */
 const ARM_PX = 24;
+/** The rail opens at least this far across from the press. */
+const CLEAR_PX = 64;
 /** How much of a section has to show for it to take the drop itself. */
 const VISIBLE_PX = 56;
 
@@ -35,21 +40,27 @@ export interface FateDrag {
   readonly active: boolean;
 }
 
+/** The fates that need a bucket, in section order: not the row's own, and not on screen. */
+export function bucketFates(own: DigestFate, onScreen: ReadonlySet<DigestFate>): DigestFate[] {
+  return DIGEST_FATES.filter((fate) => fate !== own && !onScreen.has(fate));
+}
+
+interface Span {
+  left: number;
+  right: number;
+}
+
 /**
- * The fates that need a bucket, by the edge they wait at: the ones before the
- * row's own fate at the top and the ones after it at the bottom, which is where
- * their sections are, or would be.
+ * Where the rail's left edge goes. Beside the list, at the start of the preview
+ * pane, or a little further when the row was taken by its right end. With no
+ * pane it lies over the right of the list, or over the left when the press was
+ * too near the right and the left is further from it.
  */
-export function bucketFates(
-  own: DigestFate,
-  onScreen: ReadonlySet<DigestFate>,
-): { top: DigestFate[]; bottom: DigestFate[] } {
-  const at = DIGEST_FATES.indexOf(own);
-  const away = (fate: DigestFate): boolean => fate !== own && !onScreen.has(fate);
-  return {
-    top: DIGEST_FATES.slice(0, at).filter(away),
-    bottom: DIGEST_FATES.slice(at + 1).filter(away),
-  };
+export function railLeft(x0: number, width: number, list: Span, pane: Span | null): number {
+  if (pane) return Math.min(Math.max(pane.left, x0 + CLEAR_PX), pane.right - width);
+  const right = list.right - width;
+  const clearance = right - x0;
+  return clearance >= CLEAR_PX || clearance >= x0 - (list.left + width) ? right : list.left;
 }
 
 /** Whether enough of a box shows between the two bars to be dropped on. */
@@ -81,7 +92,9 @@ interface Target {
 }
 
 export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
-  const docks = { top: dock("is-top"), bottom: dock("is-bottom") };
+  const rail = document.createElement("div");
+  rail.className = "fate-rail";
+  rail.setAttribute("aria-hidden", "true");
   let press: Press | null = null;
   let target: Target | null = null;
 
@@ -99,29 +112,31 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
       .map((el) => ({ fate: el.dataset.fate as DigestFate, el }));
   };
 
-  const drawDocks = (p: Press): void => {
+  const drawRail = (p: Press): void => {
     const fates = bucketFates(p.fate, new Set(sections().map((s) => s.fate)));
-    for (const edge of ["top", "bottom"] as const) {
-      const now = fates[edge].map((fate) => bucket(fate, host.count(fate), edge));
-      docks[edge].firstElementChild?.replaceChildren(...now);
-      docks[edge].classList.toggle("is-on", now.length > 0);
-    }
+    const own = DIGEST_FATES.indexOf(p.fate);
+    rail.replaceChildren(
+      ...fates.map((fate) => bucket(fate, host.count(fate), DIGEST_FATES.indexOf(fate) < own)),
+    );
+    rail.classList.toggle("is-on", fates.length > 0);
+    const list = root.querySelector(".desk-list")?.getBoundingClientRect();
+    if (fates.length === 0 || !list) return;
+    const pane = root.querySelector(".desk-pane")?.getBoundingClientRect();
+    const left = railLeft(p.x0, rail.offsetWidth, list, pane && pane.width > 0 ? pane : null);
+    rail.style.left = `${Math.round(left)}px`;
   };
 
-  /** The bucket at this point: each dock reaches out to its edge of the window. */
+  /** The bucket at this point: the rail reaches out, away from the press, to the window's edge. */
   const bucketAt = (p: Press): Target | null => {
+    if (!rail.classList.contains("is-on")) return null;
     if (Math.hypot(p.x - p.x0, p.y - p.y0) < ARM_PX) return null;
-    if (p.x < 0 || p.x > innerWidth || p.y < 0 || p.y > innerHeight) return null;
-    for (const edge of ["top", "bottom"] as const) {
-      const el = docks[edge];
-      if (!el.classList.contains("is-on")) continue;
-      const box = el.getBoundingClientRect();
-      if (edge === "top" ? p.y > box.bottom : p.y < box.top) continue;
-      const items = [...el.querySelectorAll<HTMLElement>(".fate-bucket")];
-      const hit = items.find((i) => p.x <= i.getBoundingClientRect().right) ?? items.at(-1);
-      if (hit) return { fate: hit.dataset.fate as DigestFate, el: hit };
-    }
-    return null;
+    if (p.x < 0 || p.x > innerWidth) return null;
+    const box = rail.getBoundingClientRect();
+    if (p.y < box.top || p.y > box.bottom) return null;
+    if (box.left > p.x0 ? p.x < box.left : p.x > box.right) return null;
+    const items = [...rail.querySelectorAll<HTMLElement>(".fate-bucket")];
+    const hit = items.find((i) => p.y <= i.getBoundingClientRect().bottom) ?? items.at(-1);
+    return hit ? { fate: hit.dataset.fate as DigestFate, el: hit } : null;
   };
 
   const sectionAt = (p: Press): Target | null => {
@@ -145,11 +160,14 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
 
   const place = (p: Press): void => {
     const { offsetWidth: width, offsetHeight: height } = p.card;
-    const x = Math.min(p.x + 14, innerWidth - width - 8);
-    let y = p.y > innerHeight / 2 ? p.y - height - 12 : p.y + 16;
-    // Over a bucket the card waits just outside the bar, clear of the names in it.
-    const bar = target?.el.closest(".fate-dock")?.getBoundingClientRect();
-    if (bar) y = bar.top <= 0 ? bar.bottom + 8 : bar.top - height - 8;
+    const y = p.y > innerHeight / 2 ? p.y - height - 12 : p.y + 16;
+    let x = Math.min(p.x + 14, innerWidth - width - 8);
+    // The card waits beside the rail, clear of the names in it.
+    if (rail.classList.contains("is-on")) {
+      const box = rail.getBoundingClientRect();
+      x = box.left > p.x0 ? Math.min(x, box.left - width - 8) : Math.max(x, box.right + 8);
+      x = Math.max(8, x);
+    }
     p.card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   };
 
@@ -159,8 +177,8 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
     p.lifted = true;
     p.li.classList.add("is-lifted");
     document.body.classList.add("is-fate-dragging");
-    document.body.append(p.card, docks.top, docks.bottom);
-    drawDocks(p);
+    document.body.append(p.card, rail);
+    drawRail(p);
     aim(p);
     place(p);
   };
@@ -172,8 +190,7 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
     press.li.classList.remove("is-lifted");
     target?.el.classList.remove("is-drop");
     document.body.classList.remove("is-fate-dragging");
-    docks.top.remove();
-    docks.bottom.remove();
+    rail.remove();
     press = null;
     target = null;
   };
@@ -235,8 +252,9 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
     "scroll",
     () => {
       if (!press?.lifted) return;
-      if (!bucketAt(press)) drawDocks(press);
+      if (!bucketAt(press)) drawRail(press);
       aim(press);
+      place(press);
     },
     { capture: true, passive: true },
   );
@@ -260,22 +278,12 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
   };
 }
 
-function dock(edge: string): HTMLElement {
-  const el = document.createElement("div");
-  el.className = `fate-dock ${edge}`;
-  el.setAttribute("aria-hidden", "true");
-  const tray = document.createElement("div");
-  tray.className = "fate-dock-tray";
-  el.append(tray);
-  return el;
-}
-
-function bucket(fate: DigestFate, count: number, edge: "top" | "bottom"): HTMLElement {
+function bucket(fate: DigestFate, count: number, above: boolean): HTMLElement {
   const el = document.createElement("div");
   el.className = "fate-bucket";
   el.dataset.fate = fate;
   const parts: Array<[string, string]> = [
-    ["fate-bucket-arrow", edge === "top" ? "↑" : "↓"],
+    ["fate-bucket-arrow", above ? "↑" : "↓"],
     ["", FATE_NAME[fate]],
     ["fate-bucket-count", String(count)],
   ];
