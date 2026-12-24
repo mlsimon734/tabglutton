@@ -77,13 +77,15 @@ export interface DigestPanelHost {
   onList: (list: DigestSummary[]) => void;
 }
 
-/** What each verdict section is for, in one short line. */
-const SECTION_NOTE: Record<DigestFate, string> = {
-  track: "write their lines, then stay open",
-  readwise: "close once the agent says it saved them",
-  note: "write their lines, then close",
-  close: "close as one batch you can undo",
-  "could-not-read": "stay open",
+/** What each verdict section's button does and what stays open, behind the badge in its head. */
+const SECTION_INFO: Record<DigestFate, string> = {
+  track:
+    "These stay open. The button writes each line to your tracker note, then moves the tabs to the top of their window.",
+  readwise:
+    "Closes the tabs the agent says it saved to Readwise. Tabglutton has not checked. The others stay open.",
+  note: "Writes each line to its note, then closes the tab. Nothing is written before you press the button. A tab whose line fails stays open.",
+  close: "Closes these as one batch. Undo brings them back.",
+  "could-not-read": "The agent could not read these, or you moved them here. They stay open.",
 };
 
 /** The keys 1-5 (and Shift+1-5 for a whole group), in fate order. */
@@ -127,8 +129,9 @@ function basename(path: string): string {
 
 /**
  * What is known about a row's route, in words, or null when it has none to
- * speak of. A line is named only when Gullet said it wrote it; the Readwise
- * claim is always worded as the agent's.
+ * speak of. The expected case has none: a line still to be written, or a
+ * Readwise save the agent claims, is explained once in the section's badge. A
+ * line is named only when Gullet said it wrote it.
  */
 export function routeLabel(row: DigestItemView): StatusPart | null {
   if (row.lineLeftBehind) {
@@ -143,21 +146,17 @@ export function routeLabel(row: DigestItemView): StatusPart | null {
   if (fate === "readwise") {
     return row.gate === "not-saved"
       ? {
-          text: "not saved — stays open",
+          text: "not saved",
           tone: "held",
           title: "The agent did not say it saved this to Readwise, so Close leaves it open.",
         }
-      : {
-          text: "agent says saved",
-          tone: "quiet",
-          title: "The agent says it saved this to Readwise. Tabglutton has not checked.",
-        };
+      : null;
   }
   if (fate !== "note" && fate !== "track") return null;
   const route = row.route;
   if (route?.state === "written" && !row.line?.pending) {
     return {
-      text: `line in ${basename(route.file)}${route.created ? " · new" : ""}`,
+      text: `line in ${basename(route.file)}`,
       tone: "quiet",
       title: `Gullet wrote a line in ${route.file}${route.created ? ", a note it created" : ""}.`,
     };
@@ -170,10 +169,12 @@ export function routeLabel(row: DigestItemView): StatusPart | null {
       title: `This row's line was not written: ${ROUTE_FAILURE[problem]}.${fate === "note" ? " Its tab stays open." : ""}`,
     };
   }
+  // Never written is the expected case, and the section's button says it.
+  if (route?.state !== "written") return null;
   return {
-    text: "not written yet",
+    text: "edit not written",
     tone: "quiet",
-    title: `The line is written when you press the ${FATE_NAME[fate]} section's button.`,
+    title: `${basename(route.file)} still has the line as it was. The ${FATE_NAME[fate]} section's button updates it.`,
   };
 }
 
@@ -189,12 +190,12 @@ const UNREADABLE: Record<NonNullable<DigestItemView["unreadable"]>, string> = {
 
 /** Why an action left a row alone, as its status says it. */
 const OUTCOME_LABEL: Partial<Record<DigestItemOutcome, string>> = {
-  pinned: "pinned — left alone",
-  active: "active tab — left open",
-  hidden: "hidden — left alone",
-  "in-group": "in a tab group — left alone",
-  ambiguous: "ambiguous — left alone",
-  changed: "changed — left alone",
+  pinned: "pinned",
+  active: "active tab",
+  hidden: "hidden",
+  "in-group": "in a tab group",
+  ambiguous: "ambiguous",
+  changed: "changed",
   failed: "could not be changed",
 };
 
@@ -210,8 +211,8 @@ function isClosed(row: DigestItemView): boolean {
 
 /**
  * A row's status, at most two short parts: what the latest action did to it or
- * why it was left alone, then its route, then what the user did. Plain text in
- * every case; only `held` and `failed` stand out.
+ * why it was left alone, then its route. Most rows have none. Plain text in every
+ * case; only `held` and `failed` stand out.
  */
 export function rowStatus(row: DigestItemView): StatusPart[] {
   const parts: StatusPart[] = [];
@@ -220,7 +221,12 @@ export function rowStatus(row: DigestItemView): StatusPart[] {
   } else if (isClosed(row)) {
     parts.push({ text: "closed", tone: "quiet" });
   } else if (row.outcome && OUTCOME_LABEL[row.outcome]) {
-    parts.push({ text: OUTCOME_LABEL[row.outcome] ?? "", tone: "held" });
+    const text = OUTCOME_LABEL[row.outcome] ?? "";
+    parts.push({
+      text,
+      tone: "held",
+      ...(row.outcome === "failed" ? {} : { title: `Left alone: ${text}.` }),
+    });
   } else if (row.live === "gone") {
     parts.push({
       text: "not open",
@@ -231,17 +237,16 @@ export function rowStatus(row: DigestItemView): StatusPart[] {
     });
   } else if (row.live === "ambiguous") {
     parts.push({
-      text: "ambiguous — left alone",
+      text: "ambiguous",
       tone: "held",
       title: "More than one tab could be this row, so actions leave it alone.",
     });
   } else if (row.pinned) {
-    parts.push({ text: "pinned — left alone", tone: "quiet" });
+    parts.push({ text: "pinned", tone: "quiet", title: "Pinned tabs are left alone." });
   }
   if (isClosed(row)) return parts;
   const route = routeLabel(row);
   if (route) parts.push(route);
-  else if (row.fate !== row.effectiveFate) parts.push({ text: "you moved it", tone: "quiet" });
   else if (row.effectiveFate === "could-not-read" && row.unreadable) {
     parts.push({ text: UNREADABLE[row.unreadable], tone: "quiet" });
   }
@@ -257,6 +262,36 @@ function el<K extends keyof HTMLElementTagNameMap>(
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+/**
+ * An "i" in a circle whose text shows on hover and on keyboard focus: for what
+ * explains the panel rather than reports on it. Anything the user may have to
+ * act on (a failure, a row held open) stays in the open instead.
+ */
+function infoBadge(text: string, key: string): HTMLButtonElement {
+  const b = el("button", "info-badge", "i");
+  b.type = "button";
+  b.dataset.focusKey = `info-${key}`;
+  b.setAttribute("aria-label", text);
+  const tip = el("span", "info-tip", text);
+  tip.setAttribute("aria-hidden", "true");
+  b.append(tip);
+  return b;
+}
+
+/** Who reported the digest, where its note is, and what its verdicts are worth. */
+export function provenance(view: Pick<DigestView, "reporter" | "mirror">): string {
+  const client = [view.reporter.client, view.reporter.clientVersion].filter(Boolean).join(" ");
+  const by = client ? `Reported by ${client} (self-reported)` : "Written by an agent";
+  const via = view.reporter.gullet ? ` via Gullet ${view.reporter.gullet}` : "";
+  const note =
+    view.mirror.state === "written"
+      ? ` Saved in ${view.mirror.file}.`
+      : view.mirror.state === "off"
+        ? " The digest note is off."
+        : "";
+  return `${by}${via}. An agent’s reading of web pages: check a verdict before trusting it.${note}`;
 }
 
 function button(className: string, text: string, title?: string): HTMLButtonElement {
@@ -323,13 +358,13 @@ export function linesProblem(lines: DigestLinesDone | undefined): string | null 
 }
 
 /**
- * A verdict section's standing note, and how many rows stay open when its button
- * is pressed as things stand. A line not yet written is not one of them: the
+ * How many rows stay open when a section's button is pressed as things stand, or
+ * nothing. A line not yet written is not one of them: the
  * press writes it.
  */
-export function sectionNote(fate: DigestFate, rows: readonly DigestItemView[]): string {
+export function sectionNote(rows: readonly DigestItemView[]): string {
   const held = rows.filter((r) => r.gate === "not-saved" || r.gate === "line-failed").length;
-  return held > 0 ? `${SECTION_NOTE[fate]} · ${held} held open` : SECTION_NOTE[fate];
+  return held > 0 ? `${held} held open` : "";
 }
 
 /** Rows whose line the section's button would write. */
@@ -465,6 +500,9 @@ function renderAgent(row: DigestItemView, clamp?: "clamp2", withReason = true): 
   }
   return box;
 }
+
+/** The line editor counts characters only once this few are left. */
+const COUNT_FROM = 40;
 
 /** What the user has typed into a row's line and has not had kept, with why. */
 interface LineDraft {
@@ -707,44 +745,13 @@ export class DigestPanel {
     if (firstAccessed !== undefined && lastAccessed !== undefined) {
       meta.push(clockRange(firstAccessed, lastAccessed));
     }
-    head.append(el("p", "digest-meta", meta.join(" · ")));
-
-    const provenance = el("p", "digest-provenance");
-    const client = [view.reporter.client, view.reporter.clientVersion].filter(Boolean).join(" ");
-    if (client) {
-      provenance.append("Reported by ", el("strong", undefined, client), " (self-reported)");
-    } else {
-      provenance.append("Written by an agent");
+    meta.push(dayAndClock(view.receivedAt));
+    const line = el("p", "digest-meta", meta.join(" · "));
+    line.append(infoBadge(provenance(view), "about"));
+    head.append(line);
+    if (view.mirror.state === "failed") {
+      head.append(el("p", "digest-problem", `Digest note not written: ${view.mirror.reason}`));
     }
-    if (view.reporter.gullet) provenance.append(` via Gullet ${view.reporter.gullet}`);
-    provenance.append(` · ${dayAndClock(view.receivedAt)} · `);
-    switch (view.mirror.state) {
-      case "written": {
-        const file = el("span", "mono", basename(view.mirror.file));
-        file.title = view.mirror.file;
-        provenance.append("Note written: ", file);
-        break;
-      }
-      case "failed": {
-        const failed = el("span", "is-failed", `Note not written: ${view.mirror.reason}`);
-        provenance.append(failed);
-        break;
-      }
-      case "off":
-        provenance.append("Vault note is off");
-        break;
-      case "pending":
-        provenance.append("Note not written yet");
-        break;
-    }
-    head.append(provenance);
-    head.append(
-      el(
-        "p",
-        "digest-caution",
-        "An agent’s reading of web pages. Check a verdict before trusting it.",
-      ),
-    );
     if (view.receipt) head.append(this.renderReceipt(view.receipt));
     head.append(this.renderStrip(view));
     return head;
@@ -886,9 +893,9 @@ export class DigestPanel {
     let note: string;
     if (action && record) note = actionSummary(action, record);
     else if (action && pressed === 0 && rows.every((r) => r.live !== "open")) {
-      note = "none of these are open in this workspace";
-    } else note = sectionNote(fate, rows);
-    head.append(el("span", "section-note", note));
+      note = "none open in this workspace";
+    } else note = sectionNote(rows);
+    head.append(infoBadge(SECTION_INFO[fate], fate), el("span", "section-note", note));
     if (!action) return;
 
     const acts = el("span", "section-acts");
@@ -1008,7 +1015,7 @@ export class DigestPanel {
       const tx = el("div", "dk-tx");
       tx.append(this.titleEl(row), renderSiteLine(row));
       tx.append(row.line?.yours ? renderSay(row) : renderAgent(row, "clamp2"));
-      tx.append(renderStatus(status));
+      if (status.length > 0) tx.append(renderStatus(status));
       li.append(renderArt(row), tx);
     } else if (routed) {
       const tx = el("div", "dk-tx");
@@ -1019,7 +1026,8 @@ export class DigestPanel {
       l1.append(this.titleEl(row), this.hostEl(row));
       li.append(renderFavicon(row), l1, renderStatus(status));
     }
-    if (fate !== "track") li.append(this.renderPeek(row));
+    // A page Tabglutton has not read has nothing to preview.
+    if (fate !== "track" && row.page) li.append(this.renderPeek(row));
     return li;
   }
 
@@ -1042,7 +1050,8 @@ export class DigestPanel {
     if (this.lens !== "site") li.append(this.hostEl(row));
     const fate = el("span", `dk-fate f-${row.effectiveFate}`);
     fate.append(el("i"), FATE_NAME[row.effectiveFate]);
-    li.append(renderStatus(rowStatus(row)), fate, this.renderPeek(row));
+    li.append(renderStatus(rowStatus(row)), fate);
+    if (row.page) li.append(this.renderPeek(row));
     return li;
   }
 
@@ -1052,13 +1061,8 @@ export class DigestPanel {
     peek.setAttribute("aria-hidden", "true");
     peek.append(renderArt(row), renderSiteLine(row));
     const description = row.page?.description;
-    peek.append(
-      el(
-        "p",
-        description ? "dk-excerpt" : "dk-excerpt is-missing",
-        description ?? (row.page ? "The page gave no description." : "Not read by Tabglutton."),
-      ),
-    );
+    if (!description) return peek;
+    peek.append(el("p", "dk-excerpt", description));
     return peek;
   }
 
@@ -1077,23 +1081,12 @@ export class DigestPanel {
     const description = row.page?.description;
     if (description) {
       body.append(el("p", "dk-excerpt", description));
-    } else if (!inline) {
-      body.append(
-        el(
-          "p",
-          "dk-excerpt is-missing",
-          row.page
-            ? "The page gave no description of itself."
-            : "Tabglutton has no read of this page, so there is nothing from it to show.",
-        ),
-      );
     }
     const onRow = inline && this.lens === "verdict" && rowSaysReason(row.effectiveFate);
     if (row.line) {
       body.append(this.renderLine(row, row.line));
-      // The agent's words are in the editor until the user changes them; then
-      // they stay beside it, under the agent's name.
-      const agent = renderAgent(row, undefined, row.line.yours);
+      // The agent's words are in the editor, and on its Reset once changed.
+      const agent = renderAgent(row, undefined, false);
       if (agent.childElementCount > 1) body.append(agent);
     } else {
       body.append(renderAgent(row, undefined, !onRow));
@@ -1145,20 +1138,6 @@ export class DigestPanel {
     const box = el("div", "dk-note");
     box.classList.toggle("is-agent", !line.yours);
 
-    const head = el("div", "dk-note-head");
-    head.append(
-      el("span", "dk-note-label", "Line"),
-      el("span", undefined, line.yours ? "in your words" : "in the agent’s words"),
-    );
-    if ((line.yours || line.topicYours) && !row.locked) {
-      const reset = button("quiet", "Reset", "Go back to what the agent proposed");
-      reset.addEventListener("click", () => {
-        this.draft = null;
-        void this.saveLine(row, { text: null, topic: null });
-      });
-      head.append(reset);
-    }
-
     const text = el("textarea", "field");
     text.rows = 2;
     text.maxLength = DIGEST_LIMITS.reason;
@@ -1191,12 +1170,21 @@ export class DigestPanel {
     }
     const count = el("span", "dk-note-count");
     const recount = (): void => {
-      count.textContent = `${text.value.length} / ${DIGEST_LIMITS.reason}`;
+      const left = DIGEST_LIMITS.reason - text.value.length;
+      count.textContent = left <= COUNT_FROM ? `${left} left` : "";
     };
     recount();
     text.addEventListener("input", recount);
     foot.append(count);
-    box.append(head, text, foot);
+    if ((line.yours || line.topicYours) && !row.locked) {
+      const reset = button("quiet", "Reset", `Back to the agent’s words: ${row.reason}`);
+      reset.addEventListener("click", () => {
+        this.draft = null;
+        void this.saveLine(row, { text: null, topic: null });
+      });
+      foot.append(reset);
+    }
+    box.append(text, foot);
     if (draft?.error) {
       const problem = el("p", "dk-note-problem", draft.error);
       problem.setAttribute("role", "alert");

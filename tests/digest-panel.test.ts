@@ -4,6 +4,7 @@ import {
   actLabel,
   actionSummary,
   linesProblem,
+  provenance,
   routeLabel,
   rowSaysReason,
   rowStatus,
@@ -41,22 +42,20 @@ describe("routeLabel says exactly what is known", () => {
       title: "Gullet wrote a line in Routes/LLM evals.md.",
     });
     expect(routeLabel(row({ route: { ...written, created: true } }))?.text).toBe(
-      "line in LLM evals.md · new",
+      "line in LLM evals.md",
     );
   });
 
   const pending = { text: "r", yours: false, topic: "T", topicYours: false, pending: true };
 
-  test("a line waiting for approval is quiet, whoever put the row there", () => {
-    const waiting = { text: "not written yet", tone: "quiet" };
-    expect(routeLabel(row({ gate: "no-line", line: pending }))).toMatchObject(waiting);
-    expect(routeLabel(row({ fate: "close", gate: "no-line", line: pending }))).toMatchObject(
-      waiting,
-    );
+  test("a line waiting for approval says nothing, unless an older one is on disk", () => {
+    expect(routeLabel(row({ gate: "no-line", line: pending }))).toBeNull();
+    expect(routeLabel(row({ fate: "close", gate: "no-line", line: pending }))).toBeNull();
     // Written, then edited: what is on disk is not what the row says.
-    expect(routeLabel(row({ gate: "no-line", route: written, line: pending }))).toMatchObject(
-      waiting,
-    );
+    expect(routeLabel(row({ gate: "no-line", route: written, line: pending }))).toMatchObject({
+      text: "edit not written",
+      tone: "quiet",
+    });
   });
 
   test("a failed line says why, and is never called written", () => {
@@ -74,15 +73,13 @@ describe("routeLabel says exactly what is known", () => {
     ).toMatchObject({ text: "line failed: you changed it in the note", tone: "failed" });
   });
 
-  test("Readwise is always the agent's word", () => {
-    const saved = routeLabel(
-      row({ fate: "readwise", effectiveFate: "readwise", readwise: "saved" }),
-    );
-    expect(saved).toMatchObject({ text: "agent says saved", tone: "quiet" });
-    expect(saved?.title).toContain("has not checked");
+  test("a Readwise row speaks only when the agent did not claim the save", () => {
+    expect(
+      routeLabel(row({ fate: "readwise", effectiveFate: "readwise", readwise: "saved" })),
+    ).toBeNull();
     expect(
       routeLabel(row({ fate: "readwise", effectiveFate: "readwise", gate: "not-saved" })),
-    ).toMatchObject({ text: "not saved — stays open", tone: "held" });
+    ).toMatchObject({ text: "not saved", tone: "held" });
   });
 
   test("a row moved out of Note keeps its line, and says where", () => {
@@ -117,23 +114,18 @@ describe("rowStatus: at most two plain parts, the outcome first", () => {
   test("a move to the top reads as done beside the route; a closed row says only closed", () => {
     expect(texts(row({ fate: "track", effectiveFate: "track", outcome: "moved" }))).toEqual([
       "done:moved to top",
-      "quiet:not written yet",
     ]);
     expect(
       texts(row({ fate: "close", effectiveFate: "close", outcome: "closed", live: "gone" })),
     ).toEqual(["quiet:closed"]);
   });
 
-  test("refusals and moves by the user", () => {
+  test("a refusal is named; the user's own move is not", () => {
     expect(texts(row({ fate: "close", effectiveFate: "close", outcome: "active" }))).toEqual([
-      "held:active tab — left open",
+      "held:active tab",
     ]);
-    expect(texts(row({ fate: "close", effectiveFate: "could-not-read" }))).toEqual([
-      "quiet:you moved it",
-    ]);
-    expect(texts(row({ fate: "readwise", effectiveFate: "close" }))).toEqual([
-      "quiet:you moved it",
-    ]);
+    expect(texts(row({ fate: "close", effectiveFate: "could-not-read" }))).toEqual([]);
+    expect(texts(row({ fate: "readwise", effectiveFate: "close" }))).toEqual([]);
     expect(
       texts(
         row({ fate: "could-not-read", effectiveFate: "could-not-read", unreadable: "login-wall" }),
@@ -146,16 +138,16 @@ describe("rowStatus: at most two plain parts, the outcome first", () => {
 });
 
 describe("section notes count what the gate holds open", () => {
-  test("standing note", () => {
+  test("only when something is held", () => {
     expect(
-      sectionNote("note", [
+      sectionNote([
         row({ gate: "no-line" }),
         row({ gate: "no-line" }),
         row({ gate: "line-failed" }),
         row({}),
       ]),
-    ).toBe("write their lines, then close · 1 held open");
-    expect(sectionNote("close", [row({})])).toBe("close as one batch you can undo");
+    ).toBe("1 held open");
+    expect(sectionNote([row({})])).toBe("");
   });
 
   test("after a close", () => {
@@ -191,4 +183,14 @@ test("a Close row leaves its reason to the detail, so the narrow detail must sho
   expect(rowSaysReason("close")).toBe(false);
   expect(rowSaysReason("could-not-read")).toBe(false);
   expect(rowSaysReason("note")).toBe(true);
+});
+
+test("the head's badge keeps the reporter self-reported and the verdicts a claim", () => {
+  const text = provenance({
+    reporter: { client: "claude-code", clientVersion: "2.1.0", gullet: "0.6.0" },
+    mirror: { state: "written", file: "Digests/n.md", at: 1 },
+  });
+  expect(text).toContain("claude-code 2.1.0 (self-reported) via Gullet 0.6.0");
+  expect(text).toContain("check a verdict before trusting it");
+  expect(text).toContain("Digests/n.md");
 });

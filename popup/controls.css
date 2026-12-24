@@ -986,3 +986,88 @@ body.initial-load .section-head {
     transform: scaleX(0);
   }
 }
+
+/* An "i" in a circle: an explanation on hover or keyboard focus, for what a
+   surface does not need to say all the time. Never for a failure. */
+button.info-badge {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--muted-soft);
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: help;
+}
+
+/* A larger target than the mark. */
+button.info-badge::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+button.info-badge:is(:hover, :focus-visible) {
+  border-color: var(--ink-soft);
+  background: none;
+  color: var(--ink);
+}
+
+.info-tip {
+  position: absolute;
+  left: -8px;
+  top: calc(100% + 8px);
+  z-index: 14;
+  width: max-content;
+  max-width: 260px;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-2);
+  background: var(--paper-raised);
+  box-shadow: 0 12px 28px -14px var(--glass-shade);
+  color: var(--ink-soft);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--easing);
+}
+
+button.info-badge:is(:hover, :focus-visible) > .info-tip {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* Too narrow to open rightward from the badge: open from its line's edge. */
+@media (max-width: 640px) {
+  :has(> button.info-badge) {
+    position: relative;
+  }
+
+  button.info-badge {
+    position: static;
+  }
+
+  button.info-badge::before {
+    content: none;
+  }
+
+  .info-tip {
+    left: 0;
+    top: 100%;
+  }
+}

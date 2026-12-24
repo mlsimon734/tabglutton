@@ -34,6 +34,9 @@ say to update Gullet.
 - **Gullet no longer writes topic and tracker lines when a digest arrives.** It waits for you.
   The digest's own note in `Digests/` is still written on arrival. Digests you already have
   keep the lines that were written, and the rest wait for your approval.
+- **The digest is quieter.** What a section does, who reported the digest and what its verdicts
+  are worth now sit behind an info badge that opens on hover or keyboard focus. Rows show a
+  status only when there is something to know: a failure, a tab left alone, a line written.
 - **Close rows in a digest have no checkbox.** Drag the row to Leave open, or press `5`; `4`
   puts it back in Close. The `x` key, which ticked the box, does nothing in the digest now.
 

@@ -938,8 +938,7 @@ select.digest-earlier {
 }
 
 .digest-meta,
-.digest-provenance,
-.digest-caution,
+.digest-problem,
 .digest-receipt {
   margin: 0;
   font-size: var(--fs-small);
@@ -949,17 +948,18 @@ select.digest-earlier {
 }
 
 .digest-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   font-size: var(--fs-body);
   color: var(--ink-soft);
 }
 
-.digest-provenance strong,
 .digest-receipt strong {
   font-weight: 600;
   color: var(--ink-soft);
 }
 
-.digest-provenance .mono,
 .dk-url.mono,
 .dk-tag .mono {
   font-family: var(--font-mono);
@@ -967,11 +967,7 @@ select.digest-earlier {
   overflow-wrap: anywhere;
 }
 
-.digest-provenance .mono {
-  color: var(--ink-soft);
-}
-
-.digest-provenance .is-failed {
+.digest-problem {
   color: var(--danger);
 }
 
@@ -1614,11 +1610,6 @@ button.group-move-btn {
   overflow-wrap: anywhere;
 }
 
-.dk-excerpt.is-missing {
-  color: var(--muted);
-  font-size: var(--fs-small);
-}
-
 /* ---- the agent's voice: italic, behind a dashed rule, labelled ---- */
 
 .dk-agent {
@@ -1681,7 +1672,6 @@ button.group-move-btn {
   min-width: 0;
 }
 
-.dk-note-head,
 .dk-note-foot {
   display: flex;
   align-items: baseline;
@@ -1691,13 +1681,7 @@ button.group-move-btn {
   font-size: var(--fs-small);
 }
 
-.dk-note-label {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.dk-note-head button {
-  margin-left: auto;
+.dk-note-foot button {
   padding: 0 6px;
   font-size: var(--fs-small);
 }
