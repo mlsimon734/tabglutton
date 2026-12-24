@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DIGEST_FATES } from "../src/bridge-protocol.js";
-import { bucketFates, railLeft, showsEnough } from "../popup/fate-drag.js";
+import { bucketFates, railLeft, railTop, showsEnough } from "../popup/fate-drag.js";
 
 describe("which fates wait in the rail", () => {
   test("the ones off screen, in section order", () => {
@@ -44,6 +44,17 @@ describe("where the rail opens", () => {
     const tight = { left: 0, right: 400 };
     expect(railLeft(190, 160, tight, null)).toBe(240);
     expect(railLeft(210, 160, tight, null)).toBe(0);
+  });
+});
+
+describe("how high the rail opens", () => {
+  const view = { top: 80, bottom: 700 };
+  test("level with the press", () => {
+    expect(railTop(400, 160, view)).toBe(320);
+  });
+  test("kept clear of the bars", () => {
+    expect(railTop(90, 160, view)).toBe(88);
+    expect(railTop(690, 160, view)).toBe(532);
   });
 });
 

@@ -1,7 +1,7 @@
 // Dragging a digest row into another section. A section on screen takes the
 // drop itself. The ones that are not (scrolled away, empty, or absent because
 // the rows are grouped by site or topic) wait as buckets in a rail to the right
-// of the list for as long as the drag lasts, so no drag has to scroll. Sections
+// of the list, level with the row, for as long as the drag lasts, so no drag has to scroll. Sections
 // are reached by going up or down and buckets by going across, so neither is
 // hit on the way to the other. The rail lies over the preview pane, which a drag
 // has no use for; without one (a narrow window) it lies over the side of the
@@ -22,6 +22,8 @@ const LIFT_PX = 6;
 const ARM_PX = 24;
 /** The rail opens at least this far across from the press. */
 const CLEAR_PX = 64;
+/** The rail keeps this far from the header and the bottom bar. */
+const RAIL_GAP_PX = 8;
 /** How much of a section has to show for it to take the drop itself. */
 const VISIBLE_PX = 56;
 
@@ -70,6 +72,12 @@ export function showsEnough(
 ): boolean {
   const shown = Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top);
   return shown >= Math.min(VISIBLE_PX, box.bottom - box.top);
+}
+
+/** Where the rail's top edge goes: level with the press, kept between the two bars. */
+export function railTop(y0: number, height: number, view: { top: number; bottom: number }): number {
+  const lowest = view.bottom - height - RAIL_GAP_PX;
+  return Math.max(view.top + RAIL_GAP_PX, Math.min(y0 - height / 2, lowest));
 }
 
 interface Press {
@@ -124,6 +132,7 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
     const pane = root.querySelector(".desk-pane")?.getBoundingClientRect();
     const left = railLeft(p.x0, rail.offsetWidth, list, pane && pane.width > 0 ? pane : null);
     rail.style.left = `${Math.round(left)}px`;
+    rail.style.top = `${Math.round(railTop(p.y0, rail.offsetHeight, view()))}px`;
   };
 
   /** The bucket at this point: the rail reaches out, away from the press, to the window's edge. */

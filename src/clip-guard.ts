@@ -82,6 +82,20 @@ export function matchesChallengeSignature(text: string): boolean {
 }
 
 /**
+ * The family of notices a page shows in place of itself when it thinks scripts
+ * are off, which a page that renders itself with JavaScript may also show until
+ * it has. Matched on the two things every one of them says, not on any site's
+ * sentence, and under the same rule as the list above: it is asked only about
+ * text the length check has already found thin.
+ */
+const NO_SCRIPT_NOTICE =
+  /\b(?:enable|activate|turn on|requires?|needs?|without)\b[^.!?]{0,40}\bjavascript\b|\bjavascript\b[^.!?]{0,40}\b(?:disabled|enabled|required|not available|unavailable|turned off|not supported)\b/i;
+
+export function matchesNoScriptNotice(text: string): boolean {
+  return NO_SCRIPT_NOTICE.test(text);
+}
+
+/**
  * How much of an extraction is reading matter.
  *
  * Link and image targets are excluded because they are markup, not content: one

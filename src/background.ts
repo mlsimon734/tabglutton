@@ -92,6 +92,8 @@ import {
 } from "./permissions.js";
 import { getFilePlatformOnce } from "./platform.js";
 import { createTaskPool, createTaskQueue, delay } from "./serialize.js";
+import { createLoadWatch, type LoadWatch } from "./load-watch.js";
+import { createTabExtractor } from "./tab-extract.js";
 import type { PlannedGroup } from "./grouping.js";
 import { pickRule, ruleLabel, type SiteRule } from "./site-rules.js";
 import { groupDuplicates, pickKeeper, zenStandIns, type SyncedTab, type Tab } from "./dedup.js";
@@ -376,6 +378,8 @@ export interface ClipCurrentResponse {
    * the claim here is "diverging fails the build" rather than a named enforcer.
    */
   guarded?: ThinClipVerdict & { payload: ClipPayload };
+  /** Age of the document that was read; see `src/read-settle.ts`. */
+  documentAgeMs?: number;
 }
 
 interface ClipCurrentResultMessage extends ClipCurrentResponse {
@@ -414,27 +418,40 @@ const settingsReady: Promise<void> = (async () => {
 // Only the connected/not-connected split reaches the badge, so that is all we
 // mirror; `bridge.status` stays the source of truth for anyone who asks.
 let bridgeConnected = false;
-const pendingClips = new Map<
-  string,
+
+/**
+ * The one way the clipper is run, for Devour and the bridge both, because the
+ * ceiling belongs to the machine rather than to a caller. The extraction clock
+ * is also the only cap on what Defuddle's async extractors fetch.
+ */
+const tabExtractor = createTabExtractor(
   {
-    resolve: (result: ClipCurrentResponse) => void;
-    timeout: ReturnType<typeof setTimeout>;
-  }
->();
+    whenInjectable: (tabId) =>
+      browser.scripting.executeScript({ target: { tabId }, func: () => true }),
+    start: async (tabId, requestId) => {
+      await browser.scripting.executeScript({
+        target: { tabId },
+        func: setClipRequestId,
+        args: [requestId],
+      });
+      await browser.scripting.executeScript({
+        target: { tabId },
+        files: ["src/clip-current.js"],
+      });
+    },
+  },
+  { injectableMs: 20_000, extractMs: 10_000, concurrency: 3 },
+);
 
 // Agent bridge (docs/BRIDGE.md). The runner owns the tab/undo surface; everything
 // that touches a page is handed down from here, so the bridge cannot reach any
 // capability the popup does not already have.
 const bridgeRunner = new BridgeMethodRunner({
   getSettings: () => settings,
-  extract: async (tabId) => {
-    const res = await clipTab(tabId, { wake: false });
-    // The Digest panel's page voice (`page-facts.ts`): recorded from this read,
-    // after it has answered, so `tab_read` never waits on an image.
-    const payload = res.payload ?? res.guarded?.payload;
-    if (payload) void recordFactsForRead(tabId, payload);
-    return res;
-  },
+  extract: (tabId, deadline) => clipTab(tabId, { wake: false, deadline }),
+  // The Digest panel's page voice (`page-facts.ts`). Not awaited, so `tab_read`
+  // never waits on an image.
+  recordRead: (tabId, payload) => void recordFactsForRead(tabId, payload),
   load: ensureTabReady,
   openObsidianUrl,
   copyToClipboardViaTab,
@@ -855,28 +872,16 @@ function setClipRequestId(requestId: string): void {
   (window as Window & { __tabDedupClipRequestId?: string }).__tabDedupClipRequestId = requestId;
 }
 
-function waitForClipResult(requestId: string): Promise<ClipCurrentResponse> {
-  return new Promise((resolve) => {
-    const timeout = setTimeout(() => {
-      pendingClips.delete(requestId);
-      resolve({ ok: false, error: "Timed out while clipping the active tab." });
-    }, 10000);
-    pendingClips.set(requestId, { resolve, timeout });
-  });
-}
-
 function finishClipResult(msg: ClipCurrentResultMessage): ClipCurrentResponse {
-  const requestId = msg.requestId;
-  if (!requestId) return { ok: false, error: "Missing clip request id." };
-  const pending = pendingClips.get(requestId);
-  if (!pending) return { ok: false, error: "Unknown clip request id." };
-  pendingClips.delete(requestId);
-  clearTimeout(pending.timeout);
-  const result: ClipCurrentResponse = msg.ok
-    ? { ok: true, payload: msg.payload }
-    : { ok: false, error: msg.error ?? "Clip failed." };
-  pending.resolve(result);
-  return { ok: true };
+  if (!msg.requestId) return { ok: false, error: "Missing clip request id." };
+  const documentAgeMs = msg.documentAgeMs;
+  const delivered = tabExtractor.deliver(
+    msg.requestId,
+    msg.ok
+      ? { ok: true, payload: msg.payload, documentAgeMs }
+      : { ok: false, error: msg.error ?? "Clip failed." },
+  );
+  return delivered ? { ok: true } : { ok: false, error: "Unknown clip request id." };
 }
 
 async function resolveTargetTab(tabId?: number): Promise<Tab | null> {
@@ -917,17 +922,28 @@ async function ensureTabReady(
   expectedUrl?: string,
 ): Promise<void> {
   let cleanup = (): void => {};
+  let watch: LoadWatch | undefined;
   const settled = new Promise<void>((resolve, reject) => {
+    const loadWatch = createLoadWatch(() => {
+      cleanup();
+      resolve();
+    });
+    watch = loadWatch;
     const listener = (
       updatedTabId: number,
       changeInfo: { status?: string },
       updatedTab: Tab,
     ): void => {
       if (updatedTabId !== tabId) return;
-      if (changeInfo.status !== "complete") return;
-      if (expectedUrl !== undefined && updatedTab.url !== expectedUrl) return;
-      cleanup();
-      resolve();
+      if (changeInfo.status === undefined) return;
+      if (
+        changeInfo.status === "complete" &&
+        expectedUrl !== undefined &&
+        updatedTab.url !== expectedUrl
+      ) {
+        return;
+      }
+      loadWatch.status(changeInfo.status);
     };
     const timer = setTimeout(() => {
       cleanup();
@@ -935,6 +951,7 @@ async function ensureTabReady(
     }, timeoutMs);
     cleanup = (): void => {
       clearTimeout(timer);
+      loadWatch.stop();
       browser.tabs.onUpdated.removeListener(listener);
     };
     onTabUpdated(listener);
@@ -948,7 +965,10 @@ async function ensureTabReady(
       cleanup();
       return;
     }
-    if (tab.discarded) await browser.tabs.reload(tabId);
+    if (tab.discarded) {
+      watch?.reloading();
+      await browser.tabs.reload(tabId);
+    }
   } catch (err) {
     cleanup();
     throw err;
@@ -964,6 +984,8 @@ interface ClipTabOptions {
    * enable — and must never happen as a side effect of a read (see docs/BRIDGE.md).
    */
   wake: boolean;
+  /** Epoch ms by which the caller needs an answer. Absent: the clip's own limits. */
+  deadline?: number;
 }
 
 /**
@@ -985,12 +1007,17 @@ function guardExtraction(res: ClipCurrentResponse): ClipCurrentResponse {
   if (!res.ok || !res.payload) return res;
   const verdict = thinClipVerdict(res.payload);
   if (!verdict) return res;
-  return { ok: false, error: verdict.message, guarded: { ...verdict, payload: res.payload } };
+  return {
+    ok: false,
+    error: verdict.message,
+    documentAgeMs: res.documentAgeMs,
+    guarded: { ...verdict, payload: res.payload },
+  };
 }
 
 async function clipTab(
   tabId?: number,
-  { wake }: ClipTabOptions = { wake: true },
+  { wake, deadline }: ClipTabOptions = { wake: true },
 ): Promise<ClipCurrentResponse> {
   const tab = await resolveTargetTab(tabId);
   if (!tab?.id) return { ok: false, error: "Tab not found." };
@@ -1006,27 +1033,7 @@ async function clipTab(
     }
   }
 
-  const requestId = crypto.randomUUID();
-  const resultPromise = waitForClipResult(requestId);
-  try {
-    await browser.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: setClipRequestId,
-      args: [requestId],
-    });
-    await browser.scripting.executeScript({
-      target: { tabId: tab.id },
-      files: ["src/clip-current.js"],
-    });
-    return guardExtraction(await resultPromise);
-  } catch (err) {
-    const pending = pendingClips.get(requestId);
-    if (pending) {
-      pendingClips.delete(requestId);
-      clearTimeout(pending.timeout);
-    }
-    return { ok: false, error: errorMessage(err) };
-  }
+  return guardExtraction(await tabExtractor.extract(tab.id, deadline));
 }
 
 // Runs inside the source tab's content-script world. With `clipboardWrite`
@@ -1848,7 +1855,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
   // tab that resolves early must not wait on the slowest one before extracting.
   // Zotero-bound tabs stop after routing: the citation data routing read is the
   // whole item, so a paper needs no Defuddle pass. clipTab is concurrency-safe
-  // (per-tab onUpdated listener, unique requestId in pendingClips) and is passed
+  // (per-tab onUpdated listener, one extraction per tab in tabExtractor) and is passed
   // `wake: false` because destinationForTab has already woken the tab.
   const wakePool = createTaskPool(DEVOUR_WAKE_CONCURRENCY);
   const prepared = new Map(
