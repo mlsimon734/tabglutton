@@ -68,10 +68,9 @@ These bind every release, not just the first one.
 
 ## 2. Shared listing copy
 
-> **Re-upload at the next release.** The full description below was rewritten for 0.5.5 (the
-> full view replaces "the cockpit", and Recent, the popup headline, digests and their five
-> fates are new). The live AMO and Chrome Web Store listings still carry the 0.5.4 text until
-> it is pasted into both at the next release.
+> **Re-upload with 0.6.0.** The digest paragraph under AGENT BRIDGE changed: Track and Note
+> lines can be edited, and are written only once the user approves them. Paste the full
+> description into both stores when 0.6.0 goes out.
 
 ### Name
 
@@ -155,7 +154,8 @@ you can simply ask for.
 
 Or the agent can hand you a digest instead of closing anything: every tab gets one of five
 fates (Track, Readwise, Note, Close, Leave open), and you review them in the full view
-before anything closes. Track and Note each add a line to a note in your vault.
+before anything closes. Track and Note each add a line to a note in your vault, which you can
+edit first and which is written only when you approve it.
 
 It is deliberately hard to make dangerous. The bridge is off until you enable it. It binds
 to loopback only, authenticates with a token you generate that never crosses the wire, and

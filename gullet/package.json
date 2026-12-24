@@ -1,6 +1,6 @@
 {
   "name": "tabglutton-gullet",
-  "version": "0.5.5",
+  "version": "0.6.0",
   "description": "Tabglutton's agent bridge: an MCP server over stdio, a WebSocket hub on loopback.",
   "keywords": [
     "browser",
