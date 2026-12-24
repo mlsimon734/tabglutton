@@ -617,7 +617,9 @@ export class BridgeMethodRunner {
     if (!tab) {
       return { tabId, status: "failed", url, reason: missingTabReason(`${waitError}.`) };
     }
-    if (!tab.discarded && tab.status === "complete") return { tabId, status: "ready", url };
+    if (!tab.discarded && tab.status === "complete" && isHttpUrl(tab.url)) {
+      return { tabId, status: "ready", url };
+    }
     // Pending, not failed: the reload is usually still running and the tab is
     // often readable a moment later, so the agent's move is to try again.
     return { tabId, status: "pending", url, reason: waitError };

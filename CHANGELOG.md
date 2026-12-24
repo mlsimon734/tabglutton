@@ -11,6 +11,9 @@ All notable changes to Tabglutton are documented here.
   could all fail though each was readable alone. A stuck page now fails after 20 seconds and
   says it is still loading, three pages are extracted at a time, and each gets its full time.
   Reading one tab twice at once works too.
+- **On Firefox, `tabs_load` no longer calls a tab ready while it is still blank.** Reading a
+  freshly woken tab could fail with "Only http and https pages can be read". Devour, which wakes
+  tabs the same way, gets the fix too.
 - **A page that has just loaded is read once it has something to say.** X posts and other pages
   that draw themselves with JavaScript could answer with nothing, or with "JavaScript is not
   available". `tab_read` and `tab_clip` now read such a page again for up to about ten seconds,

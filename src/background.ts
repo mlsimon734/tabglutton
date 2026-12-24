@@ -91,6 +91,7 @@ import {
 } from "./permissions.js";
 import { getFilePlatformOnce } from "./platform.js";
 import { createTaskPool, createTaskQueue, delay } from "./serialize.js";
+import { createLoadWatch, type LoadWatch } from "./load-watch.js";
 import { createTabExtractor } from "./tab-extract.js";
 import type { PlannedGroup } from "./grouping.js";
 import { pickRule, ruleLabel, type SiteRule } from "./site-rules.js";
@@ -920,17 +921,28 @@ async function ensureTabReady(
   expectedUrl?: string,
 ): Promise<void> {
   let cleanup = (): void => {};
+  let watch: LoadWatch | undefined;
   const settled = new Promise<void>((resolve, reject) => {
+    const loadWatch = createLoadWatch(() => {
+      cleanup();
+      resolve();
+    });
+    watch = loadWatch;
     const listener = (
       updatedTabId: number,
       changeInfo: { status?: string },
       updatedTab: Tab,
     ): void => {
       if (updatedTabId !== tabId) return;
-      if (changeInfo.status !== "complete") return;
-      if (expectedUrl !== undefined && updatedTab.url !== expectedUrl) return;
-      cleanup();
-      resolve();
+      if (changeInfo.status === undefined) return;
+      if (
+        changeInfo.status === "complete" &&
+        expectedUrl !== undefined &&
+        updatedTab.url !== expectedUrl
+      ) {
+        return;
+      }
+      loadWatch.status(changeInfo.status);
     };
     const timer = setTimeout(() => {
       cleanup();
@@ -938,6 +950,7 @@ async function ensureTabReady(
     }, timeoutMs);
     cleanup = (): void => {
       clearTimeout(timer);
+      loadWatch.stop();
       browser.tabs.onUpdated.removeListener(listener);
     };
     onTabUpdated(listener);
@@ -951,7 +964,10 @@ async function ensureTabReady(
       cleanup();
       return;
     }
-    if (tab.discarded) await browser.tabs.reload(tabId);
+    if (tab.discarded) {
+      watch?.reloading();
+      await browser.tabs.reload(tabId);
+    }
   } catch (err) {
     cleanup();
     throw err;
