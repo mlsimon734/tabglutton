@@ -227,9 +227,7 @@ export function urlPaperSource(rawUrl: string | undefined): UrlPaperSource | nul
  * above match, PDF or forum, and the PDF is rebuilt from the paper's id, never
  * taken from the page.
  */
-function openReviewChallengeSource(
-  rawUrl: string | undefined,
-): (LandingPageSource & { pdfUrl: string }) | null {
+function openReviewChallengeSource(rawUrl: string | undefined): UrlPaperSource | null {
   let url: URL;
   try {
     url = new URL(rawUrl ?? "");
@@ -358,20 +356,17 @@ export function sourceFailedVerdict(source: PaperSource, failure: SourceFailure)
   };
 }
 
+const PAPER_HOST_NAMES: Record<PaperHost, string> = {
+  arxiv: "arXiv",
+  openreview: "OpenReview",
+  "acl-anthology": "ACL Anthology",
+  pmlr: "PMLR",
+  acm: "ACM Digital Library",
+};
+
 /** A user-facing name for the host, for the sentences that report a failure. */
 export function paperHostName(host: PaperHost): string {
-  switch (host) {
-    case "arxiv":
-      return "arXiv";
-    case "openreview":
-      return "OpenReview";
-    case "acl-anthology":
-      return "ACL Anthology";
-    case "pmlr":
-      return "PMLR";
-    case "acm":
-      return "ACM Digital Library";
-  }
+  return PAPER_HOST_NAMES[host];
 }
 
 function acmSource(url: URL): CitationExportSource | null {

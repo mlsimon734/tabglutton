@@ -35,7 +35,6 @@ export interface PageFacts {
   tabId: number;
   /** The page's committed URL at read time. */
   url: string;
-  readAt: number;
   title?: string;
   description?: string;
   site?: string;
@@ -230,7 +229,6 @@ function extras(value: unknown): PageExtras | undefined {
 export function pageFactsFrom(input: {
   tabId: number;
   url: string;
-  readAt: number;
   payload: {
     title?: string;
     description?: string;
@@ -244,7 +242,7 @@ export function pageFactsFrom(input: {
 }): PageFacts {
   const p = input.payload;
   const favicon = safeFavicon(input.tabFavicon);
-  const fields: Omit<PageFacts, "tabId" | "url" | "readAt"> = {
+  const fields: Omit<PageFacts, "tabId" | "url"> = {
     title: text(p.title, CAP.title),
     description: text(p.description, CAP.description),
     site: text(p.site, CAP.short),
@@ -255,7 +253,7 @@ export function pageFactsFrom(input: {
     extras: extras(p.page?.extras),
   };
   const kept = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-  return { tabId: input.tabId, url: input.url, readAt: input.readAt, ...kept };
+  return { tabId: input.tabId, url: input.url, ...kept };
 }
 
 /**
@@ -300,7 +298,6 @@ function isFacts(value: unknown): value is PageFacts {
   return (
     typeof o.tabId === "number" &&
     typeof o.url === "string" &&
-    typeof o.readAt === "number" &&
     optStr(o.title) &&
     optStr(o.description) &&
     optStr(o.site) &&

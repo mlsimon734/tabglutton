@@ -5,13 +5,13 @@
 // Recording runs after `tab_read` has answered and is never awaited by it.
 // How the thumbnail is fetched: docs/ENGINEERING.md §Digest.
 
+import { bytesToBase64 } from "./clip-file.js";
 import type { ClipPayload } from "./clip-format.js";
 import {
   fitWithin,
   IMAGE_SOURCE_MAX_PIXELS,
   imageDimensions,
   imageSourceAllowed,
-  isStorableImage,
   PAGE_FACTS_KEY,
   PAGE_FACTS_VERSION,
   PAGE_IMAGE_MAX_CHARS,
@@ -37,14 +37,6 @@ export async function readPageFacts(): Promise<PageFacts[]> {
   return parsePageFacts((stored as Record<string, unknown>)[PAGE_FACTS_KEY]);
 }
 
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(binary);
-}
-
 async function encode(bitmap: ImageBitmap, edge: number, quality: number): Promise<string | null> {
   const { width, height } = fitWithin(bitmap.width, bitmap.height, edge);
   if (width === 0) return null;
@@ -56,7 +48,7 @@ async function encode(bitmap: ImageBitmap, edge: number, quality: number): Promi
   // An engine that cannot encode WebP hands back PNG, which is far larger.
   if (blob.type !== "image/webp")
     blob = await canvas.convertToBlob({ type: "image/jpeg", quality });
-  return `data:${blob.type};base64,${base64(new Uint8Array(await blob.arrayBuffer()))}`;
+  return `data:${blob.type};base64,${bytesToBase64(new Uint8Array(await blob.arrayBuffer()))}`;
 }
 
 /**
@@ -117,10 +109,9 @@ export async function recordPageFacts(
     const entry = pageFactsFrom({
       tabId: tab.id,
       url,
-      readAt: Date.now(),
       payload,
       ...(tab.favIconUrl && tab.url === url ? { tabFavicon: tab.favIconUrl } : {}),
-      image: isStorableImage(image) ? image : null,
+      image,
     });
     await withPageFacts(async () => {
       const list = rememberFacts(await readPageFacts(), entry);

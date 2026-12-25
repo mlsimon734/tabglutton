@@ -389,7 +389,7 @@ One JSON object per WebSocket frame (the frame is the delimiter), versioned:
   launched was found on disk. That list is separate from `BRIDGE_METHODS` because
   `BRIDGE_METHODS` doubles as Gullet's MCP routing table, and an agent able to call
   `clip_confirm` could assert a page was verified without anything having looked.
-- Extension → sidecar requests: the same two frames the other way, for `BRIDGE_HUB_METHODS`
+- Extension → sidecar requests: the same two frames the other way, for `BridgeHubMethod`
   only: `digest_lines` and `save_service`. The extension sends one only to a hub whose hello-ack
   named it, because an older hub drops the frame without answering. The hub answers it itself;
   no agent session sees it, and no agent can send one.

@@ -1,10 +1,6 @@
 import { strokeIcon } from "../popup/dom.js";
 import { sendMessage } from "../popup/lib.js";
-import type {
-  BridgeStatusChangedMessage,
-  GetBridgeStatusResponse,
-  GetDiagnosticsResponse,
-} from "../src/background.js";
+import type { BridgeStatusChangedMessage, GetBridgeStatusResponse } from "../src/background.js";
 import type { BridgeStatus } from "../src/bridge-client.js";
 import {
   CONFIG_DIR_NAME,
@@ -26,7 +22,11 @@ import {
   gulletLaunchCommand,
   type StatusLine,
 } from "../src/bridge-setup.js";
-import { renderDiagnostics, type DiagnosticsGrants } from "../src/diagnostics.js";
+import {
+  renderDiagnostics,
+  type DiagnosticsBackgroundFacts,
+  type DiagnosticsGrants,
+} from "../src/diagnostics.js";
 import { DEFAULT_DUP_NOTICE_THRESHOLD, isDupNoticeThreshold } from "../src/dup-notice.js";
 import { loadLogoMark } from "../src/logo-mark.js";
 import {
@@ -1157,7 +1157,7 @@ async function diagnosticsGrants(): Promise<DiagnosticsGrants> {
  */
 async function diagnosticsText(): Promise<string> {
   const grants = await diagnosticsGrants();
-  const facts = await sendMessage<GetDiagnosticsResponse>({ type: "get-diagnostics" });
+  const facts = await sendMessage<DiagnosticsBackgroundFacts>({ type: "get-diagnostics" });
   return renderDiagnostics(
     {
       version: browser.runtime.getManifest().version,

@@ -21,7 +21,7 @@
 
 import type { ClipDestination, ClipMark } from "./bridge-protocol.js";
 import { errorName } from "./diagnostics.js";
-import { normalizeUrl, type NormalizeOpts } from "./normalize.js";
+import { pageKey, type NormalizeOpts } from "./normalize.js";
 import { createTaskQueue } from "./serialize.js";
 
 export const CLIP_MEMORY_KEY = "clipMemory";
@@ -70,23 +70,6 @@ export type ClipMemory = Record<string, ClipMemoryEntry>;
  */
 export const CLIP_MEMORY_MAX_ENTRIES = 5000;
 
-/**
- * The key a URL is remembered under, or null when it has none.
- *
- * Only a real page is remembered. `normalizeUrl` passes a non-http URL through
- * **unchanged**, so without this gate a tab mid-navigation would key under the
- * literal `about:blank` Gecko reports for it (see `tabUrl` in
- * bridge-methods.ts) — and one entry there would mark every loading tab as
- * already clipped, in the popup and in `tabs_list` alike. Nothing can currently
- * reach that key (both clip paths are behind their own `isHttpUrl` gates), which
- * is exactly why the guard belongs here rather than in the callers' good
- * intentions.
- */
-export function clipMemoryKey(url: string | undefined, opts: NormalizeOpts): string | null {
-  if (!url?.startsWith("http://") && !url?.startsWith("https://")) return null;
-  return normalizeUrl(url, opts);
-}
-
 export interface ClipRecord {
   url: string | undefined;
   state: ClipMark;
@@ -108,7 +91,7 @@ export function rememberClip(
   now: number,
   max: number = CLIP_MEMORY_MAX_ENTRIES,
 ): ClipMemory {
-  const key = clipMemoryKey(record.url, opts);
+  const key = pageKey(record.url, opts);
   if (key === null) return memory;
   // A sighting is never taken back, so the old one stands whenever this clip
   // produced none of its own.
@@ -139,7 +122,7 @@ export function lookupClip(
   url: string | undefined,
   opts: NormalizeOpts,
 ): ClipMemoryEntry | undefined {
-  const key = clipMemoryKey(url, opts);
+  const key = pageKey(url, opts);
   return key === null ? undefined : memory[key];
 }
 

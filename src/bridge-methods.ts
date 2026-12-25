@@ -64,7 +64,7 @@ import {
 } from "./clip-memory.js";
 import { digestId, noteSourceFor, observeReport, withRoutes } from "./digest.js";
 import { announceDigestsChanged, insertDigest, toLiveTab, updateDigest } from "./digest-store.js";
-import type { NormalizeOpts } from "./normalize.js";
+import { isWebUrl, type NormalizeOpts } from "./normalize.js";
 import { isPdfUrl, tabExportSource, urlPaperSource } from "./paper-source.js";
 import { abstractPageRead } from "./landing-page.js";
 import { getFilePlatformOnce } from "./platform.js";
@@ -75,6 +75,7 @@ import type { ZoteroCitation } from "./zotero-item.js";
 import { pickRule, ruleLabel, type SiteRule } from "./site-rules.js";
 import { clipDestinationFor, normalizeOptsFrom, notesPlace, type Settings } from "./storage.js";
 import { CLIP_ORIGINS, DOWNLOADS_REMEDY, downloadsGrant, hasOrigins } from "./permissions.js";
+import type { ExtractReply } from "./tab-extract.js";
 import { IS_CHROME } from "./target.js";
 import { isZen } from "./browser-info.js";
 import { duplicateKeepers, zenMirrorCopies, zenStandIns } from "./dedup.js";
@@ -120,21 +121,15 @@ async function getTabOrFail(tabId: number): Promise<browser.tabs.Tab> {
   return (await tryGetTab(tabId)) ?? failMissingTab(`No tab with id ${tabId}.`);
 }
 
-export interface BridgeExtractResult {
-  ok: boolean;
-  payload?: ClipPayload;
-  error?: string;
+export interface BridgeExtractResult extends ExtractReply {
   /**
    * The extraction itself succeeded and was refused for being too thin to be a
    * clip (`src/clip-guard.ts`); `ok` is false and the refused text hangs off the
    * verdict, not off `payload`. Its own field rather than an `error` prefix,
    * because `readTab` has to branch on it before it starts diagnosing a failure
-   * that did not happen. Mirrors `ClipCurrentResponse` in `background.ts`, whose
-   * comment records where a divergence between the two actually fails.
+   * that did not happen.
    */
   guarded?: ThinClipVerdict & { payload: ClipPayload };
-  /** Age of the document that was read; see `src/read-settle.ts`. */
-  documentAgeMs?: number;
 }
 
 export interface BridgeMethodDeps {
@@ -246,12 +241,15 @@ function fail(code: BridgeErrorCode, message: string): never {
   throw new BridgeRequestError(code, message);
 }
 
-/** The second half of `loadedTab`, for a caller that already holds the tab. */
+/**
+ * The tab a read or a clip can actually act on: an http(s) page whose document is
+ * loaded. Zotero routing clears it too, before it reads a page's citation data.
+ */
 function requireLoaded(tab: browser.tabs.Tab, tabId: number): browser.tabs.Tab {
   // Deliberately the committed `tab.url`, not the `tabUrl` fallback: a tab
-  // still resolving its `pendingUrl` has no document to extract, and `wake` is
-  // false here, so there is nothing to wait for either.
-  if (!isHttpUrl(tab.url)) {
+  // still resolving its `pendingUrl` has no document to extract, and nothing
+  // here waits for one.
+  if (!isWebUrl(tab.url)) {
     fail("unsupported", "Only http and https pages can be read.");
   }
   if (tab.discarded) {
@@ -277,11 +275,6 @@ async function requireClipAccess(): Promise<void> {
 /** Why `tabs_close` leaves a Zen stand-in open; see `zenStandIns`. */
 const STAND_IN_REASON =
   "On Zen, a tab that reads about:blank in a window not showing its page is that page's synced copy, and closing it would close the page itself. Close the page from the window that shows it — re-run tabs_list for its id.";
-
-/** Defuddle needs a real document; `about:`, `file:`, and the rest never have one. */
-export function isHttpUrl(url: string | undefined): boolean {
-  return url?.startsWith("http://") === true || url?.startsWith("https://") === true;
-}
 
 /**
  * `memory` and `opts` come from the caller rather than being read here: a
@@ -599,7 +592,7 @@ export class BridgeMethodRunner {
       return { tabId, status: "failed", reason: missingTabReason(`No tab with id ${tabId}.`) };
     }
     const url = tabUrl(tab) ?? "";
-    if (!isHttpUrl(url)) {
+    if (!isWebUrl(url)) {
       return { tabId, status: "failed", url, reason: "Only http and https pages can be loaded." };
     }
     // Already live: loading it again would re-fetch a page the user may have
@@ -630,23 +623,12 @@ export class BridgeMethodRunner {
     if (!tab) {
       return { tabId, status: "failed", url, reason: missingTabReason(`${waitError}.`) };
     }
-    if (!tab.discarded && tab.status === "complete" && isHttpUrl(tab.url)) {
+    if (!tab.discarded && tab.status === "complete" && isWebUrl(tab.url)) {
       return { tabId, status: "ready", url };
     }
     // Pending, not failed: the reload is usually still running and the tab is
     // often readable a moment later, so the agent's move is to try again.
     return { tabId, status: "pending", url, reason: waitError };
-  }
-
-  /**
-   * The tab a read or a clip can actually act on: an id that still resolves, an
-   * http(s) page, and a document that is loaded. Separate from `readTab` because
-   * Zotero routing has to clear the same three before it reads a page's
-   * citation data — a discarded tab has no document to read, and the honest
-   * reply is the one already written here.
-   */
-  private async loadedTab(tabId: number): Promise<browser.tabs.Tab> {
-    return requireLoaded(await getTabOrFail(tabId), tabId);
   }
 
   /**
@@ -660,7 +642,7 @@ export class BridgeMethodRunner {
     guarded: ThinClipVerdict & { payload: ClipPayload },
     refuseThin: boolean,
   ): { payload: ClipPayload; guarded: ThinClipVerdict } {
-    if (refuseThin) fail(guarded.reason, guarded.message);
+    if (refuseThin) fail("thin-content", guarded.message);
     // Not a short page but none at all, so there is no text to judge. Whatever
     // stood in its place is quoted, so nothing is withheld.
     if (isPlaceholderReading(guarded)) {
@@ -684,7 +666,7 @@ export class BridgeMethodRunner {
     tabId: number,
     { refuseThin }: { refuseThin: boolean },
   ): Promise<{ payload: ClipPayload; guarded?: ThinClipVerdict }> {
-    const tab = await this.loadedTab(tabId);
+    const tab = requireLoaded(await getTabOrFail(tabId), tabId);
     const deadline = Date.now() + TAB_READ_DEADLINE_MS;
     const read = async (): Promise<BridgeExtractResult> => {
       const reading = await readWhenSettled(

@@ -69,10 +69,6 @@ export function findBatch(log: readonly UndoBatch[], batchId?: string): UndoBatc
   return log.find((b) => b.id === batchId) ?? null;
 }
 
-export function removeBatch(log: readonly UndoBatch[], batchId: string): UndoBatch[] {
-  return log.filter((b) => b.id !== batchId);
-}
-
 /**
  * Narrow a batch to the entries that are still closed, after a partial undo.
  * Tabs that could not be reopened (a restricted URL, a transient failure) stay
@@ -84,7 +80,7 @@ export function retainEntries(
   batchId: string,
   entries: readonly ClosedTabEntry[],
 ): UndoBatch[] {
-  if (entries.length === 0) return removeBatch(log, batchId);
+  if (entries.length === 0) return log.filter((b) => b.id !== batchId);
   return log.map((b) => (b.id === batchId ? { ...b, entries: [...entries] } : b));
 }
 

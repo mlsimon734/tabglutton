@@ -610,8 +610,7 @@ export function isBridgeWireMethod(value: unknown): value is BridgeWireMethod {
  * Methods the hub serves to the extension, and to nothing else: a peer's frames
  * go to another parser, and none of these is an agent tool.
  */
-export const BRIDGE_HUB_METHODS = ["digest_lines", "save_service"] as const;
-export type BridgeHubMethod = (typeof BRIDGE_HUB_METHODS)[number];
+export type BridgeHubMethod = "digest_lines" | "save_service";
 
 /**
  * How well a page's filing is known, for a page the extension remembers filing.
@@ -1490,7 +1489,7 @@ export interface NotesPlace {
   files?: true;
 }
 
-/** Extension → hub, once the user has approved: see `BRIDGE_HUB_METHODS`. */
+/** Extension → hub, once the user has approved: see `BridgeHubMethod`. */
 export interface DigestLinesParams extends NotesPlace {
   digestId: string;
   /** Save `read` items to this app instead of writing them in the reading note. */
@@ -1684,10 +1683,6 @@ export class BridgeRequestError extends Error {
     this.name = "BridgeRequestError";
     this.code = code;
   }
-
-  toBridgeError(): BridgeError {
-    return { code: this.code, message: this.message };
-  }
 }
 
 /** Message of an arbitrary throw. Both ends surface these to a model verbatim. */
@@ -1701,7 +1696,7 @@ export function errorMessage(err: unknown): string {
  */
 export function toBridgeError(err: unknown): BridgeError {
   return err instanceof BridgeRequestError
-    ? err.toBridgeError()
+    ? { code: err.code, message: err.message }
     : { code: "internal", message: errorMessage(err) };
 }
 
@@ -2290,14 +2285,11 @@ function parseLineOutcome(raw: unknown, i: number): DigestLineOutcome {
     return { index, state: "written", file, ...(obj.created === true ? { created: true } : {}) };
   }
   if (obj.state === "failed") {
-    const reason = obj.reason;
-    if (
-      typeof reason !== "string" ||
-      !(DIGEST_ROUTE_FAILURES as readonly string[]).includes(reason)
-    ) {
+    const reason = DIGEST_ROUTE_FAILURES.find((r) => r === obj.reason);
+    if (!reason) {
       badRequest(`${where}.reason must be one of ${DIGEST_ROUTE_FAILURES.join(", ")}`);
     }
-    return { index, state: "failed", reason: reason as DigestRouteFailure };
+    return { index, state: "failed", reason };
   }
   badRequest(`${where}.state must be "written" or "failed"`);
 }

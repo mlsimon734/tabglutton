@@ -14,8 +14,8 @@
 //
 // Pure over plain objects; the `browser.*` half is `page-ledger-store.ts`.
 
-import { tabDomain } from "./bridge-protocol.js";
-import { displayUrl, normalizeUrl, type NormalizeOpts } from "./normalize.js";
+import { asRecord, tabDomain } from "./bridge-protocol.js";
+import { displayUrl, isWebUrl, pageKey, type NormalizeOpts } from "./normalize.js";
 
 /** `storage.local`: normalized URL → page record. */
 export const PAGE_LEDGER_KEY = "pageLedger";
@@ -93,19 +93,6 @@ export const PAGE_LEDGER_PRUNE_EVERY_MS = 24 * 60 * 60_000;
 
 /** The one-day grace period (docs/ROADMAP.md): a tab touched since is not backlog. */
 export const GRACE_PERIOD_MS = 24 * 60 * 60_000;
-
-function isWebUrl(url: string | undefined): url is string {
-  return url !== undefined && (url.startsWith("https://") || url.startsWith("http://"));
-}
-
-/** The key a page is recorded under, or null for anything but a web page. */
-export function ledgerKey(url: string | undefined, opts: NormalizeOpts): string | null {
-  return isWebUrl(url) ? normalizeUrl(url, opts) : null;
-}
-
-export function emptyProvenance(): ProvenanceState {
-  return { ledger: { pages: {} }, pending: { tabs: {} } };
-}
 
 /**
  * Whether a tab reports a use from before it was created, which only a
@@ -231,7 +218,7 @@ export function applyProvenance(
     }
     case "committed": {
       const open = next.pending.tabs[String(event.tabId)];
-      const key = ledgerKey(event.url, opts);
+      const key = pageKey(event.url, opts);
       // Still blank or on a non-web page: the open waits for its real address.
       if (!open || key === null) return next;
       const pendingAfter = withoutTab(next.pending, event.tabId);
@@ -275,24 +262,18 @@ export function lookupPage(
   url: string | undefined,
   opts: NormalizeOpts,
 ): PageRecord | undefined {
-  const key = ledgerKey(url, opts);
+  const key = pageKey(url, opts);
   return key === null ? undefined : ledger.pages[key];
 }
 
 // --- storage parsing: user-editable and survives upgrades --------------------
-
-function asObject(raw: unknown): Record<string, unknown> | null {
-  return raw && typeof raw === "object" && !Array.isArray(raw)
-    ? (raw as Record<string, unknown>)
-    : null;
-}
 
 function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
 function parsePageRecord(raw: unknown): PageRecord | null {
-  const obj = asObject(raw);
+  const obj = asRecord(raw);
   if (!obj || !finite(obj.firstSeen)) return null;
   return {
     firstSeen: obj.firstSeen,
@@ -302,9 +283,9 @@ function parsePageRecord(raw: unknown): PageRecord | null {
 }
 
 export function parsePageLedger(raw: unknown): PageLedger {
-  const obj = asObject(raw);
+  const obj = asRecord(raw);
   const pages: Record<string, PageRecord> = {};
-  for (const [key, value] of Object.entries(asObject(obj?.pages) ?? {})) {
+  for (const [key, value] of Object.entries(asRecord(obj?.pages) ?? {})) {
     const record = parsePageRecord(value);
     if (key && record) pages[key] = record;
   }
@@ -312,10 +293,10 @@ export function parsePageLedger(raw: unknown): PageLedger {
 }
 
 export function parsePendingOpens(raw: unknown): PendingOpens {
-  const obj = asObject(raw);
+  const obj = asRecord(raw);
   const tabs: Record<string, PendingOpen> = {};
-  for (const [key, value] of Object.entries(asObject(obj?.tabs) ?? {})) {
-    const open = asObject(value);
+  for (const [key, value] of Object.entries(asRecord(obj?.tabs) ?? {})) {
+    const open = asRecord(value);
     if (!open || !finite(open.createdAt)) continue;
     tabs[key] = {
       createdAt: open.createdAt,
@@ -383,7 +364,7 @@ export function chainsOf(
 ): Chain[] {
   const byKey = new Map<string, number>();
   for (const tab of tabs) {
-    const key = ledgerKey(tab.url, opts);
+    const key = pageKey(tab.url, opts);
     if (key !== null && !byKey.has(key)) byKey.set(key, tab.id);
   }
   const parent = new Map<number, number>();
@@ -394,7 +375,7 @@ export function chainsOf(
   };
   for (const tab of tabs) {
     const from = lookupPage(ledger, tab.url, opts)?.openedFrom;
-    const fromKey = from === undefined ? null : ledgerKey(from, opts);
+    const fromKey = from === undefined ? null : pageKey(from, opts);
     const opener = fromKey === null ? undefined : byKey.get(fromKey);
     // Two pages that each record the other as opener would loop; the edge that
     // would close the loop is left out, so the chain keeps one head.

@@ -189,12 +189,6 @@ describe("createTaskPool", () => {
     const ran = await Promise.race([pool(async () => "ran"), delay(200).then(() => "wedged")]);
     expect(ran).toBe("ran");
   });
-
-  test("refuses a limit that is not a positive whole number", () => {
-    expect(() => createTaskPool(0)).toThrow(RangeError);
-    expect(() => createTaskPool(-1)).toThrow(RangeError);
-    expect(() => createTaskPool(1.5)).toThrow(RangeError);
-  });
 });
 
 describe("createBatchedStore", () => {

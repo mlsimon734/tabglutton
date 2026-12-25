@@ -62,7 +62,7 @@ async function buildOne(target: Target): Promise<void> {
   if (target === "chrome") {
     writeFileSync(
       `${DIST}/src/target.js`,
-      `export const TARGET = "chrome";\nexport const IS_CHROME = true;\nexport const IS_FIREFOX = false;\n`,
+      `export const TARGET = "chrome";\nexport const IS_CHROME = true;\n`,
     );
   }
 

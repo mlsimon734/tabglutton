@@ -4,7 +4,6 @@ import {
   appendBatch,
   findBatch,
   parseUndoLog,
-  removeBatch,
   retainEntries,
   UNDO_LOG_KEY,
   type CloseOrigin,
@@ -77,16 +76,6 @@ describe("findBatch()", () => {
 
   test("a named batch is found whoever closed it", () => {
     expect(findBatch([batch("row-x", 1, 3, "you")], "row-x")?.id).toBe("row-x");
-  });
-});
-
-describe("removeBatch()", () => {
-  test("removes only the named batch", () => {
-    expect(removeBatch([batch("a"), batch("b")], "a").map((b) => b.id)).toEqual(["b"]);
-  });
-
-  test("is a no-op for an unknown id", () => {
-    expect(removeBatch([batch("a")], "zzz").map((b) => b.id)).toEqual(["a"]);
   });
 });
 

@@ -7,6 +7,7 @@ import {
   BRIDGE_PORT_CANDIDATES,
   BRIDGE_PROBE_BODY_PREFIX,
   BridgeRequestError,
+  toBridgeError,
   DEFAULT_BRIDGE_PORT,
   classifyBridgeProbe,
   deriveProof,
@@ -629,7 +630,7 @@ describe("parseUndoCloseParams()", () => {
 describe("BridgeRequestError", () => {
   test("converts to the wire error shape", () => {
     const err = new BridgeRequestError("tab-discarded", "unloaded");
-    expect(err.toBridgeError()).toEqual({ code: "tab-discarded", message: "unloaded" });
+    expect(toBridgeError(err)).toEqual({ code: "tab-discarded", message: "unloaded" });
   });
 });
 

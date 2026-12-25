@@ -57,20 +57,26 @@ export function clipDownloadPath(
 }
 
 /**
- * The note as a `data:` URL. `btoa` reads its argument as Latin-1, so the text
- * is encoded to UTF-8 bytes first — without that step every clip containing a
- * non-ASCII character throws rather than writing a mangled note. Chunked
- * because `String.fromCharCode(...bytes)` overflows the argument list on a
- * long article.
+/**
+ * Chunked because `String.fromCharCode(...bytes)` overflows the argument list on
+ * a long article.
  */
-export function markdownDataUrl(markdown: string): string {
-  const bytes = new TextEncoder().encode(markdown);
+export function bytesToBase64(bytes: Uint8Array): string {
   const CHUNK = 0x8000;
   let binary = "";
   for (let i = 0; i < bytes.length; i += CHUNK) {
     binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
   }
-  return `data:text/markdown;base64,${btoa(binary)}`;
+  return btoa(binary);
+}
+
+/**
+ * The note as a `data:` URL. `btoa` reads its argument as Latin-1, so the text
+ * is encoded to UTF-8 bytes first — without that step every clip containing a
+ * non-ASCII character throws rather than writing a mangled note.
+ */
+export function markdownDataUrl(markdown: string): string {
+  return `data:text/markdown;base64,${bytesToBase64(new TextEncoder().encode(markdown))}`;
 }
 
 /**

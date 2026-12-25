@@ -43,6 +43,19 @@ function shouldStripParam(key: string, extras: Set<string>): boolean {
 export function sourceUrl(url: string): string {
   return url.replace(/#:~:text=[^&]+(&|$)/, "");
 }
+
+export function isWebUrl(url: string | undefined): url is string {
+  return url !== undefined && (url.startsWith("https://") || url.startsWith("http://"));
+}
+
+/**
+ * The key a page is known by, or null for anything but a web page. `normalizeUrl`
+ * passes a non-http URL through unchanged, so without this gate every loading tab
+ * would share the literal `about:blank` Gecko reports for it.
+ */
+export function pageKey(url: string | undefined, opts: NormalizeOpts): string | null {
+  return isWebUrl(url) ? normalizeUrl(url, opts) : null;
+}
 /**
  * Whether `normalizeUrl` would drop any of this URL's query params under
  * `opts`: the copy of a page that carries a click's `utm_source`, as against

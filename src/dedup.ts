@@ -1,4 +1,4 @@
-import { hasStrippedParams, normalizeUrl, type NormalizeOpts } from "./normalize.js";
+import { hasStrippedParams, pageKey, type NormalizeOpts } from "./normalize.js";
 
 export type Tab = browser.tabs.Tab;
 
@@ -29,20 +29,11 @@ export interface DupGroup<T extends DedupTab = Tab> {
   tabs: T[];
 }
 
-/**
- * Only web pages can be duplicates. Zen's window sync shows many pages' copies
- * in another window as discarded `about:blank` tabs, and closing that copy
- * closes the page; grouping those stand-ins closed every synced page that had
- * no duplicate at all (#117).
- */
-function isWebUrl(url: string | undefined): boolean {
-  return url !== undefined && (url.startsWith("https://") || url.startsWith("http://"));
+/** Whether rank `a` beats `b` at the first place they differ. */
+function outranks(a: number[], b: number[]): boolean {
+  const i = a.findIndex((v, k) => v !== b[k]);
+  return i !== -1 && a[i]! > b[i]!;
 }
-
-function webKey(url: string | undefined, opts: NormalizeOpts): string | null {
-  return isWebUrl(url) ? normalizeUrl(url, opts) : null;
-}
-
 /** Never a `normalizeUrl` key, so it only ever makes an index disagree. */
 const NOT_WEB = "\0not-web";
 
@@ -52,10 +43,16 @@ interface Page<T> {
   tab: T;
 }
 
+/**
+ * Only web pages can be duplicates. Zen's window sync shows many pages' copies
+ * in another window as discarded `about:blank` tabs, and closing that copy
+ * closes the page; grouping those stand-ins closed every synced page that had
+ * no duplicate at all (#117).
+ */
 function tabPages<T extends DedupTab>(tabs: T[], opts: NormalizeOpts): Page<T>[] {
   const pages: Page<T>[] = [];
   for (const tab of tabs) {
-    const key = webKey(tab.url, opts);
+    const key = pageKey(tab.url, opts);
     if (key) pages.push({ key, tab });
   }
   return pages;
@@ -77,7 +74,7 @@ function syncedPages<T extends DedupTab>(
 ): Page<T>[] {
   const keysAt = new Map<number, Set<string>>();
   const note = (tab: SyncedTab): string | null => {
-    const key = webKey(tab.url, opts);
+    const key = pageKey(tab.url, opts);
     // `about:blank` is what a stand-in copy reports, so it says nothing about
     // the page. Any other address that is not a web page is the page itself
     // (it navigated to `about:addons`, say) and disagrees with a stale copy.
@@ -161,15 +158,9 @@ export function zenMirrorCopies(windows: readonly MirrorTab[], opts: NormalizeOp
   const ids = new Set<number>();
   for (const copies of atIndex.values()) {
     if (copies.length < 2) continue;
-    const keys = new Set(copies.map((t) => webKey(t.url, opts) ?? NOT_WEB));
+    const keys = new Set(copies.map((t) => pageKey(t.url, opts) ?? NOT_WEB));
     if (keys.size !== 1 || keys.has(NOT_WEB)) continue;
-    let kept = copies[0]!;
-    for (const t of copies) {
-      const r = rank(t);
-      const best = rank(kept);
-      const i = r.findIndex((v, k) => v !== best[k]);
-      if (i !== -1 && r[i]! > best[i]!) kept = t;
-    }
+    const kept = copies.reduce((best, t) => (outranks(rank(t), rank(best)) ? t : best));
     for (const t of copies) if (t !== kept) ids.add(t.id!);
   }
   return ids;
@@ -242,15 +233,5 @@ export function pickKeeper<T extends DedupTab>(tabs: T[], opts: NormalizeOpts): 
     hasStrippedParams(t.url, opts) ? 0 : 1,
     t.lastAccessed ?? 0,
   ];
-  let best = tabs[0]!;
-  let bestRank = rank(best);
-  for (const t of tabs) {
-    const r = rank(t);
-    const i = r.findIndex((v, k) => v !== bestRank[k]);
-    if (i !== -1 && r[i]! > bestRank[i]!) {
-      best = t;
-      bestRank = r;
-    }
-  }
-  return best;
+  return tabs.reduce((best, t) => (outranks(rank(t), rank(best)) ? t : best));
 }

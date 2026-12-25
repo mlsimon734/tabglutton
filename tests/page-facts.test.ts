@@ -20,7 +20,7 @@ import {
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 
 function facts(tabId: number, url: string, extra: Partial<PageFacts> = {}): PageFacts {
-  return { tabId, url, readAt: 1, ...extra };
+  return { tabId, url, ...extra };
 }
 
 describe("pageFactsFrom", () => {
@@ -28,7 +28,6 @@ describe("pageFactsFrom", () => {
     const f = pageFactsFrom({
       tabId: 3,
       url: "https://a.test/x",
-      readAt: 9,
       payload: {
         title: "  A\ttitle\n",
         description: "Line one.\nLine two ‮evil",
@@ -43,7 +42,6 @@ describe("pageFactsFrom", () => {
     expect(f).toEqual({
       tabId: 3,
       url: "https://a.test/x",
-      readAt: 9,
       title: "A title",
       description: "Line one. Line two evil",
       site: "A Site",
@@ -58,7 +56,6 @@ describe("pageFactsFrom", () => {
     const f = pageFactsFrom({
       tabId: 1,
       url: "https://a.test/",
-      readAt: 1,
       payload: {},
       tabFavicon: "https://cdn.test/icon.png",
       image: `data:image/png;base64,${"A".repeat(PAGE_IMAGE_MAX_CHARS)}`,
@@ -68,19 +65,17 @@ describe("pageFactsFrom", () => {
     const g = pageFactsFrom({
       tabId: 1,
       url: "https://a.test/",
-      readAt: 1,
       payload: { page: { extras: { duration: "<b>" } } },
       tabFavicon: "javascript:alert(1)",
       image: "https://a.test/og.png",
     });
-    expect(g).toEqual({ tabId: 1, url: "https://a.test/", readAt: 1 });
+    expect(g).toEqual({ tabId: 1, url: "https://a.test/" });
   });
 
   test("long descriptions are cut", () => {
     const f = pageFactsFrom({
       tabId: 1,
       url: "https://a.test/",
-      readAt: 1,
       payload: { description: "word ".repeat(200) },
     });
     expect(f.description!.length).toBeLessThanOrEqual(400);
@@ -126,12 +121,12 @@ describe("image and favicon rules", () => {
 describe("rememberFacts", () => {
   test("a re-read replaces, newest first, capped", () => {
     let list: PageFacts[] = [];
-    list = rememberFacts(list, facts(1, "https://a.test/", { readAt: 1 }));
-    list = rememberFacts(list, facts(2, "https://b.test/", { readAt: 2 }));
-    list = rememberFacts(list, facts(1, "https://a.test/", { readAt: 3 }));
-    expect(list.map((f) => [f.tabId, f.readAt])).toEqual([
-      [1, 3],
-      [2, 2],
+    list = rememberFacts(list, facts(1, "https://a.test/", { title: "first read" }));
+    list = rememberFacts(list, facts(2, "https://b.test/", { title: "other page" }));
+    list = rememberFacts(list, facts(1, "https://a.test/", { title: "second read" }));
+    expect(list.map((f) => [f.tabId, f.title])).toEqual([
+      [1, "second read"],
+      [2, "other page"],
     ]);
     expect(rememberFacts(list, facts(3, "https://c.test/"), 2).map((f) => f.tabId)).toEqual([3, 1]);
   });

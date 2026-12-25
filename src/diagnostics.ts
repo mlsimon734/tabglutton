@@ -88,13 +88,7 @@ export const BRIDGE_ERROR_CAPACITY = 10;
  * already failing, to keep a history no user has asked for.
  */
 export class BridgeErrorLog {
-  private readonly capacity: number;
   private readonly entries: BridgeErrorEntry[] = [];
-
-  constructor(capacity: number = BRIDGE_ERROR_CAPACITY) {
-    this.capacity = Math.max(1, capacity);
-  }
-
   record(kind: BridgeErrorKind, subject?: BridgeErrorSubject, at: number = Date.now()): void {
     const last = this.entries[this.entries.length - 1];
     if (last && last.kind === kind && last.subject === subject) {
@@ -103,7 +97,7 @@ export class BridgeErrorLog {
       return;
     }
     this.entries.push({ at, kind, subject, count: 1 });
-    if (this.entries.length > this.capacity) this.entries.shift();
+    if (this.entries.length > BRIDGE_ERROR_CAPACITY) this.entries.shift();
   }
 
   /** Oldest first, which is the order the block renders them in. */

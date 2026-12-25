@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   agoLabel,
+  BRIDGE_ERROR_CAPACITY,
   BridgeErrorLog,
   errorName,
   renderDiagnostics,
@@ -64,11 +65,12 @@ describe("BridgeErrorLog", () => {
   });
 
   test("drops the oldest entry once the capacity is reached", () => {
-    const log = new BridgeErrorLog(3);
+    const log = new BridgeErrorLog();
     // Distinct subjects so nothing coalesces and every record takes a slot.
-    for (let i = 0; i < 5; i += 1) log.record("dial-failed", 4589 + i, T0 + i);
+    for (let i = 0; i < BRIDGE_ERROR_CAPACITY + 2; i += 1) log.record("dial-failed", 4589 + i, T0);
 
-    expect(log.list().map((entry) => entry.subject)).toEqual([4591, 4592, 4593]);
+    expect(log.list()).toHaveLength(BRIDGE_ERROR_CAPACITY);
+    expect(log.list()[0]?.subject).toBe(4591);
   });
 
   test("collapses consecutive identical failures into a count", () => {

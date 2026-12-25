@@ -802,7 +802,7 @@ export class BridgeClient {
         // the redial linger has nothing to cover, because there is no session
         // left to be waiting on the reconnect.
         this.syncKeepalive();
-        this.syncHeartbeat(socket);
+        this.startHeartbeat(socket);
         return;
       }
       case "hello-error":
@@ -886,29 +886,16 @@ export class BridgeClient {
     else this.stopKeepalive();
   }
 
-  /**
-   * Run our own heartbeat only while entitled.
-   *
-   * On Gecko this is merely tidy — WebSocket traffic resets no idle timer there,
-   * which is the whole reason the keepalive above has to make a real API call.
-   * On Chrome it is the other half of the entitlement: a sent or received
-   * WebSocket message *is* activity for an MV3 worker, so a 20s beat into an
-   * idle detached hub would keep the worker resident forever and hand back
-   * exactly the cost the count was added to avoid. Incoming pings are still
-   * answered either way — a `pong` we owe is not ours to withhold, and the hub
-   * drops to its own slow cadence for the same reason we stop here.
-   */
-  private syncHeartbeat(socket: WebSocket): void {
-    if (this.entitled) this.startHeartbeat(socket);
-    else this.stopHeartbeat();
-  }
-
   // Application-level ping rather than a WebSocket control frame, so that a
   // half-open socket is detected here rather than being answered by the browser
   // itself. It does *not* keep the background page alive — see the keepalive
   // constants above; assuming it did is what hid the reconnect churn.
   private startHeartbeat(socket: WebSocket): void {
     this.stopHeartbeat();
+    // Only while entitled. On Gecko this is merely tidy, since WebSocket traffic
+    // resets no idle timer there. On Chrome a sent or received WebSocket message
+    // *is* activity for an MV3 worker, so a 20s beat into an idle detached hub
+    // would keep the worker resident forever. Incoming pings are answered either way.
     if (!this.entitled) return;
     this.awaitingPong = false;
     this.heartbeat = setInterval(() => {
@@ -1041,13 +1028,7 @@ export class BridgeClient {
     this.hubCapabilities = [];
     this.phase = "closed";
     for (const settle of this.asked.values()) settle({ ok: false, reason: "no-answer" });
-    if (socket && socket.readyState <= WebSocket.OPEN) {
-      try {
-        socket.close();
-      } catch {
-        // Already closing; nothing to do.
-      }
-    }
+    socket?.close();
     this.deps.onStatusChange(this.status, this.connectedPort);
     // Only a dropped connection earns an immediate retry: see FAST_RETRY_MS. No-op
     // once the bridge is off or this wake's budget is spent.

@@ -54,50 +54,36 @@ export function citationFromCsl(
     accessDate,
   };
 
-  const date = cslDate(csl.issued);
-  if (date) item.date = date;
+  const set = (key: string, value: string | undefined): void => {
+    if (value) item[key] = value;
+  };
+  set("date", cslDate(csl.issued));
   const doi = field(csl.DOI);
-  if (doi) item.DOI = bareDoi(doi);
-  const abstract = text(csl.abstract);
-  if (abstract) item.abstractNote = abstract.slice(0, MAX_ABSTRACT_CHARS);
-  const language = field(csl.language);
-  if (language) item.language = language;
-  const publisher = field(csl.publisher);
-  if (publisher) item.publisher = publisher;
-  const place = field(csl["publisher-place"]);
-  if (place) item.place = place;
-  const pages = field(csl.page);
+  set("DOI", doi && bareDoi(doi));
+  set("abstractNote", text(csl.abstract)?.slice(0, MAX_ABSTRACT_CHARS));
+  set("language", field(csl.language));
+  set("publisher", field(csl.publisher));
+  set("place", field(csl["publisher-place"]));
   // ACM writes page ranges with an en dash; Zotero's own field takes a hyphen.
-  if (pages) item.pages = pages.replace(/\s*[‐-―]\s*/g, "-");
-  const volume = field(csl.volume);
-  if (volume) item.volume = volume;
+  set("pages", field(csl.page)?.replace(/\s*[‐-―]\s*/g, "-"));
+  set("volume", field(csl.volume));
   const container = field(csl["container-title"]);
 
   switch (itemType) {
-    case "conferencePaper": {
-      if (container) item.proceedingsTitle = container;
-      const conference = field(csl["event-title"]) ?? field(csl.event);
-      if (conference) item.conferenceName = conference;
+    case "conferencePaper":
+      set("proceedingsTitle", container);
+      set("conferenceName", field(csl["event-title"]) ?? field(csl.event));
       // ACM's short name for the proceedings ("CHI '23"), which Zotero's
       // ACM translator files as the series.
-      const series = field(csl["collection-title"]);
-      if (series) item.series = series;
-      const isbn = field(csl.ISBN);
-      if (isbn) item.ISBN = isbn;
+      set("series", field(csl["collection-title"]));
+      set("ISBN", field(csl.ISBN));
       break;
-    }
-    case "journalArticle": {
-      if (container) item.publicationTitle = container;
-      const abbreviation = field(csl["container-title-short"]);
-      if (abbreviation) item.journalAbbreviation = abbreviation;
+    case "journalArticle":
+      set("publicationTitle", container);
+      set("journalAbbreviation", field(csl["container-title-short"]));
       // ACM's export puts a journal's issue under `number` as often as `issue`.
-      const issue = field(csl.issue) ?? field(csl.number);
-      if (issue) item.issue = issue;
-      const issn = field(csl.ISSN);
-      if (issn) item.ISSN = issn;
-      break;
-    }
-    default:
+      set("issue", field(csl.issue) ?? field(csl.number));
+      set("ISSN", field(csl.ISSN));
       break;
   }
 

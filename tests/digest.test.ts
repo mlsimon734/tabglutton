@@ -413,15 +413,15 @@ describe("views", () => {
       rec(3, "https://c.test/"),
     ]);
     const facts = [
-      { tabId: 1, url: "https://www.a.test/x", readAt: 5, description: "A's own words" },
+      { tabId: 1, url: "https://www.a.test/x", description: "A's own words" },
       // The right page, read in a different tab: not this item's read.
-      { tabId: 9, url: "https://b.test/", readAt: 5, description: "someone else's tab" },
+      { tabId: 9, url: "https://b.test/", description: "someone else's tab" },
       // The right tab, since navigated: not this page.
-      { tabId: 3, url: "https://c.test/other", readAt: 5, description: "another page" },
-      { tabId: 2, url: "https://b.test/", readAt: 5, favicon: "https://b.test/f.ico" },
+      { tabId: 3, url: "https://c.test/other", description: "another page" },
+      { tabId: 2, url: "https://b.test/", favicon: "https://b.test/f.ico" },
     ];
     const view = buildDigestView(r, [tab(1, "https://a.test/x")], [], opts, { facts });
-    expect(view.items[0]?.page).toEqual({ readAt: 5, description: "A's own words" });
+    expect(view.items[0]?.page).toEqual({ description: "A's own words" });
     expect(view.items[1]?.page?.description).toBeUndefined();
     // A gone tab keeps the favicon it had when it was read.
     expect(view.items[1]?.favIconUrl).toBe("https://b.test/f.ico");

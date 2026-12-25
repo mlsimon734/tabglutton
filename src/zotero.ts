@@ -91,9 +91,9 @@ export type ZoteroFailureKind =
 export class ZoteroError extends Error {
   constructor(
     readonly kind: ZoteroFailureKind,
-    message: string,
+    detail = "",
   ) {
-    super(message);
+    super(zoteroFailureMessage(kind, detail));
   }
 }
 
@@ -178,21 +178,21 @@ async function call(
     // A refused connection, Zotero's silent drop of a request it took for a
     // browser's, a missing host grant and an answer past the deadline all
     // reach here; the caller that can check the grant does (`withZoteroGrant`).
-    throw new ZoteroError("unreachable", zoteroFailureMessage("unreachable"));
+    throw new ZoteroError("unreachable");
   }
 }
 
 function fail(response: ZoteroResponse, phase: "read" | "write"): never {
   const kind = failureForStatus(response.status, phase);
   const detail = `HTTP ${response.status}${response.text.trim() ? ` — ${response.text.trim().slice(0, 200)}` : ""}`;
-  throw new ZoteroError(kind, zoteroFailureMessage(kind, detail));
+  throw new ZoteroError(kind, detail);
 }
 
 function parseJson<T>(response: ZoteroResponse): T {
   try {
     return JSON.parse(response.text) as T;
   } catch {
-    throw new ZoteroError("refused", zoteroFailureMessage("refused", "its answer was not JSON"));
+    throw new ZoteroError("refused", "its answer was not JSON");
   }
 }
 
@@ -237,12 +237,12 @@ export async function connectZotero(): Promise<ZoteroConnectResult> {
     deadlineMs: null,
   });
   if (response.status === 403) {
-    throw new ZoteroError("denied", zoteroFailureMessage("denied"));
+    throw new ZoteroError("denied");
   }
   if (response.status !== 200) fail(response, "write");
   const body = parseJson<{ key?: unknown; remember?: unknown }>(response);
   if (typeof body.key !== "string" || !body.key) {
-    throw new ZoteroError("refused", zoteroFailureMessage("refused", "it answered without a key"));
+    throw new ZoteroError("refused", "it answered without a key");
   }
   return body.remember === true ? { kind: "connected", key: body.key } : { kind: "once" };
 }
@@ -303,7 +303,7 @@ export async function saveCitationToZotero(
   options: ZoteroSaveOptions,
 ): Promise<ZoteroSaveReceipt> {
   const saved = await savePool(async (): Promise<ZoteroSaveReceipt | ExistingReport> => {
-    if (!options.key) throw new ZoteroError("not-connected", zoteroFailureMessage("not-connected"));
+    if (!options.key) throw new ZoteroError("not-connected");
     const id = await serverId();
     const writeHeaders = { "Zotero-API-Key": options.key, "Zotero-Server-ID": id };
 
@@ -403,7 +403,7 @@ async function createPaperItem(
     named ??
     (options.collection.trim()
       ? {
-          key: await collectionKeyFor(id, options.collection.trim(), writeHeaders),
+          key: await collectionKeyFor(options.collection.trim(), writeHeaders),
           path: options.collection.trim(),
         }
       : undefined);
@@ -412,7 +412,7 @@ async function createPaperItem(
     ...pruneToSchema(citation.item, fields),
     ...(collectionKey ? { collections: [collectionKey] } : {}),
   };
-  const itemKey = await createOne(item, writeHeaders);
+  const itemKey = await createOne("items", item, writeHeaders);
 
   const back = parseJson<{ data?: { title?: unknown; collections?: unknown } }>(
     await readOk(`${LIBRARY}/items/${itemKey}`),
@@ -422,10 +422,7 @@ async function createPaperItem(
     !sameText(back.data?.title, item.title) ||
     (collectionKey && !collections.includes(collectionKey))
   ) {
-    throw new ZoteroError(
-      "refused",
-      zoteroFailureMessage("refused", "the item read back did not match what was sent"),
-    );
+    throw new ZoteroError("refused", "the item read back did not match what was sent");
   }
   return { itemKey, ...(target ? { target } : {}) };
 }
@@ -577,7 +574,7 @@ export async function attachPdfToLibraryItem(
   ref: ZoteroAttachPdfParams,
   options: ZoteroAttachOptions,
 ): Promise<ZoteroAttachPdfResult> {
-  if (!options.key) throw new ZoteroError("not-connected", zoteroFailureMessage("not-connected"));
+  if (!options.key) throw new ZoteroError("not-connected");
   const id = await serverId();
   const writeHeaders = { "Zotero-API-Key": options.key, "Zotero-Server-ID": id };
   const item = await libraryItemFor(ref);
@@ -704,58 +701,34 @@ async function readOk(path: string): Promise<ZoteroResponse> {
 }
 
 /** Field names per item type, per instance, so one Zotero restart cannot serve another's schema. */
-const schemaCache = new Map<string, Promise<ReadonlySet<string>>>();
+const schemaCache = new Map<string, ReadonlySet<string>>();
 
-function schemaFields(id: string, itemType: string): Promise<ReadonlySet<string>> {
+async function schemaFields(id: string, itemType: string): Promise<ReadonlySet<string>> {
   const cacheKey = `${id}\u0000${itemType}`;
-  let fields = schemaCache.get(cacheKey);
-  if (!fields) {
-    fields = (async () => {
-      const response = await readOk(`/api/itemTypeFields?itemType=${encodeURIComponent(itemType)}`);
-      const list = parseJson<Array<{ field?: unknown }>>(response);
-      return new Set(
-        list.map((entry) => entry.field).filter((f): f is string => typeof f === "string"),
-      );
-    })();
-    schemaCache.set(cacheKey, fields);
-    fields.catch(() => schemaCache.delete(cacheKey));
-  }
+  const cached = schemaCache.get(cacheKey);
+  if (cached) return cached;
+  const response = await readOk(`/api/itemTypeFields?itemType=${encodeURIComponent(itemType)}`);
+  const list = parseJson<Array<{ field?: unknown }>>(response);
+  const fields = new Set(
+    list.map((entry) => entry.field).filter((f): f is string => typeof f === "string"),
+  );
+  schemaCache.set(cacheKey, fields);
   return fields;
 }
 
 /**
- * Single-flight per instance and name, and only while in flight: three saves
- * into a collection that does not exist yet must create it once, not three
- * times, but a key kept past that would outlive the user deleting or renaming
- * the collection, failing or misfiling every later paper. A settled lookup is
- * dropped, and the next save pays one GET to look again.
+ * Looked up on every save, never cached: a kept key would outlive the user
+ * deleting or renaming the collection, failing or misfiling every later paper.
+ * Runs only inside the `lookupAndCreate` queue, which is what makes three saves
+ * into a missing collection create it once.
  */
-const collectionCache = new Map<string, Promise<string>>();
-
-function collectionKeyFor(
-  id: string,
+async function collectionKeyFor(
   name: string,
   writeHeaders: Record<string, string>,
 ): Promise<string> {
-  const cacheKey = `${id}\u0000${name}`;
-  let key = collectionCache.get(cacheKey);
-  if (!key) {
-    key = (async () => {
-      const found = await findTopCollection(name);
-      if (found) return found;
-      const response = await call("POST", `${LIBRARY}/collections`, {
-        headers: { ...writeHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify([{ name }]),
-      });
-      return writtenKey(response, "collection");
-    })();
-    collectionCache.set(cacheKey, key);
-    void key.then(
-      () => collectionCache.delete(cacheKey),
-      () => collectionCache.delete(cacheKey),
-    );
-  }
-  return key;
+  return (
+    (await findTopCollection(name)) ?? (await createOne("collections", { name }, writeHeaders))
+  );
 }
 
 async function findTopCollection(name: string): Promise<string | undefined> {
@@ -809,14 +782,15 @@ async function allCollections(): Promise<ZoteroCollectionEntry[]> {
 }
 
 async function createOne(
+  kind: "items" | "collections",
   object: Record<string, unknown>,
   writeHeaders: Record<string, string>,
 ): Promise<string> {
-  const response = await call("POST", `${LIBRARY}/items`, {
+  const response = await call("POST", `${LIBRARY}/${kind}`, {
     headers: { ...writeHeaders, "Content-Type": "application/json" },
     body: JSON.stringify([object]),
   });
-  return writtenKey(response, "item");
+  return writtenKey(response, kind === "items" ? "item" : "collection");
 }
 
 /** The web API answers a batch write 200 with per-object outcomes; one object went in. */
@@ -829,10 +803,7 @@ function writtenKey(response: ZoteroResponse, what: string): string {
   const key = body.successful?.["0"]?.key;
   if (typeof key === "string") return key;
   const reason = body.failed?.["0"]?.message;
-  throw new ZoteroError(
-    "refused",
-    zoteroFailureMessage("refused", typeof reason === "string" ? reason : `no ${what} was created`),
-  );
+  throw new ZoteroError("refused", typeof reason === "string" ? reason : `no ${what} was created`);
 }
 
 /**
@@ -872,6 +843,7 @@ async function attachPdf(
   const attachmentKey =
     into ??
     (await createOne(
+      "items",
       {
         itemType: "attachment",
         parentItem,
@@ -905,7 +877,7 @@ async function attachPdf(
   const upload = parseJson<{ exists?: unknown; url?: unknown; uploadKey?: unknown }>(authorized);
   if (upload.exists !== 1) {
     if (typeof upload.url !== "string" || typeof upload.uploadKey !== "string") {
-      throw new ZoteroError("refused", zoteroFailureMessage("refused", "no upload URL was given"));
+      throw new ZoteroError("refused", "no upload URL was given");
     }
     // Only the path and query are taken from Zotero's URL: it builds the host
     // from the request's own Host header, and the origin the grant covers is this one.
@@ -930,10 +902,7 @@ async function attachPdf(
     await readOk(`${LIBRARY}/items/${attachmentKey}`),
   );
   if (back.data?.md5 !== md5) {
-    throw new ZoteroError(
-      "refused",
-      zoteroFailureMessage("refused", "the attached PDF read back with a different checksum"),
-    );
+    throw new ZoteroError("refused", "the attached PDF read back with a different checksum");
   }
   return "attached";
 }

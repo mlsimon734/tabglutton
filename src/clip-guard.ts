@@ -9,9 +9,6 @@
  * Devour and the bridge's `tab_read`/`tab_clip` extract through.
  */
 
-/** Why an extraction was refused. One value today; a union so callers switch. */
-export type ClipGuardReason = "thin-content";
-
 /**
  * The floor, in characters of visible text (see `clipTextLength`).
  *
@@ -113,7 +110,6 @@ export function clipTextLength(markdown: string): number {
 }
 
 export interface ThinClipVerdict {
-  reason: ClipGuardReason;
   /** Characters of visible text the extraction actually carried. */
   chars: number;
   /** A known challenge signature matched too. Wording only — never a verdict. */
@@ -151,7 +147,6 @@ export function thinClipVerdict(payload: {
   const challengeSuspect =
     matchesChallengeSignature(payload.title) || matchesChallengeSignature(payload.markdown);
   return {
-    reason: "thin-content",
     chars,
     challengeSuspect,
     message: thinClipMessage(chars, challengeSuspect),

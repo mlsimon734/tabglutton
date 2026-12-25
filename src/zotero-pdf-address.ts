@@ -31,10 +31,6 @@ export type PdfAddressPlan =
   | { kind: "landing-page"; source: LandingPageSource }
   | { kind: "acm"; source: CitationExportSource };
 
-/** The hosts the tool serves, named in its refusals. */
-export const PDF_HOSTS_SENTENCE =
-  "arXiv, OpenReview, ACL Anthology, PMLR and the ACM Digital Library";
-
 /**
  * The refusal for an ACM item no loaded tab shows. ACM answered every request
  * from the extension background with a bot check (measured 2026-12-02), so its
@@ -120,12 +116,8 @@ export function pdfAddressFromLanding(
   const named = citationSnapshotFromHtml(response.text, response.finalUrl).meta.find(
     ([name]) => name === "citation_pdf_url",
   )?.[1];
-  let url: URL | null = null;
-  try {
-    url = named ? new URL(named, response.finalUrl) : null;
-  } catch {
-    url = null;
-  }
+  const url =
+    named && URL.canParse(named, response.finalUrl) ? new URL(named, response.finalUrl) : null;
   const onHost =
     url !== null &&
     (url.protocol === "https:" || url.protocol === "http:") &&
@@ -139,11 +131,7 @@ export function pdfAddressFromLanding(
   url.protocol = "https:";
   return { kind: "address", url: url.href };
 }
+
 /** The refusal for an item on no host the tool serves. */
-export function unsupportedHostMessage(): string {
-  return (
-    `This item's URL and DOI lead to none of the paper hosts Tabglutton attaches PDFs from ` +
-    `(${PDF_HOSTS_SENTENCE}), so nothing was attached. An item's address was written by the ` +
-    "page it was saved from, so no other site is fetched. The user can attach the PDF in Zotero."
-  );
-}
+export const UNSUPPORTED_PDF_HOST =
+  "This item's URL and DOI lead to none of the paper hosts Tabglutton attaches PDFs from (arXiv, OpenReview, ACL Anthology, PMLR and the ACM Digital Library), so nothing was attached. An item's address was written by the page it was saved from, so no other site is fetched. The user can attach the PDF in Zotero.";

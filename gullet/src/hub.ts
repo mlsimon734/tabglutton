@@ -149,7 +149,7 @@ export interface HubOptions {
   /** The session count after every change. The detached runner's idle clock. */
   onSessionsChange?: (count: number) => void;
   /**
-   * Serve what a browser asks of Gullet (`BRIDGE_HUB_METHODS`). Absent, the hub
+   * Serve what a browser asks of Gullet (`BridgeHubMethod`). Absent, the hub
    * advertises nothing and refuses every such request.
    */
   serveBrowser?: BrowserServer;

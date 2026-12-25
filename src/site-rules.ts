@@ -106,16 +106,7 @@ export function canonicalPattern(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  let parsed: URL;
-  try {
-    parsed = new URL(withScheme);
-  } catch {
-    return null;
-  }
-  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) {
-    return null;
-  }
-  return normalizeUrl(withScheme);
+  return canonicalKeyFor(withScheme);
 }
 
 /**
@@ -128,7 +119,6 @@ export function canonicalPattern(raw: string): string | null {
 function patternMatchesKey(pattern: string, key: string): boolean {
   const patternSlash = pattern.indexOf("/");
   const keySlash = key.indexOf("/");
-  if (patternSlash < 0 || keySlash < 0) return false;
   if (pattern.slice(0, patternSlash) !== key.slice(0, keySlash)) return false;
   const patternRest = pattern.slice(patternSlash);
   if (patternRest === "/") return true;
