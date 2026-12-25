@@ -139,10 +139,10 @@ async function editNote(
 }
 
 /**
- * Bring each item's line to what was approved. Lines leave the notes they no
- * longer belong in first, then the wanted ones are written, so an item is never
- * in two notes at once. A line the user edited in a note it is leaving stays
- * there, and does not stop the new one.
+ * Bring each item's line to what was approved. The wanted lines are written
+ * first, and only then do older ones leave the notes they no longer belong in,
+ * so a write that fails never costs the user the line they had. A line the user
+ * edited in a note it is leaving stays there, and does not stop the new one.
  */
 export async function applyDigestLines(
   { digestId, vault, files, lines }: DigestLinesParams,
@@ -217,9 +217,13 @@ export async function applyDigestLines(
       fail(index, "tracker-topic");
       continue;
     }
-    const home = want ? noteOf(want) : null;
-    for (const name of new Set(was.map(noteOf))) {
-      if (name === home) continue;
+    const old = [...new Set(was.map(noteOf))];
+    // `evals` and `Evals` are one file on macOS and Windows, where taking the
+    // old line out second would take out the new one: stay in the note it has.
+    const wanted = want ? noteOf(want) : null;
+    const home = wanted && (old.find((name) => sameNoteName(name, wanted)) ?? wanted);
+    for (const name of old) {
+      if (home !== null && sameNoteName(name, home)) continue;
       const edit = { marker, want: null, was: was.map(print) };
       add(leaving, name, { index, edit });
     }
@@ -228,17 +232,7 @@ export async function applyDigestLines(
     }
   }
 
-  const wanted = new Set(lines.filter((l) => l.want).map((l) => l.index));
-  await run(leaving, (index, verdict) => {
-    if (verdict === "edited" && !wanted.has(index)) fail(index, "edited");
-  });
-  // A line that could not be taken out of its old note is not written twice.
-  for (const [name, list] of arriving) {
-    arriving.set(
-      name,
-      list.filter((j) => !results.has(j.index)),
-    );
-  }
+  const staying = new Set(lines.filter((l) => l.want).map((l) => l.index));
   await run(arriving, (index, verdict, file, created) => {
     if (verdict === "edited") return fail(index, "edited");
     results.set(index, {
@@ -248,6 +242,16 @@ export async function applyDigestLines(
       ...(created ? { created: true } : {}),
     });
   });
+  // A new line that was not written keeps its old one where it is.
+  for (const [name, list] of leaving) {
+    leaving.set(
+      name,
+      list.filter((j) => results.get(j.index)?.state !== "failed"),
+    );
+  }
+  await run(leaving, (index, verdict) => {
+    if (verdict === "edited" && !staying.has(index)) fail(index, "edited");
+  });
   for (const { index, want } of lines) {
     if (want === null && !results.has(index)) results.set(index, { index, state: "removed" });
   }
@@ -256,9 +260,9 @@ export async function applyDigestLines(
 
 /**
  * Save the pages that go to an app, and bring the other lines to their notes.
- * A saved page's older line leaves its note first, so the page is not queued
- * twice; one that cannot leave (edited, or its vault is gone) does not stop the
- * save, as it would not stop a line moving to another note.
+ * A page's older line leaves its note only once the app has the page, so a
+ * failed save keeps it; one that cannot leave (edited, or its vault is gone)
+ * does not undo the save.
  */
 export async function applyApproved(
   params: DigestLinesParams,
@@ -273,15 +277,20 @@ export async function applyApproved(
     return applyDigestLines(rest, config, vaultPaths, fs);
   }
   const saving = new Set(toApp.map((l) => l.index));
-  const lines = params.lines.flatMap((l): DigestLineChange[] =>
-    !saving.has(l.index) ? [l] : l.was.length > 0 ? [{ ...l, want: null }] : [],
-  );
-  const written =
-    lines.length > 0 ? await applyDigestLines({ ...rest, lines }, config, vaultPaths, fs) : [];
   const saved = await services.save(
     reading,
     toApp.flatMap(({ index, want }) => (want ? [{ index, page: want }] : [])),
   );
+  const held = new Set(saved.flatMap((r) => (r.state === "saved" ? [r.index] : [])));
+  const lines = params.lines.flatMap((l): DigestLineChange[] =>
+    !saving.has(l.index)
+      ? [l]
+      : held.has(l.index) && l.was.length > 0
+        ? [{ ...l, want: null }]
+        : [],
+  );
+  const written =
+    lines.length > 0 ? await applyDigestLines({ ...rest, lines }, config, vaultPaths, fs) : [];
   return [...written.filter((r) => !saving.has(r.index)), ...saved];
 }
 
