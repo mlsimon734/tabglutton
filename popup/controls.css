@@ -1071,3 +1071,170 @@ button.info-badge:is(:hover, :focus-visible) > .info-tip {
     top: 100%;
   }
 }
+
+/* ---------- wordmark ---------- */
+
+/* The hover animation src/wordmark.ts draws over the header's title. The one
+   place motion decorates (docs/DESIGN.md, Motion). */
+.wordmark {
+  position: relative;
+  white-space: nowrap;
+}
+
+/* An empty inline-block stands on the text's baseline, so the drawing's origin
+   is where the first letter starts, whatever the font's metrics round to. */
+.wordmark-stage {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Still there for a screen reader, which visibility would take away. */
+.wordmark-stage + .wordmark-text {
+  opacity: 0;
+}
+
+.jaws {
+  --jaws-time: 1.35s;
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1em;
+  height: 1em;
+  overflow: visible;
+  fill: currentColor;
+  animation: jaws-hold var(--jaws-time);
+}
+
+.jaws text {
+  font-size: 100px;
+  letter-spacing: 0;
+}
+
+/* Hinged on the left, at the height of the seam. */
+.jaw {
+  transform-origin: 0 -27px;
+}
+
+.jaw-upper {
+  animation: jaw-upper var(--jaws-time) both;
+}
+
+.jaw-lower {
+  animation: jaw-lower var(--jaws-time) both;
+}
+
+/* Each fang is a letter's own stroke, sharpened as the mouth opens. */
+.fang {
+  transform-origin: 0 -27px;
+  animation: jaws-fang var(--jaws-time) both;
+}
+
+.jaws-tab {
+  color: var(--accent);
+  fill: currentColor;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: jaws-tab var(--jaws-time) both;
+}
+
+@keyframes jaws-hold {
+  to {
+    visibility: visible;
+  }
+}
+
+/* The mouth is still opening as the tab flies in, and shuts the moment it is
+   inside: held open, it looks like it is waiting. */
+@keyframes jaw-upper {
+  0%,
+  46%,
+  73%,
+  94%,
+  100% {
+    transform: none;
+  }
+  33% {
+    transform: rotate(-8deg);
+    animation-timing-function: ease-in;
+  }
+  41% {
+    transform: rotate(0.6deg);
+  }
+  59% {
+    transform: rotate(-4deg);
+  }
+  68% {
+    transform: rotate(0.5deg);
+  }
+  84% {
+    transform: rotate(-2.6deg);
+  }
+}
+
+@keyframes jaw-lower {
+  0%,
+  41%,
+  46%,
+  68%,
+  73%,
+  94%,
+  100% {
+    transform: none;
+  }
+  33% {
+    transform: rotate(5deg);
+    animation-timing-function: ease-in;
+  }
+  59% {
+    transform: rotate(3deg);
+  }
+  84% {
+    transform: rotate(1.8deg);
+  }
+}
+
+@keyframes jaws-fang {
+  0%,
+  41%,
+  46%,
+  68%,
+  73%,
+  94%,
+  100% {
+    transform: scaleY(0);
+  }
+  33% {
+    transform: none;
+    animation-timing-function: ease-in;
+  }
+  59% {
+    transform: scaleY(0.8);
+  }
+  84% {
+    transform: scaleY(0.55);
+  }
+}
+
+@keyframes jaws-tab {
+  0% {
+    opacity: 0;
+    transform: translateX(90px) rotate(14deg);
+    animation-timing-function: linear;
+  }
+  7% {
+    opacity: 1;
+  }
+  36% {
+    opacity: 1;
+    transform: translateX(-190px) scale(0.7) rotate(-10deg);
+  }
+  41%,
+  100% {
+    opacity: 0;
+    transform: translateX(-215px) scale(0.6) rotate(-10deg);
+  }
+}

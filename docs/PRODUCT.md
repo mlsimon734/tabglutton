@@ -85,7 +85,8 @@ the typography, the accent, and a few well-placed moments — never in decoratio
   cards floating on a gradient for looks are still out; a translucent **navigation layer**
   over content that genuinely scrolls beneath it is a material, and is in. See DESIGN.md —
   content surfaces stay opaque.
-- Cartoonish "eating" mascotry. The glutton idea is a wink, not a brand bear.
+- Cartoonish "eating" mascotry. The glutton idea is a wink, not a brand bear. The wordmark's
+  hover bite is that wink: one word, on request, gone in under two seconds.
 - Anything that reads as "an AI generated this UI" — sketchy SVG, eyebrow kickers on every
   section, identical card grids, rainbow status colors.
 
@@ -100,7 +101,7 @@ the typography, the accent, and a few well-placed moments — never in decoratio
    terracotta accent, and rhythm. The UI face is the platform's own, so the one bundled
    typeface has to earn its 10 KB in a single word.
 4. **Motion conveys state, never decorates.** Selection, progress, arrival, undo — that's it.
-   150–250ms, ease-out, reduced-motion honored.
+   150–250ms, ease-out, reduced-motion honored. The wordmark's hover bite is the one exception.
 5. **Consistent vocabulary across surfaces.** Popup, full view, and Settings share one button
    system, one form-control set, one icon style, one set of nouns and verbs.
 
