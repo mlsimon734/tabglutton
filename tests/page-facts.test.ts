@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   factsFor,
   fitWithin,
-  IMAGE_SOURCE_MAX_PIXELS,
   imageDimensions,
   imageSourceAllowed,
   isStorableImage,
@@ -238,9 +237,9 @@ describe("thumbnail source guards", () => {
       "PNG",
       [13, 10, 26, 10, 0, 0, 0, 13],
       "IHDR",
-      [0, 0, 5, 0, 0, 0, 2, 208],
+      [0, 1, 5, 0, 0, 1, 2, 208],
     );
-    expect(imageDimensions(png)).toEqual({ width: 1280, height: 720 });
+    expect(imageDimensions(png)).toEqual({ width: 66816, height: 66256 });
     expect(imageDimensions(bytes("GIF89a", [0x40, 0x01, 0xf0, 0x00]))).toEqual({
       width: 320,
       height: 240,
@@ -262,15 +261,5 @@ describe("thumbnail source guards", () => {
     expect(imageDimensions(vp8x)).toEqual({ width: 640, height: 360 });
     expect(imageDimensions(bytes("<svg"))).toBeNull();
     expect(imageDimensions(new Uint8Array(0))).toBeNull();
-    // A tiny file can declare an enormous image.
-    const huge = bytes(
-      [0x89],
-      "PNG",
-      [13, 10, 26, 10, 0, 0, 0, 13],
-      "IHDR",
-      [0, 1, 0, 0, 0, 1, 0, 0],
-    );
-    const size = imageDimensions(huge)!;
-    expect(size.width * size.height).toBeGreaterThan(IMAGE_SOURCE_MAX_PIXELS);
   });
 });

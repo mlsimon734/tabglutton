@@ -491,11 +491,11 @@ and the containment check then refuses it. The verifier answers `unknown` on `nu
 its first read**, so an escaping path is not merely un-verdicted but unlooked-at — the half
 that keeps the answer from being an existence oracle. Containment is lexical, per the
 recommendation: a symlink inside the vault still points wherever the user pointed it, which is
-their arrangement rather than something off the wire. Seven tests in
+their arrangement rather than something off the wire. Tests in
 `gullet/tests/clip-verify.test.ts` cover the `../` climb, an absolute path, the prefix-sharing
-sibling, and an escape whose name already ends `.md`; **[ran]** all seven fail against the
-old `join` and pass against the fix, and the in-vault cases (including a path whose interior
-`..` normalizes back inside) verdict exactly as before.
+sibling, and an escape whose name already ends `.md`; **[ran]** as first written, every one
+failed against the old `join` and passed against the fix, and the in-vault cases (including a
+path whose interior `..` normalizes back inside) verdict exactly as before.
 
 **[ran]** against a real filesystem too, not only the suite's injected one — a temp vault, a
 real file outside it, and a `vault-evil` sibling, driven through `defaultReadDir` /

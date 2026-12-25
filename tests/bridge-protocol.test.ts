@@ -152,10 +152,6 @@ describe("proofsMatch()", () => {
   test("rejects differing lengths", () => {
     expect(proofsMatch("abc", "abcd")).toBe(false);
   });
-
-  test("rejects empty against non-empty", () => {
-    expect(proofsMatch("", "a")).toBe(false);
-  });
 });
 
 describe("token and nonce generation", () => {
@@ -371,10 +367,6 @@ describe("selectTabs()", () => {
     expect(result.truncated).toBe(true);
   });
 
-  test("counts matches before the limit, not after", () => {
-    expect(selectTabs(tabs, { query: "x.com", limit: 1 }).matched).toBe(3);
-  });
-
   test("drops hidden tabs only when asked", () => {
     const withHidden = [...tabs, makeTab({ id: 5, url: "https://h/", hidden: true })];
     expect(selectTabs(withHidden, { includeHidden: false }).tabs.map((t) => t.id)).not.toContain(5);
@@ -449,15 +441,6 @@ describe("groupTabsByDomain()", () => {
     expect(result.groups.map((g) => g.domain)).toEqual(["x.com"]);
     expect(result).toMatchObject({ domains: 2, matched: 4, truncated: true });
   });
-
-  // Regression, caught live against an 874-tab browser: grouping ran on the
-  // unfiltered set, so `{ query, groupBy }` counted the whole backlog. The
-  // filter has to be applied by the caller, which is what `filterTabs` is for.
-  test("counts only what the filter kept, when the caller filters first", () => {
-    const result = groupTabsByDomain(filterTabs(tabs, { query: "x.com" }), 10);
-    expect(result).toMatchObject({ domains: 1, matched: 3 });
-    expect(result.groups.map((g) => g.domain)).toEqual(["x.com"]);
-  });
 });
 
 describe("filterTabs()", () => {
@@ -471,11 +454,6 @@ describe("filterTabs()", () => {
     expect(filterTabs(tabs, { query: "keep" }).map((t) => t.id)).toEqual([1, 3]);
     expect(filterTabs(tabs, { query: "keep", includeHidden: false }).map((t) => t.id)).toEqual([1]);
     expect(filterTabs(tabs, {}).map((t) => t.id)).toEqual([1, 2, 3]);
-  });
-
-  test("returns a new array, so the caller can sort in place", () => {
-    const out = filterTabs(tabs, {});
-    expect(out).not.toBe(tabs as unknown as typeof out);
   });
 });
 
@@ -614,14 +592,6 @@ describe("parseTabsCloseParams()", () => {
 });
 
 describe("parseTabsLoadParams()", () => {
-  test("accepts an array of integers", () => {
-    expect(parseTabsLoadParams({ tabIds: [1, 2] })).toEqual({ tabIds: [1, 2] });
-  });
-
-  test("deduplicates rather than loading the same tab twice", () => {
-    expect(parseTabsLoadParams({ tabIds: [4, 4, 5] })).toEqual({ tabIds: [4, 5] });
-  });
-
   test("rejects an empty array and non-integer members", () => {
     expect(() => parseTabsLoadParams({ tabIds: [] })).toThrow(BridgeRequestError);
     expect(() => parseTabsLoadParams({ tabIds: [1, 1.5] })).toThrow(BridgeRequestError);

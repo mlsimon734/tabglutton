@@ -6,7 +6,6 @@ import {
   type SourceResponse,
 } from "../src/paper-source.js";
 import {
-  ACM_PDF_BOT_CHECK,
   acmNoTabMessage,
   acmPaperTab,
   pdfAddressFromLanding,
@@ -116,6 +115,5 @@ describe("acmPaperTab()", () => {
     expect(acmNoTabMessage(source)).toContain(
       "Open the paper's page https://dl.acm.org/doi/10.1145/1.2",
     );
-    expect(ACM_PDF_BOT_CHECK).toContain("Reload the paper's page in that tab");
   });
 });

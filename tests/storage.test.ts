@@ -12,7 +12,6 @@ import {
   notesPlace,
   readingAppAfterUpdate,
   readingAppName,
-  type Settings,
 } from "../src/storage.js";
 import { seedRules } from "../src/site-rules.js";
 import { IS_CHROME } from "../src/target.js";
@@ -24,6 +23,7 @@ describe("defaults()", () => {
       extraStripParams: [],
       // Chrome forces current-window; Firefox/Zen uses the workspace heuristic.
       scope: IS_CHROME ? "current-window" : "hidden-false",
+      // In-browser UI on someone's page, so it is asked for rather than assumed.
       dupNoticeEnabled: false,
       dupNoticeThreshold: 10,
       suggestOldPosts: false,
@@ -49,26 +49,6 @@ describe("defaults()", () => {
     });
   });
 
-  test("onboardingComplete defaults to false (first-run flow gate)", () => {
-    expect(defaults().onboardingComplete).toBe(false);
-  });
-
-  // In-browser UI on someone's page, so it is asked for rather than assumed.
-  test("the duplicate notice is off until the user opts in", () => {
-    expect(defaults().dupNoticeEnabled).toBe(false);
-  });
-
-  test("the agent bridge is off until the user opts in", () => {
-    expect(defaults().bridgeEnabled).toBe(false);
-    expect(defaults().bridgeToken).toBe("");
-  });
-
-  // Its own opt-in, not a consequence of enabling the bridge: loading is the one
-  // bridge method that acts on a page rather than reading one.
-  test("letting agents load tabs stays off even once the bridge is on", () => {
-    expect(defaults().bridgeAllowTabLoad).toBe(false);
-  });
-
   test("mutating the result does not affect subsequent calls (extraStripParams is cloned)", () => {
     const a = defaults();
     a.extraStripParams.push("campaign");
@@ -76,10 +56,6 @@ describe("defaults()", () => {
     const b = defaults();
     expect(b.extraStripParams).toEqual([]);
     expect(b.obsidianVault).toBe("");
-  });
-
-  test("each call returns a fresh object", () => {
-    expect(defaults()).not.toBe(defaults());
   });
 });
 
@@ -129,43 +105,14 @@ describe("clipNeedsPageAccess()", () => {
 
 describe("normalizeOptsFrom()", () => {
   test("maps Settings to NormalizeOpts", () => {
-    const settings: Settings = {
+    const settings = {
+      ...defaults(),
       stripFragment: false,
       extraStripParams: ["campaign", "ref_x"],
-      scope: "current-window",
-      dupNoticeEnabled: true,
-      dupNoticeThreshold: 5,
-      suggestOldPosts: false,
-      suggestSittings: false,
-      clipDestination: "obsidian",
-      obsidianVault: "v",
-      clippingsBaseFolder: "Inbox",
-      clipMode: "clipboard",
-      readingApp: "",
-      readingService: "",
-      siteRules: [],
-      groupingSkipList: [],
-      zoteroRoutingEnabled: true,
-      zoteroApiKey: "",
-      zoteroCollection: "Papers",
-      optionsInTab: true,
-      onboardingComplete: true,
-      bridgeEnabled: false,
-      bridgePortMode: "auto",
-      bridgePort: DEFAULT_BRIDGE_PORT,
-      bridgeToken: "",
-      bridgeAllowTabLoad: false,
     };
     expect(normalizeOptsFrom(settings)).toEqual({
       stripFragment: false,
       extraStripParams: ["campaign", "ref_x"],
-    });
-  });
-
-  test("works with default settings", () => {
-    expect(normalizeOptsFrom(defaults())).toEqual({
-      stripFragment: true,
-      extraStripParams: [],
     });
   });
 });

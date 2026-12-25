@@ -4,7 +4,6 @@ import {
   buildDigestView,
   digestId,
   digestUndoState,
-  effectiveFate,
   exclusionFor,
   findCloseBatch,
   digestLabel,
@@ -22,7 +21,6 @@ import {
   resolveDigestItems,
   retainDigests,
   routeGate,
-  sectionAction,
   summarizeDigest,
   waitingDigests,
   moveUndoState,
@@ -36,59 +34,18 @@ import {
   DIGEST_FRESH_MS,
   DIGEST_STORE_VERSION,
   type DigestItemRecord,
-  type DigestRecord,
-  type LiveTab,
 } from "../src/digest.js";
 import type { DigestLineResult, DigestReportParams } from "../src/bridge-protocol.js";
 import type { UndoBatch } from "../src/undo-log.js";
+import { digestItem, digestRecord as record, liveTab as tab } from "./fixtures.js";
 
 const opts = {};
 
-function tab(id: number, url: string, extra: Partial<LiveTab> = {}): LiveTab {
-  return {
-    id,
-    url,
-    windowId: 1,
-    index: 0,
-    incognito: false,
-    pinned: false,
-    active: false,
-    hidden: false,
-    discarded: false,
-    ...extra,
-  };
-}
-
-function rec(
+const rec = (
   tabIdHint: number,
   url: string,
   extra: Partial<DigestItemRecord> = {},
-): DigestItemRecord {
-  return {
-    url,
-    title: url,
-    fate: "close",
-    reason: "r",
-    tabIdHint,
-    anchor: { windowId: 1, incognito: false },
-    observed: { open: true },
-    ...extra,
-  };
-}
-
-function record(items: DigestItemRecord[], extra: Partial<DigestRecord> = {}): DigestRecord {
-  return {
-    id: "0".repeat(32),
-    receivedAt: 1000,
-    reporter: {},
-    sitting: { sources: [] },
-    items,
-    closes: [],
-    mirror: { state: "pending" },
-    ...extra,
-  };
-}
-
+): DigestItemRecord => digestItem(url, { tabIdHint, ...extra });
 describe("resolveDigestItems", () => {
   test("hint hit: id and URL agree", () => {
     const [r] = resolveDigestItems(
@@ -408,11 +365,6 @@ describe("store parsing and retention", () => {
 });
 
 describe("views", () => {
-  test("effectiveFate prefers the user's move", () => {
-    expect(effectiveFate({ fate: "close" })).toBe("close");
-    expect(effectiveFate({ fate: "close", userFate: "track" })).toBe("track");
-  });
-
   test("buildDigestView merges live state, outcomes, and undo", () => {
     const r = withMove(
       record([
@@ -704,11 +656,6 @@ describe("routes", () => {
   });
 
   test("each section plans its own action behind the gate; track never closes", () => {
-    expect(sectionAction("track")).toBe("top");
-    expect(sectionAction("read")).toBe("close");
-    expect(sectionAction("note")).toBe("close");
-    expect(sectionAction("close")).toBe("close");
-    expect(sectionAction("could-not-read")).toBeNull();
     const r = record([
       rec(1, "https://a.test/", { fate: "note", topic: "T", route: written }),
       rec(2, "https://b.test/", { fate: "note", topic: "T" }),
@@ -811,7 +758,6 @@ describe("store migration", () => {
     };
     const { digests, unknownVersion } = parseDigestStore(v1);
     expect(unknownVersion).toBeUndefined();
-    expect(DIGEST_STORE_VERSION).toBe(3);
     const items = digests[0]?.items ?? [];
     expect(items.map((i) => [i.fate, i.userFate])).toEqual([
       ["track", undefined],

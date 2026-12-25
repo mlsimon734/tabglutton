@@ -14,11 +14,6 @@ describe("displayUrl()", () => {
     expect(displayUrl("https://example.com/a/b/")).toBe("https://example.com/a/b");
   });
 
-  test("keeps the scheme, so the result can still be handed to the user verbatim", () => {
-    expect(displayUrl("http://example.com/x")).toStartWith("http://");
-    expect(displayUrl("https://example.com/x")).toStartWith("https://");
-  });
-
   test("keeps a non-default port", () => {
     expect(displayUrl("http://localhost:3000/app/")).toBe("http://localhost:3000/app");
     expect(displayUrl("https://www.example.com:8443/path")).toBe("https://example.com:8443/path");

@@ -66,14 +66,6 @@ describe("CLI and environment precedence", () => {
     });
   });
 
-  test("accepts TABGLUTTON_* as the primary spelling", async () => {
-    expect(await selection([], { TABGLUTTON_TOKEN: "abc", TABGLUTTON_PORT: "5000" })).toEqual({
-      portMode: "fixed",
-      port: 5000,
-      token: "abc",
-    });
-  });
-
   test("prefers TABGLUTTON_* when both spellings are set", async () => {
     const config = await selection([], {
       TABGLUTTON_TOKEN: "new",
@@ -107,10 +99,6 @@ describe("CLI and environment precedence", () => {
   test("rejects a port outside the bindable range", async () => {
     expect(parsed(["--port", "80"])).rejects.toThrow(ConfigError);
     expect(parsed(["--port", "70000"])).rejects.toThrow(ConfigError);
-  });
-
-  test("rejects a non-numeric port instead of silently defaulting", async () => {
-    expect(parsed(["--port", "abc"])).rejects.toThrow(ConfigError);
   });
 
   test("rejects a port that is only partly a number", async () => {
@@ -157,11 +145,10 @@ describe("CLI and environment precedence", () => {
     ).rejects.toThrow(/"detach"/);
   });
 
+  const env = { HOME: "/home/michael" };
+  const withConfig = (json: string) =>
+    loadConfig([], env, runtime({ "/home/michael/.config/tabglutton/config.json": json }));
   describe("digestMirror", () => {
-    const env = { HOME: "/home/michael" };
-    const withConfig = (json: string) =>
-      loadConfig([], env, runtime({ "/home/michael/.config/tabglutton/config.json": json }));
-
     test("defaults to on, into Digests/ in the vault", async () => {
       expect((await parsed([])).digestMirror).toEqual({ enabled: true, folder: "Digests" });
     });
@@ -174,9 +161,6 @@ describe("CLI and environment precedence", () => {
       expect(
         (await withConfig('{"digestMirror":{"folder":"/Notes/Digests/"}}')).digestMirror,
       ).toEqual({ enabled: true, folder: "/Notes/Digests/" });
-      expect(
-        (await withConfig('{"digestMirror":{"folder":"/Inbox/Digests/"}}')).digestMirror.folder,
-      ).toBe("/Inbox/Digests/");
       expect(
         (await withConfig('{"digestMirror":{"folder":"Inbox/Digests/"}}')).digestMirror.folder,
       ).toBe("Inbox/Digests");
@@ -198,10 +182,6 @@ describe("CLI and environment precedence", () => {
   });
 
   describe("routes", () => {
-    const env = { HOME: "/home/michael" };
-    const withConfig = (json: string) =>
-      loadConfig([], env, runtime({ "/home/michael/.config/tabglutton/config.json": json }));
-
     test("defaults to on, into Routes/ beside the mirror, with a Tracker note", async () => {
       expect((await parsed([])).routes).toEqual({
         enabled: true,

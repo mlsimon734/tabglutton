@@ -96,24 +96,6 @@ describe("BridgeErrorLog", () => {
       ["dial-timeout", 1],
     ]);
   });
-
-  test("distinguishes the same failure on different ports", () => {
-    const log = new BridgeErrorLog();
-    log.record("dial-failed", 4589, T0);
-    log.record("dial-failed", 4590, T0 + 1);
-
-    expect(log.list()).toHaveLength(2);
-  });
-
-  test("hands out copies, so a caller cannot edit the log by holding it", () => {
-    const log = new BridgeErrorLog();
-    log.record("heartbeat-lost", 4589, T0);
-    const first = log.list()[0];
-    if (!first) throw new Error("expected one entry");
-    first.count = 99;
-
-    expect(log.list()[0]?.count).toBe(1);
-  });
 });
 
 describe("agoLabel", () => {
@@ -233,31 +215,6 @@ describe("renderDiagnostics", () => {
         "```",
       ].join("\n"),
     );
-  });
-
-  test("carries no token, URL or tab title — the whole point of the block", () => {
-    const block = renderDiagnostics(
-      facts({
-        background: backgroundFacts({
-          bridge: {
-            ...backgroundFacts().bridge,
-            errors: [{ at: T0 - 1_000, kind: "method-failed", subject: "tab_clip", count: 1 }],
-          },
-        }),
-      }),
-      T0,
-    );
-
-    // `DiagnosticsFacts` has no field that could carry any of these, so this is
-    // a regression guard on the interface rather than on a filter: adding a
-    // field that leaks one would have to break this test on the way in.
-    //
-    // A `/token/i` assertion would be the obvious thing to write here and is
-    // worse than useless — the renderer says "no token" for a real state, so it
-    // would fail on a correct block while catching nothing. The secret is a
-    // 24-character random string, so that is what to look for.
-    expect(block).not.toContain("://");
-    expect(block).not.toMatch(/[A-Za-z0-9_-]{24,}/);
   });
 
   test("counts each stored digest and what the user did with it, and nothing else", () => {

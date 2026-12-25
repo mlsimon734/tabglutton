@@ -3,9 +3,9 @@
 // process ends up owning a port, and a fake cannot own one.
 
 import { describe, test, expect, afterEach } from "bun:test";
-import { BRIDGE_PROTO, deriveProof, randomNonce } from "../../src/bridge-protocol.js";
 import { Supervisor, type BackendRole } from "../src/backend.js";
 import { Hub } from "../src/hub.js";
+import { dial, freePort } from "./fixtures.js";
 
 const TOKEN = "peer-test-token";
 
@@ -18,15 +18,6 @@ afterEach(() => {
 function track<T extends { stop: () => void }>(thing: T): T {
   started.push(thing);
   return thing;
-}
-
-/** An ephemeral port that is free right now, by binding and releasing one. */
-function freePort(): number {
-  const probe = new Hub({ port: 0, token: TOKEN });
-  probe.listen();
-  const port = probe.port;
-  probe.stop();
-  return port;
 }
 
 /**
@@ -90,33 +81,7 @@ async function watchedSupervisor(
 
 /** A browser that completes the handshake and answers one method with a fixed result. */
 function fakeBrowser(port: number, answer: unknown, token: string = TOKEN): Promise<WebSocket> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/`, {
-      headers: { Origin: "moz-extension://test" },
-    });
-    const nonce = randomNonce();
-    ws.addEventListener("message", async (event) => {
-      const msg = JSON.parse(String(event.data));
-      if (msg.type === "challenge") {
-        ws.send(
-          JSON.stringify({
-            type: "hello",
-            proto: BRIDGE_PROTO,
-            browser: "firefox",
-            extVersion: "test",
-            label: "Zen",
-            nonce,
-            proof: await deriveProof(token, msg.nonce, "browser", port),
-          }),
-        );
-      } else if (msg.type === "hello-ack") {
-        resolve(ws);
-      } else if (msg.type === "request") {
-        ws.send(JSON.stringify({ type: "response", id: msg.id, result: answer }));
-      }
-    });
-    ws.addEventListener("error", reject);
-  });
+  return dial(port, token, { role: "browser", label: "Zen" }, answer);
 }
 
 describe("hub/peer election", () => {
@@ -171,12 +136,6 @@ describe("hub/peer election", () => {
     expect(await second.connections()).toHaveLength(1);
     browserA.close();
     browserB.close();
-  });
-
-  test("the first sidecar binds the port and serves as the hub", async () => {
-    const port = freePort();
-    const first = await supervisor(port);
-    expect(await first.connections()).toEqual([]);
   });
 
   test("a second sidecar attaches instead of dying, and sees the hub's browser", async () => {
@@ -336,15 +295,6 @@ describe("hub/peer election", () => {
     expect(await sup.connections()).toHaveLength(1);
     browser.close();
   }, 10_000);
-
-  test("an attached peer is not offered to tools as a browser", async () => {
-    const port = freePort();
-    const hub = await supervisor(port);
-    await supervisor(port);
-    // Two sidecars, no browser: a peer must never be mistaken for a target,
-    // or tab calls would be routed at another sidecar.
-    expect(await hub.connections()).toEqual([]);
-  });
 });
 
 // The spawn is replaced by a function that starts a hub in this process, which
@@ -353,12 +303,10 @@ describe("hub/peer election", () => {
 // peer rather than binding, and survives one that never arrives.
 describe("detached hub election", () => {
   /** Stands in for the spawned process, starting a real hub on a real port. */
-  function fakeSpawn(port: number, detached = true): () => Promise<number | null> {
-    return async () => {
-      const spawned = track(new Hub({ port, token: TOKEN, detached, version: "9.9.9" }));
-      spawned.listen();
-      return port;
-    };
+  async function fakeSpawn(port: number): Promise<number> {
+    const spawned = track(new Hub({ port, token: TOKEN, detached: true, version: "9.9.9" }));
+    spawned.listen();
+    return port;
   }
 
   test("a sidecar that finds no hub spawns one and attaches to it as a peer", async () => {
@@ -371,7 +319,7 @@ describe("detached hub election", () => {
         connectWaitMs: 0,
         spawnHub: async () => {
           spawns += 1;
-          return fakeSpawn(port)();
+          return fakeSpawn(port);
         },
       }),
     );
@@ -393,7 +341,7 @@ describe("detached hub election", () => {
     let spawns = 0;
     const spawnHub = async (): Promise<number | null> => {
       spawns += 1;
-      return fakeSpawn(port)();
+      return fakeSpawn(port);
     };
     const first = track(new Supervisor({ port, token: TOKEN, connectWaitMs: 0, spawnHub }));
     await first.start();

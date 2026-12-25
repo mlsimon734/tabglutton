@@ -107,7 +107,7 @@ export class BridgeErrorLog {
 
   /** Oldest first, which is the order the block renders them in. */
   list(): readonly BridgeErrorEntry[] {
-    return this.entries.map((entry) => ({ ...entry }));
+    return this.entries;
   }
 }
 

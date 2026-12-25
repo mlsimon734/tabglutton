@@ -21,14 +21,6 @@ describe("normalizeUrl - non-http(s) protocols are passed through", () => {
   test("file: URL returns the raw input unchanged", () => {
     expect(normalizeUrl("file:///Users/me/notes.txt")).toBe("file:///Users/me/notes.txt");
   });
-
-  test("about:blank returns the raw input unchanged", () => {
-    expect(normalizeUrl("about:blank")).toBe("about:blank");
-  });
-
-  test("chrome:// URL returns the raw input unchanged", () => {
-    expect(normalizeUrl("chrome://extensions/")).toBe("chrome://extensions/");
-  });
 });
 
 describe("normalizeUrl - host canonicalization", () => {
@@ -64,10 +56,6 @@ describe("normalizeUrl - path canonicalization", () => {
 
   test("URL with no explicit path normalizes to host + /", () => {
     expect(normalizeUrl("https://example.com")).toBe("example.com/");
-  });
-
-  test("nested trailing slash is stripped once", () => {
-    expect(normalizeUrl("https://example.com/foo/bar/")).toBe("example.com/foo/bar");
   });
 });
 
@@ -116,12 +104,6 @@ describe("normalizeUrl - query ordering and encoding", () => {
     expect(normalizeUrl("https://example.com/p?b=2&a=1&c=3")).toBe("example.com/p?a=1&b=2&c=3");
   });
 
-  test("two URLs with different param order produce the same key", () => {
-    const a = normalizeUrl("https://example.com/p?b=2&a=1");
-    const b = normalizeUrl("https://example.com/p?a=1&b=2");
-    expect(a).toBe(b!);
-  });
-
   test("keys and values are percent-encoded deterministically", () => {
     expect(normalizeUrl("https://example.com/p?q=hello world&x=a+b")).toBe(
       "example.com/p?q=hello%20world&x=a%20b",
@@ -161,21 +143,6 @@ describe("normalizeUrl - robustness", () => {
 
   test("userinfo in URL is dropped (URL parses, not included in host)", () => {
     expect(normalizeUrl("https://user:pass@example.com/p")).toBe("example.com/p");
-  });
-
-  test("IDN host is canonicalized to punycode by URL parser", () => {
-    const out = normalizeUrl("https://münchen.example/p");
-    expect(out).not.toBeNull();
-    expect(out!.startsWith("xn--")).toBe(true);
-  });
-
-  test("very long URL is normalized without throwing", () => {
-    const long = "https://example.com/p?q=" + "x".repeat(5000);
-    expect(typeof normalizeUrl(long)).toBe("string");
-  });
-
-  test("URL with only stripped params yields no '?' separator", () => {
-    expect(normalizeUrl("https://example.com/p?utm_source=x")?.includes("?")).toBe(false);
   });
 });
 

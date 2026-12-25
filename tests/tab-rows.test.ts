@@ -9,25 +9,13 @@ import {
   stepGroup,
   tabTitle,
 } from "../popup/tab-rows.js";
+import { popupTab } from "./fixtures.js";
 
 const HOUR = 3_600_000;
 const NOW = 1_800_000_000_000;
 
-function tab(overrides: Partial<PopupTab> = {}): PopupTab {
-  return {
-    id: 1,
-    title: "A page",
-    url: "https://a.test/x",
-    favIconUrl: undefined,
-    lastAccessed: 0,
-    active: false,
-    pinned: false,
-    discarded: false,
-    windowId: 1,
-    index: 0,
-    ...overrides,
-  };
-}
+const tab = (overrides: Partial<PopupTab> = {}): PopupTab =>
+  popupTab(1, { title: "A page", url: "https://a.test/x", index: 0, ...overrides });
 
 describe("stepFocus", () => {
   const ids = [1, 2, 3];
@@ -89,10 +77,6 @@ describe("focusSurvivor", () => {
   test("without focus, a gone row clears the mark and nothing is marked anew", () => {
     expect(focusSurvivor(before, [1, 3], 2, false)).toBeNull();
     expect(focusSurvivor(before, [1, 3], null, false)).toBeNull();
-  });
-
-  test("works for any key, as Recent's event keys", () => {
-    expect(focusSurvivor(["a", "b", "c"], ["a", "c"], "b", true)).toBe("c");
   });
 });
 

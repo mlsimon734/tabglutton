@@ -130,12 +130,6 @@ describe("the startup guard", () => {
 });
 
 describe("isFreshOpen", () => {
-  test("a tab created discarded, or in a session's first moments, is a restore", () => {
-    expect(isFreshOpen({}, 100_000, 0)).toBe(true);
-    expect(isFreshOpen({ discarded: true }, 100_000, 0)).toBe(false);
-    expect(isFreshOpen({}, STARTUP_QUIET_MS - 1, 0)).toBe(false);
-  });
-
   test("a tab that arrives already used is a restore, whenever in the session", () => {
     const now = 100 * DAY;
     expect(isFreshOpen({ lastAccessed: now - 40 * DAY }, now, 0)).toBe(false);

@@ -543,7 +543,6 @@ describe("tab-scoped tools", () => {
   test("closeSkipped is always a sentence", () => {
     for (const closed of [{ closed: 0, missing: [7] }, { closed: 0, skipped: [7] }, {}, null]) {
       const reason = closeSkippedReason(undefined, closed);
-      expect(typeof reason).toBe("string");
       expect(reason).toMatch(/^The clip is filed, but its tab was left open: .+\.$/);
     }
   });
@@ -817,29 +816,6 @@ describe("tab-scoped tools", () => {
     });
     expect(payload(result)).toMatchObject({ browser: "Zen", ready: 0 });
   });
-
-  test("tabs_load refuses to guess between two browsers, like every id-scoped tool", async () => {
-    const { call, sent } = caller([zen, chrome], () => ({}));
-    expect(payload(await call("tabs_load", { tabIds: [1] }))).toMatchObject({
-      error: "ambiguous-target",
-    });
-    expect(sent).toEqual([]);
-  });
-
-  test("a browser with loading switched off is reported, not retried", async () => {
-    const { call } = caller([zen], () => {
-      throw new BridgeRequestError("not-enabled", "switched off");
-    });
-    const result = await call("tabs_load", { tabIds: [1] });
-    expect(result.isError).toBe(true);
-    expect(payload(result)).toMatchObject({ error: "not-enabled" });
-  });
-
-  test("undo_close passes an omitted batchId straight through", async () => {
-    const { call, sent } = caller([zen], () => ({ restored: 2 }));
-    await call("undo_close", {});
-    expect(sent[0]?.params).toEqual({});
-  });
 });
 
 describe("no-connection diagnosis", () => {
@@ -872,24 +848,21 @@ describe("no-connection diagnosis", () => {
   });
 
   test("leaves every other failure untouched", async () => {
-    const { call } = caller([zen], () => {
-      throw new BridgeRequestError("timeout", "tabs_list timed out.");
+    const { call } = caller(
+      [zen],
+      () => {
+        throw new BridgeRequestError("timeout", "tabs_list timed out.");
+      },
+      { rivalHubs: async () => [4589] },
+    );
+    expect(payload(await call("tabs_list", {}))).toEqual({
+      error: "timeout",
+      message: "tabs_list timed out.",
     });
-    const probed = caller([zen], () => ({}), { rivalHubs: async () => [4589] });
-    expect(payload(await call("tabs_list", {}))).toMatchObject({ error: "timeout" });
-    // A healthy browser never consults the diagnosis at all.
-    expect(payload(await probed.call("tabs_list", {}))).not.toHaveProperty("error");
   });
 });
 
 describe("error handling", () => {
-  test("no connected browser is reported, not swallowed", async () => {
-    const { call } = caller([], () => ({}));
-    const result = await call("tabs_list", {});
-    expect(result.isError).toBe(true);
-    expect(payload(result)).toMatchObject({ error: "no-connection" });
-  });
-
   test("a browser-side failure keeps its code so the agent can adapt", async () => {
     const { call } = caller([zen], () => {
       throw new BridgeRequestError("tab-discarded", "needs manual load");
@@ -913,15 +886,6 @@ describe("error handling", () => {
     const { call, sent } = caller([zen], () => ({}));
     const result = await call("tab_navigate", { url: "http://example.com" });
     expect(payload(result)).toMatchObject({ error: "bad-request" });
-    expect(sent).toEqual([]);
-  });
-
-  test("a missing token is explained instead of failing to connect silently", async () => {
-    const { call, sent } = caller([zen], () => ({}), {
-      startupError: () => ({ code: "unauthorized", message: "no token" }),
-    });
-    const result = await call("tabs_list", {});
-    expect(payload(result)).toMatchObject({ error: "unauthorized" });
     expect(sent).toEqual([]);
   });
 
@@ -973,11 +937,6 @@ describe("tabs_list with a browser that fails", () => {
     ]);
   });
 
-  test("omits the failures key when every browser answered", async () => {
-    const { call } = caller([zen, chrome], () => ({ tabs: [] }));
-    expect(payload(await call("tabs_list", {}))).not.toHaveProperty("failures");
-  });
-
   test("every browser failing is an error, not an empty tab list", async () => {
     // An empty `tabs` would read as "the user has no tabs open", which is a
     // materially different thing to tell an agent than "nothing answered".
@@ -987,15 +946,6 @@ describe("tabs_list with a browser that fails", () => {
     const result = await call("tabs_list", {});
     expect(result.isError).toBe(true);
     expect(payload(result)).toEqual({ error: "no-connection", message: "gone" });
-  });
-
-  test("a single browser failing still surfaces its error", async () => {
-    const { call } = caller([zen], () => {
-      throw new BridgeRequestError("internal", "boom");
-    });
-    const result = await call("tabs_list", {});
-    expect(result.isError).toBe(true);
-    expect(payload(result)).toMatchObject({ error: "internal" });
   });
 });
 

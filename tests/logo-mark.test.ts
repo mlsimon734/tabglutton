@@ -7,10 +7,6 @@ import { describe, expect, test } from "bun:test";
  * would only prove the test agrees with itself.
  */
 
-async function read(path: string): Promise<string> {
-  return await Bun.file(path).text();
-}
-
 const CANONICAL = "icons/logo-mark.svg";
 
 /** Copies that carry the full drawing, chips included. */
@@ -24,7 +20,9 @@ const FULL = [CANONICAL, "icons/icon-chomp.svg", "docs/media/promo-tile.html"] a
 const SMALL = "icons/icon-chomp-small.svg";
 
 const SOURCES = Object.fromEntries(
-  await Promise.all([...FULL, SMALL].map(async (path) => [path, await read(path)] as const)),
+  await Promise.all(
+    [...FULL, SMALL].map(async (path) => [path, await Bun.file(path).text()] as const),
+  ),
 ) as Record<string, string>;
 
 /** The tab-with-handle silhouette. */

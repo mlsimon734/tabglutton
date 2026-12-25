@@ -9,6 +9,7 @@ import {
   SITTING_GAP_MS,
   suggestions,
 } from "../popup/suggestions.js";
+import { popupTab } from "./fixtures.js";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -16,21 +17,8 @@ const NOW = 1_800_000_000_000;
 const opts = { stripFragment: true, extraStripParams: [] };
 const all = { suggestOldPosts: true, suggestSittings: true, bridgeEnabled: true };
 
-function tab(id: number, extra: Partial<PopupTab> = {}): PopupTab {
-  return {
-    id,
-    title: `t${id}`,
-    url: `https://a.test/${id}`,
-    favIconUrl: undefined,
-    lastAccessed: NOW - id * HOUR,
-    active: false,
-    pinned: false,
-    discarded: true,
-    windowId: 1,
-    index: id,
-    ...extra,
-  };
-}
+const tab = (id: number, extra: Partial<PopupTab> = {}): PopupTab =>
+  popupTab(id, { lastAccessed: NOW - id * HOUR, discarded: true, ...extra });
 const posts = (n: number, extra: Partial<PopupTab> = {}): PopupTab[] =>
   Array.from({ length: n }, (_, i) =>
     tab(i + 1, {

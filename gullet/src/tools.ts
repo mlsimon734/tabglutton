@@ -1135,7 +1135,7 @@ function ok(value: unknown): McpToolResult {
  * browser, which is what two hubs with different tokens produce.
  *
  * Two sidecars on different tokens cannot join each other, so the browser may be
- * attached to the other one. docs/BRIDGE.md, Discovery.
+ * attached to the other one. docs/BRIDGE.md, Status and diagnostics.
  *
  * Best-effort by construction — the probes are loopback and this is already the
  * failure path, so a throw here must not replace the real error with its own.

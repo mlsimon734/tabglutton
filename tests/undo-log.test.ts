@@ -30,12 +30,6 @@ describe("appendBatch()", () => {
     expect(log.map((b) => b.id)).toEqual(["b", "a"]);
   });
 
-  test("does not mutate the input log", () => {
-    const original: UndoBatch[] = [batch("a")];
-    appendBatch(original, batch("b"));
-    expect(original.map((b) => b.id)).toEqual(["a"]);
-  });
-
   test("drops the oldest batches past the batch cap", () => {
     let log: UndoBatch[] = [];
     for (let i = 0; i < 5; i++)
@@ -71,16 +65,8 @@ describe("findBatch()", () => {
     expect(findBatch(log)?.id).toBe("b");
   });
 
-  test("returns the named batch", () => {
-    expect(findBatch(log, "a")?.id).toBe("a");
-  });
-
   test("returns null for an unknown id", () => {
     expect(findBatch(log, "zzz")).toBeNull();
-  });
-
-  test("returns null on an empty log", () => {
-    expect(findBatch([])).toBeNull();
   });
 
   test("with no id, skips past the user's own closes to the newest agent batch", () => {

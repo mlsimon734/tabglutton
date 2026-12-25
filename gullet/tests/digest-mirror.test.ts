@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, rm, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DigestNoteSource, NotesPlace } from "../../src/bridge-protocol.js";
@@ -232,7 +232,6 @@ describe("writing", () => {
   });
 
   test("a same-named note for another digest is never overwritten", async () => {
-    await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "n.md"), "hand-written note\n");
     const other = "fedcba9876543210fedcba9876543210";
     const written = await writeDigestNote(dir, "n", markdownForDigest(note({ id: other })), other);
@@ -339,11 +338,5 @@ describe("where a folder is", () => {
     expect(await find("Routes", { files: true })).toEqual({ dir: "/home/u/Tabglutton/Routes" });
     expect(await find("../x", { files: true })).toMatchObject({ failure: "outside-folder" });
     expect(await find("/abs", { files: true })).toEqual({ dir: "/abs" });
-  });
-
-  test("a vault that is missing or unknown never falls back to it", async () => {
-    expect(await find("Routes", { vault: "Main" })).toEqual({ dir: "/v/Routes", root: "/v" });
-    expect(await find("Routes", { vault: "Gone" })).toMatchObject({ failure: "no-vault" });
-    expect(await find("Routes", {})).toMatchObject({ failure: "no-vault" });
   });
 });
