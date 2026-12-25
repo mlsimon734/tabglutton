@@ -44,7 +44,6 @@ note yet. The bridge protocol and the manifest's permissions are unchanged.
   digests and their lines to `~/Tabglutton`. Before, it wrote neither unless you gave
   it a folder in `config.json`. A folder you set there is still used, and a vault that cannot be
   found is still reported rather than replaced.
-
 - **The Tabglutton name bites.** Hover over it in the popup, the full view, Settings or the
   walkthrough and it opens its teeth and eats a tab. It stays still if your system asks for
   reduced motion.
