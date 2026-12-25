@@ -2,33 +2,12 @@
 
 All notable changes to Tabglutton are documented here.
 
-## [0.6.2](https://github.com/mlsimon734/tabglutton/compare/v0.6.1...v0.6.2) (unreleased)
-
-Digests can save your reading straight to Readwise. Update both the extension and Gullet. The
-bridge protocol and the manifest's permissions are unchanged.
-
-### Features
-
-- **Connect Readwise.** Settings → Agent bridge → Reading list has a Readwise choice: paste your
-  Readwise token once. The Read section's button then saves each page to Readwise, with the line
-  you approved as its note, and closes the tab once Readwise confirms it. Nothing is saved before
-  you press the button, and a page Readwise does not take stays open and says why.
-  - If you already save to Readwise through your agent, that still works as it did. Pick the new
-    choice to switch.
-  - A page that was already in Readwise is not changed, so its note there is left alone.
-  - Gullet keeps the token in `~/.config/tabglutton/services/readwise`, readable only by you. It
-    is not stored in the browser, and Disconnect deletes it.
-
-### Changes
-
-- `tabs_list` tells the agent `readingList: { direct: "Readwise" }` when Tabglutton does the
-  saving, so the agent leaves those pages alone.
-
 ## [0.6.1](https://github.com/mlsimon734/tabglutton/compare/v0.6.0...v0.6.1) (unreleased)
 
-Digests no longer assume you use Readwise or Obsidian. Update both the extension and Gullet to
-get everything here. If only one is updated, digests still work, but Read rows cannot go to a
-note yet. The bridge protocol and the manifest's permissions are unchanged.
+Digests no longer assume you use Readwise or Obsidian, and if you do use Readwise, they can save
+to it directly. Update both the extension and Gullet to get everything here. If only one is
+updated, digests still work, but Read rows cannot go to a note or straight to Readwise yet. The
+bridge protocol and the manifest's permissions are unchanged.
 
 ### Features
 
@@ -37,9 +16,16 @@ note yet. The bridge protocol and the manifest's permissions are unchanged.
   - **A note:** the section's button adds each page to a checklist called `Reading`, and the tab
     closes once its line is written. You can edit the line first, as you can for Note and Track.
     This is the default for new installs.
+  - **Readwise:** paste your Readwise token once. The section's button then saves each page to
+    Readwise, with the line you approved as its note, and closes the tab once Readwise confirms
+    it. Nothing is saved before you press the button, and a page Readwise does not take stays
+    open and says why. A page that was already in Readwise is not changed, so its note there is
+    left alone. Gullet keeps the token in `~/.config/tabglutton/services/readwise`, readable only
+    by you. It is not stored in the browser, and Disconnect deletes it.
   - **An app your agent can save to:** name it, and the agent saves there with its own tools.
     Tabglutton can't check that, so the tab closes only if the agent says it saved it. If you
-    are updating, this is already set to Readwise, so nothing changes for you.
+    are updating, this is already set to Readwise, so nothing changes for you until you pick the
+    direct Readwise choice above.
 - **Digests work without Obsidian.** If you save pages as Markdown files, Gullet now writes
   digests and their lines to `~/Tabglutton`. Before, it wrote neither unless you gave
   it a folder in `config.json`. A folder you set there is still used, and a vault that cannot be
@@ -52,6 +38,8 @@ note yet. The bridge protocol and the manifest's permissions are unchanged.
 
 - `digest_report` takes the fate `read`, with `savedTo` naming the app the agent saved to. The
   old `readwise` fate is still accepted. `tabs_list` tells the agent which reading list you chose.
+  When Tabglutton does the saving, that is `readingList: { direct: "Readwise" }`, and the agent
+  leaves those pages alone.
 - Digests you already have are carried over, with their Readwise rows under Read.
 
 ### Fixes

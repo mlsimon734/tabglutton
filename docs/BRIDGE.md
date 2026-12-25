@@ -477,7 +477,7 @@ ignores the field and answers `no-vault`, as it always did.
 
 ### Save services
 
-An app Gullet saves pages to itself (0.6.2, Readwise first). Every app goes through one shape, so
+An app Gullet saves pages to itself (0.6.1, Readwise first). Every app goes through one shape, so
 that adding the next one is not a new integration:
 
 | Piece                                                                               | Where                                            | Per app       |

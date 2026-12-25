@@ -201,7 +201,7 @@ moved to the keep side and to the number of decisions.
    saved it. Track is one line in one tracker note, not a note per item. Never yet written
    into a real vault. 0.6.0: a line is written when the user approves it, not on arrival.
    0.6.1: Readwise became Read, which goes to a note or a named app, and notes need no vault
-   ([#163](https://github.com/mlsimon734/tabglutton/issues/163)). 0.6.2: Gullet saves to
+   ([#163](https://github.com/mlsimon734/tabglutton/issues/163)). Also in 0.6.1: Gullet saves to
    Readwise itself with the user's token, behind one interface the next app can use; the key is
    Gullet's, still not in the extension._
 4. **Chains and the grace period.** Record opener and creation time at `tabs.onCreated`, keyed
