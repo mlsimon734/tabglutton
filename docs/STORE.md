@@ -533,7 +533,7 @@ genuinely off-device. That is the agent's transmission, not the extension's, and
 `PRIVACY.md` already states it (§The agent bridge). Answer from there
 rather than improvising.
 
-**Readwise, since 0.6.2, is the same edge.** The request to readwise.io is made by Gullet, a
+**Readwise, since 0.6.1, is the same edge.** The request to readwise.io is made by Gullet, a
 separate program the user installs, with the user's own token and only for pages the user
 approved; the extension still talks to loopback alone. That is the reasoning for leaving both
 declarations at "none". A reviewer may disagree, so look at this again before submitting.
