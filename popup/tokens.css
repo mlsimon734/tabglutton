@@ -77,7 +77,6 @@
     ui-monospace, "JetBrains Mono", "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 
   /* Type scale */
-  --fs-micro: 10px;
   --fs-tiny: 11px;
   --fs-small: 12px;
   --fs-body: 13px;
@@ -85,10 +84,7 @@
   --fs-display: 20px;
   --fs-hero: 28px;
 
-  /* Tracking. One value for every uppercase micro-label, so the six of them across
-     popup / cockpit / options stop each picking their own. Display tracking tightens
-     as size grows — the job `opsz` used to do. */
-  --track-label: 0.1em;
+  /* Display tracking tightens as size grows — the job `opsz` used to do. */
   --track-lead: -0.003em;
   --track-display: -0.008em;
   --track-hero: -0.014em;
@@ -127,7 +123,6 @@
   --easing-soft: cubic-bezier(0.4, 0.1, 0.2, 1);
   --duration-fast: 120ms;
   --duration: 180ms;
-  --duration-slow: 320ms;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -254,16 +249,6 @@ body {
   box-shadow:
     0 1px 0 var(--glass-edge),
     0 10px 30px -22px var(--glass-shade);
-}
-
-/* A capsule floating clear of every edge, so all four sides of the material
-   show. That is the difference between this language and a vibrant toolbar,
-   which macOS has had since Yosemite: detachment, not translucency. */
-.u-glass-float {
-  box-shadow:
-    inset 0 1px 0 var(--glass-rim),
-    0 0 0 1px var(--glass-edge),
-    0 14px 34px -18px var(--glass-shade);
 }
 
 .u-glass-bottom {

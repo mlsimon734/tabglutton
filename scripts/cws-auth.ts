@@ -15,7 +15,6 @@ const SCOPE = "https://www.googleapis.com/auth/chromewebstore";
 const CONSENT_TIMEOUT_MS = 5 * 60_000;
 
 interface TokenResponse {
-  access_token?: string;
   refresh_token?: string;
   error?: string;
   error_description?: string;
@@ -32,12 +31,7 @@ const verifier = b64url(randomBytes(64));
 const challenge = b64url(createHash("sha256").update(verifier).digest());
 const state = b64url(randomBytes(16));
 
-let settle!: (code: string) => void;
-let fail!: (error: Error) => void;
-const redirected = new Promise<string>((resolve, reject) => {
-  settle = resolve;
-  fail = reject;
-});
+const { promise: redirected, resolve: settle, reject: fail } = Promise.withResolvers<string>();
 
 const page = (message: string) =>
   new Response(

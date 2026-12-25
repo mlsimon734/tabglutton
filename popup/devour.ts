@@ -12,6 +12,7 @@ import type { SyncedTab } from "../src/dedup.js";
 import { planGrouping, plannedTabCount, type GroupingPlan } from "../src/grouping.js";
 import { DigestPanel } from "./digest-panel.js";
 import { RecentPanel } from "./recent-panel.js";
+import { loadLogoMark } from "../src/logo-mark.js";
 import { openOptionsUi } from "../src/open-options.js";
 import { CLIP_ORIGINS, DOWNLOADS_GONE, requestOrigins } from "../src/permissions.js";
 import { pickRule, ruleLabel, type SiteRule } from "../src/site-rules.js";
@@ -21,12 +22,7 @@ import {
   xPostId,
   type XBookmarkOutcome,
 } from "../src/x-bookmark.js";
-import {
-  clipNeedsPageAccess,
-  clipsToFile,
-  hasClipDestination,
-  type Settings,
-} from "../src/storage.js";
+import { clipsToFile, hasClipDestination, type Settings } from "../src/storage.js";
 import {
   clipFilterMatches,
   clipSummary,
@@ -37,7 +33,6 @@ import {
   devourTitle,
   dropClosedRows,
   rebuildInPlace,
-  hostInitial,
   breakableSegments,
   hostOf,
   listCommand,
@@ -57,7 +52,9 @@ import {
   type ClipFilter,
   type ListCommand,
 } from "./lib.js";
+import { button, el, strokeIcon } from "./dom.js";
 import {
+  favicon,
   focusAfterClose,
   focusRow,
   focusSurvivor,
@@ -125,7 +122,6 @@ const copyUrlsBtn = document.getElementById("copy-urls") as HTMLButtonElement;
 const closeSelectedBtn = document.getElementById("close-selected") as HTMLButtonElement;
 const liveEl = document.getElementById("announce") as HTMLDivElement;
 const toast = mountToast(document.getElementById("toast") as HTMLDivElement, liveEl);
-const logoMarkEl = document.getElementById("logo-mark") as HTMLElement | null;
 const inspectorEl = document.getElementById("inspector-content") as HTMLElement;
 const devourFailuresEl = document.getElementById("devour-failures") as HTMLElement;
 const devourFailuresCountEl = document.getElementById("devour-failures-count") as HTMLSpanElement;
@@ -342,12 +338,9 @@ const rowHost = (): RowHost => ({
     return [pill];
   },
   actions: (tab) => {
-    const openBtn = document.createElement("button");
-    openBtn.type = "button";
-    openBtn.className = "icon";
-    openBtn.title = "Switch to this tab (↵)";
+    const openBtn = button("icon", "", "Switch to this tab (↵)");
     openBtn.setAttribute("aria-label", `Switch to ${tabTitle(tab)}`);
-    openBtn.append(makeOpenIcon());
+    openBtn.append(strokeIcon("M6 3H3v3M3 13l10-10M10 3h3v3"));
     openBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       void sendMessage({ type: "focus-tab", tabId: tab.id });
@@ -369,7 +362,7 @@ function renderBookmarkButton(tabId: number): HTMLButtonElement {
         ? "Bookmarking on X…"
         : "Bookmark this post on X and close the tab (b)";
   btn.setAttribute("aria-label", btn.title);
-  btn.append(makeBookmarkIcon(status === "done"));
+  btn.append(strokeIcon("M4 2.5h8v11l-4-3-4 3z", status === "done"));
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
     void bookmarkRow(tabId);
@@ -429,23 +422,15 @@ function renderSelectionSummary(visibleIds: number[]): void {
   closeSelectedBtn.disabled = !hasSelection;
   if (!state.clipping) clipCurrentBtn.title = devourTitle(state.settings);
 
-  if (selected > 0) {
-    clipCountEl.hidden = false;
-    clipCountEl.textContent = String(selected);
-  } else {
-    clipCountEl.hidden = true;
-  }
+  clipCountEl.hidden = !hasSelection;
+  clipCountEl.textContent = String(selected);
 }
 
 function renderDedupBadge(): void {
   state.dedupCount = computeDedupCount(state.scopedTabs, state.settings, state.syncedWindows);
   dedupBtn.disabled = state.dedupCount === 0 || state.clipping;
-  if (state.dedupCount > 0) {
-    dedupCountEl.hidden = false;
-    dedupCountEl.textContent = String(state.dedupCount);
-  } else {
-    dedupCountEl.hidden = true;
-  }
+  dedupCountEl.hidden = state.dedupCount === 0;
+  dedupCountEl.textContent = String(state.dedupCount);
 }
 
 function renderDevourFailures(): void {
@@ -507,15 +492,10 @@ function renderGroupPreview(): void {
 
   const multiWindow = windowLabelsNeeded(plan);
   const rows = plan.groups.map((g) => {
-    const li = document.createElement("li");
-    li.className = "group-preview-row";
-    const swatch = document.createElement("span");
-    swatch.className = `group-swatch swatch-${g.color}`;
-    const name = document.createElement("span");
-    name.className = "group-preview-name";
-    name.textContent = g.name;
-    const count = document.createElement("span");
-    count.className = "group-preview-tabs";
+    const li = el("li", "group-preview-row");
+    const swatch = el("span", `group-swatch swatch-${g.color}`);
+    const name = el("span", "group-preview-name", g.name);
+    const count = el("span", "group-preview-tabs");
     count.textContent =
       `${g.tabIds.length} ${g.tabIds.length === 1 ? "tab" : "tabs"}` +
       (multiWindow ? ` · window ${g.windowId}` : "");
@@ -622,95 +602,36 @@ function renderInspector(): void {
   inspectorEl.append(renderInspectorPreview(tab, root));
 }
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-function makeOpenIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("width", "13");
-  svg.setAttribute("height", "13");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.4");
-  path.setAttribute("stroke-linecap", "round");
-  path.setAttribute("stroke-linejoin", "round");
-  path.setAttribute("d", "M6 3H3v3M3 13l10-10M10 3h3v3");
-  svg.append(path);
-  return svg;
-}
-
-function makeBookmarkIcon(filled: boolean): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("width", "13");
-  svg.setAttribute("height", "13");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(SVG_NS, "path");
-  path.setAttribute("fill", filled ? "currentColor" : "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.4");
-  path.setAttribute("stroke-linejoin", "round");
-  path.setAttribute("d", "M4 2.5h8v11l-4-3-4 3z");
-  svg.append(path);
-  return svg;
-}
-
 function renderInspectorSetup(): HTMLElement {
-  const div = document.createElement("div");
-  div.className = "inspector-setup";
-  const h = document.createElement("h3");
-  h.textContent = "Set an Obsidian vault first";
-
-  const code = document.createElement("code");
-  code.textContent = "Clippings/";
-  const p = document.createElement("p");
+  const div = el("div", "inspector-setup");
+  const p = el("p");
   p.append(
     "Tabglutton routes devoured pages into your Obsidian vault under ",
-    code,
+    el("code", "", "Clippings/"),
     ". Open settings to point it at the vault name as it appears in Obsidian's switcher.",
   );
 
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "primary";
-  btn.textContent = "Open settings";
+  const btn = button("primary", "Open settings");
   btn.addEventListener("click", () => void openOptionsUi());
-  div.append(h, p, btn);
+  div.append(el("h3", "", "Set an Obsidian vault first"), p, btn);
   return div;
 }
 
 function renderInspectorPreview(tab: PopupTab, root: string): HTMLElement {
-  const wrap = document.createElement("div");
+  const wrap = el("div");
 
-  const head = document.createElement("section");
-  head.className = "inspector-section inspector-head";
-  const fav = document.createElement("span");
-  fav.className = "favicon";
-  if (tab.favIconUrl) {
-    fav.style.backgroundImage = `url("${tab.favIconUrl}")`;
-  } else {
-    fav.classList.add("fallback");
-    fav.textContent = hostInitial(hostOf(tab.url));
-  }
-  const headText = document.createElement("div");
+  const head = el("section", "inspector-section inspector-head");
+  const headText = el("div");
   headText.style.minWidth = "0";
-  const t = document.createElement("div");
-  t.className = "inspector-title";
-  t.textContent = tab.title || tab.url || "(untitled)";
-  const u = document.createElement("div");
-  u.className = "inspector-url";
+  const u = el("div", "inspector-url");
   appendBreakable(u, tab.url ?? "");
-  headText.append(t, u);
+  headText.append(el("div", "inspector-title", tab.title || tab.url || "(untitled)"), u);
   const facts = ageTitle(tab, Date.now()).split("\n").filter(Boolean);
   if (facts.length) {
-    const when = document.createElement("div");
-    when.className = "inspector-when";
-    when.textContent = facts.map((f) => f.replace(/\.$/, "")).join(" · ");
-    headText.append(when);
+    const when = facts.map((f) => f.replace(/\.$/, "")).join(" · ");
+    headText.append(el("div", "inspector-when", when));
   }
-  head.append(fav, headText);
+  head.append(favicon(tab, hostOf(tab.url)), headText);
   wrap.append(head);
 
   const rule = tab.url && state.settings ? pickRule(tab.url, state.settings.siteRules) : null;
@@ -718,17 +639,11 @@ function renderInspectorPreview(tab: PopupTab, root: string): HTMLElement {
   const fileName = sanitizeFileName(tab.title || tab.url || "Untitled");
   const disposition = rule?.disposition ?? "devour";
 
-  const pathSection = document.createElement("section");
-  pathSection.className = "inspector-section";
-  const pathLabel = document.createElement("span");
-  pathLabel.className = "inspector-section-label";
-  pathLabel.textContent = disposition === "devour" ? "Will save to" : "On devour";
-  const path = document.createElement("div");
-  path.className = "inspector-path";
+  const pathSection = el("section", "inspector-section");
+  const pathLabel = disposition === "devour" ? "Will save to" : "On devour";
+  const path = el("div", "inspector-path");
   if (disposition === "devour") {
-    const rootEl = document.createElement("strong");
-    rootEl.textContent = root;
-    path.append(rootEl);
+    path.append(el("strong", "", root));
     appendBreakable(path, ` / ${folder} / ${fileName}.md`);
   } else {
     // A rule that keeps, closes, or reroutes the tab means the save path above
@@ -740,32 +655,22 @@ function renderInspectorPreview(tab: PopupTab, root: string): HTMLElement {
           ? "Closed without saving — a site rule."
           : "Goes to Zotero — a site rule.";
   }
-  pathSection.append(pathLabel, path);
+  pathSection.append(el("span", "inspector-section-label", pathLabel), path);
   wrap.append(pathSection);
 
   // Only a tab that will actually become a note gets a frontmatter preview —
   // under "Kept open" or "Closed without saving" it would preview a note the
   // rule just said will not exist.
   if (disposition === "devour") {
-    const fmSection = document.createElement("section");
-    fmSection.className = "inspector-section";
-    const fmLabel = document.createElement("span");
-    fmLabel.className = "inspector-section-label";
-    fmLabel.textContent = "Frontmatter preview";
-    const fm = document.createElement("pre");
-    fm.className = "inspector-frontmatter";
+    const fmSection = el("section", "inspector-section");
+    const fm = el("pre", "inspector-frontmatter");
     fm.append(buildFrontmatterPreview(tab));
-    fmSection.append(fmLabel, fm);
+    fmSection.append(el("span", "inspector-section-label", "Frontmatter preview"), fm);
     wrap.append(fmSection);
   }
 
-  const metaSection = document.createElement("section");
-  metaSection.className = "inspector-section";
-  const metaLabel = document.createElement("span");
-  metaLabel.className = "inspector-section-label";
-  metaLabel.textContent = "Routing";
-  const dl = document.createElement("dl");
-  dl.className = "inspector-meta";
+  const metaSection = el("section", "inspector-section");
+  const dl = el("dl", "inspector-meta");
   addDef(dl, "Host", hostOf(tab.url));
   addDef(dl, "Rule", rule ? ruleLabel(rule) : "default");
   if (disposition === "devour") {
@@ -775,7 +680,7 @@ function renderInspectorPreview(tab: PopupTab, root: string): HTMLElement {
   } else {
     addDef(dl, "Disposition", ruleMark(disposition).label);
   }
-  metaSection.append(metaLabel, dl);
+  metaSection.append(el("span", "inspector-section-label", "Routing"), dl);
   wrap.append(metaSection);
 
   return wrap;
@@ -795,15 +700,9 @@ function buildFrontmatterPreview(tab: PopupTab): DocumentFragment {
   ];
   frag.append(document.createTextNode("---\n"));
   for (const [k, v, deferred] of lines) {
-    const key = document.createElement("span");
-    key.className = "fm-key";
-    key.textContent = `${k}:`;
-    frag.append(key);
+    frag.append(el("span", "fm-key", `${k}:`));
     if (deferred) {
-      const span = document.createElement("span");
-      span.className = "fm-deferred";
-      span.textContent = ` ${v}`;
-      frag.append(span);
+      frag.append(el("span", "fm-deferred", ` ${v}`));
     } else {
       frag.append(document.createTextNode(v.startsWith("\n") ? v : ` ${v}`));
     }
@@ -817,16 +716,12 @@ function buildFrontmatterPreview(tab: PopupTab): DocumentFragment {
  * Text with a line-break opportunity after every separator, so a long path or
  * URL wraps at "/" rather than mid-word ("Mod / els.md").
  */
-function appendBreakable(el: HTMLElement, text: string): void {
-  for (const seg of breakableSegments(text)) el.append(seg, document.createElement("wbr"));
+function appendBreakable(node: HTMLElement, text: string): void {
+  for (const seg of breakableSegments(text)) node.append(seg, el("wbr"));
 }
 
 function addDef(dl: HTMLElement, term: string, definition: string): void {
-  const dt = document.createElement("dt");
-  dt.textContent = term;
-  const dd = document.createElement("dd");
-  dd.textContent = definition;
-  dl.append(dt, dd);
+  dl.append(el("dt", "", term), el("dd", "", definition));
 }
 
 /* ---------- render ---------- */
@@ -1001,10 +896,9 @@ async function clipSelected(): Promise<void> {
   // permissions.request on the click's transient activation, so any earlier
   // await would spend it and the request would reject as gesture-less. Held
   // already (always, on Firefox) this resolves true without showing anything.
-  // `clipNeedsPageAccess` guards it because a Zotero-only run never injects
-  // Defuddle — it has to stay synchronous for the same reason. The `d` key
-  // reaches here synchronously from its keydown, which is an activation too.
-  if (clipNeedsPageAccess(state.settings) && !(await requestOrigins(CLIP_ORIGINS))) {
+  // The `d` key reaches here synchronously from its keydown, which is an
+  // activation too.
+  if (!(await requestOrigins(CLIP_ORIGINS))) {
     refuse("Needs site access", "Tabglutton needs access to the pages it clips.", 2600);
     return;
   }
@@ -1269,17 +1163,7 @@ clipFilterEl.addEventListener("click", (e) => {
   state.stickyOrder = null;
   render();
 });
-selectAllBtn.addEventListener("click", () => {
-  const groups = currentGroups();
-  const ids = visibleTabIds(groups);
-  const allSelected = ids.length > 0 && ids.every((id) => state.selected.has(id));
-  if (allSelected) {
-    for (const id of ids) state.selected.delete(id);
-  } else {
-    for (const id of ids) state.selected.add(id);
-  }
-  render();
-});
+selectAllBtn.addEventListener("click", toggleAllVisible);
 clipCurrentBtn.addEventListener("click", () => void clipSelected());
 copyUrlsBtn.addEventListener("click", () => void copyUrls());
 closeSelectedBtn.addEventListener("click", () => void closeSelected());
@@ -1288,22 +1172,6 @@ devourRetryAllBtn.addEventListener("click", () => {
   void retryFailures(ids);
 });
 devourDismissBtn.addEventListener("click", () => dismissDevourFailures());
-
-async function loadLogoMark(): Promise<void> {
-  if (!logoMarkEl) return;
-  try {
-    const res = await fetch(browser.runtime.getURL("icons/logo-mark.svg"));
-    if (!res.ok) return;
-    const text = await res.text();
-    const doc = new DOMParser().parseFromString(text, "image/svg+xml");
-    const svg = doc.documentElement;
-    if (svg && svg.nodeName.toLowerCase() === "svg") {
-      logoMarkEl.replaceChildren(document.importNode(svg, true));
-    }
-  } catch (err) {
-    console.warn("[tabglutton] logo load failed", err);
-  }
-}
 
 // Keep this listener synchronous. An async listener returns a Promise for every
 // message, including messages it does not handle, which can claim the response

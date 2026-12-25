@@ -24,7 +24,8 @@
 import type { BridgeWireMethod, DigestFate } from "./bridge-protocol.js";
 import { reviewSpan, type DigestReceipt } from "./digest-receipt.js";
 import type { PermissionGrant } from "./permissions.js";
-import type { BridgePortMode, ClipDestination, ScopeMode } from "./storage.js";
+import type { ClipDestination } from "./bridge-protocol.js";
+import type { BridgePortMode, ScopeMode } from "./storage.js";
 import type { BridgeStatus } from "./bridge-client.js";
 import type { BuildTarget } from "./target.js";
 

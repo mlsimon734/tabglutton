@@ -15,7 +15,7 @@ import {
  * once (docs/ENGINEERING.md §Popup list model). They sort first as the cheapest
  * decision on the list: nothing is lost by closing a copy of a tab you kept.
  */
-export type TabGroupKind = "duplicate" | "domain";
+type TabGroupKind = "duplicate" | "domain";
 
 export interface TabGroup {
   kind: TabGroupKind;
@@ -47,19 +47,13 @@ export function hostInitial(host: string): string {
   return (cleaned[0] ?? "·").toUpperCase();
 }
 
-export function tokens(s: string): string[] {
+function tokens(s: string): string[] {
   return s.toLowerCase().trim().split(/\s+/).filter(Boolean);
 }
 
-export function matchTokens(haystack: string, ts: string[]): boolean {
-  if (ts.length === 0) return true;
-  const lower = haystack.toLowerCase();
-  return ts.every((t) => lower.includes(t));
-}
-
-export function tabMatches(tab: PopupTab, ts: string[]): boolean {
-  if (ts.length === 0) return true;
-  return matchTokens(`${tab.url ?? ""}\n${tab.title ?? ""}`, ts);
+function tabMatches(tab: PopupTab, ts: string[]): boolean {
+  const haystack = `${tab.url ?? ""}\n${tab.title ?? ""}`.toLowerCase();
+  return ts.every((t) => haystack.includes(t));
 }
 
 function byPosition(a: PopupTab, b: PopupTab): number {
@@ -89,7 +83,7 @@ function sortSection(groups: TabGroup[], rank: Map<string, number> | null): void
  * `pickKeeper` itself, not a copy of its rule: the pill this puts on a row is a
  * claim about what the Dedup button will do, and it has to stay true.
  */
-export function duplicateGroups(
+function duplicateGroups(
   tabs: PopupTab[],
   settings: Settings | null,
   syncedWindows?: readonly SyncedTab[],
@@ -112,14 +106,9 @@ export function duplicateGroups(
 
 /** The copies Dedup would close — every tab in a duplicate set but its keeper. */
 export function extraTabIds(groups: TabGroup[]): number[] {
-  const ids: number[] = [];
-  for (const g of groups) {
-    if (g.kind !== "duplicate") continue;
-    for (const t of g.tabs) {
-      if (t.id !== g.keeperId) ids.push(t.id);
-    }
-  }
-  return ids;
+  return groups
+    .filter((g) => g.kind === "duplicate")
+    .flatMap((g) => g.tabs.filter((t) => t.id !== g.keeperId).map((t) => t.id));
 }
 
 /**
@@ -224,10 +213,7 @@ export function visibleGroups(
   const dups = duplicateGroups(scopedTabs, settings, syncedWindows).filter((g) =>
     g.tabs.some((t) => matching.has(t.id)),
   );
-  const claimed = new Set<number>();
-  for (const g of dups) {
-    for (const t of g.tabs) claimed.add(t.id);
-  }
+  const claimed = new Set(visibleTabIds(dups));
 
   const byHost = new Map<string, PopupTab[]>();
   for (const tab of scopedTabs) {
@@ -254,11 +240,7 @@ export function visibleGroups(
 }
 
 export function visibleTabIds(groups: TabGroup[]): number[] {
-  const ids: number[] = [];
-  for (const g of groups) {
-    for (const t of g.tabs) ids.push(t.id);
-  }
-  return ids;
+  return groups.flatMap((g) => g.tabs.map((t) => t.id));
 }
 
 /**
@@ -270,7 +252,7 @@ export function breakableSegments(text: string): string[] {
   return text.match(/[^/?&=._+-]*(?:[/?&=._+-]+|$)/g)?.filter(Boolean) ?? [];
 }
 
-export function escapeMarkdownText(text: string): string {
+function escapeMarkdownText(text: string): string {
   return text.replace(/([\\[\]])/g, "\\$1");
 }
 
@@ -500,13 +482,7 @@ export function reopenedText(res: { restored: number; failed: number }): string 
 }
 
 export function selectedTabsInUiOrder(groups: TabGroup[], selected: Set<number>): PopupTab[] {
-  const out: PopupTab[] = [];
-  for (const g of groups) {
-    for (const t of g.tabs) {
-      if (selected.has(t.id)) out.push(t);
-    }
-  }
-  return out;
+  return groups.flatMap((g) => g.tabs).filter((t) => selected.has(t.id));
 }
 
 /** Apply a checkbox's state across a visible range; retain its anchor for Shift-clicks. */

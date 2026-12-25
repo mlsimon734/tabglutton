@@ -1,3 +1,5 @@
+import { strokeIcon } from "../popup/dom.js";
+import { sendMessage } from "../popup/lib.js";
 import type {
   BridgeStatusChangedMessage,
   GetBridgeStatusResponse,
@@ -13,6 +15,7 @@ import {
   isSaveServiceId,
   SAVE_SERVICE_IDS,
   SAVE_SERVICES,
+  type ClipDestination,
   type DigestRouteFailure,
   type SaveServiceId,
   type SaveServiceResult,
@@ -25,6 +28,7 @@ import {
 } from "../src/bridge-setup.js";
 import { renderDiagnostics, type DiagnosticsGrants } from "../src/diagnostics.js";
 import { DEFAULT_DUP_NOTICE_THRESHOLD, isDupNoticeThreshold } from "../src/dup-notice.js";
+import { loadLogoMark } from "../src/logo-mark.js";
 import {
   BRIDGE_ACCESS_REFUSED,
   BRIDGE_ORIGINS,
@@ -49,10 +53,10 @@ import {
   type TabGroupColor,
 } from "../src/site-rules.js";
 import {
+  defaults,
   loadSettings,
   saveSettings,
   type BridgePortMode,
-  type ClipDestination,
   type ClipMode,
   type ScopeMode,
 } from "../src/storage.js";
@@ -68,8 +72,6 @@ import {
 
 /** What a reading list radio's value starts with when it names an app Gullet saves to. */
 const SERVICE_VALUE = "service:";
-
-const FALLBACK_SCOPE: ScopeMode = IS_CHROME ? "current-window" : "hidden-false";
 
 // Framed means the browser's own extension-settings panel is hosting us, and it
 // draws its own frame, heading and padding. CSP forbids an inline script, so
@@ -187,7 +189,7 @@ async function load(): Promise<void> {
   // docs/ENGINEERING.md §Host permissions.
   if (settings.zoteroRoutingEnabled && (await originsGrant(ZOTERO_ORIGINS)) === "missing") {
     zoteroRoutingEnabled.checked = false;
-    setZoteroWarning(ZOTERO_ACCESS_REVOKED);
+    zoteroWarning.textContent = ZOTERO_ACCESS_REVOKED;
     await saveSettings({ zoteroRoutingEnabled: false });
   }
   renderZoteroStatus();
@@ -203,7 +205,7 @@ async function load(): Promise<void> {
   suggestSittings.checked = settings.suggestSittings;
   if (settings.dupNoticeEnabled && (await originsGrant(CLIP_ORIGINS)) === "missing") {
     dupNoticeEnabled.checked = false;
-    setDupNoticeWarning(SITES_REVOKED_FOR_NOTICE);
+    dupNoticeWarning.textContent = SITES_REVOKED_FOR_NOTICE;
     await saveSettings({ dupNoticeEnabled: false });
   }
   updateDupNotice();
@@ -259,7 +261,7 @@ function flashStatus(msg: string): void {
 async function save(): Promise<void> {
   if (!loaded) return;
   const checked = [...scopeRadios].find((r) => r.checked);
-  const scope: ScopeMode = (checked?.value as ScopeMode) ?? FALLBACK_SCOPE;
+  const scope: ScopeMode = (checked?.value as ScopeMode) ?? defaults().scope;
   const checkedClipMode = [...clipModeRadios].find((r) => r.checked);
   const clipMode: ClipMode = (checkedClipMode?.value as ClipMode) ?? "clipboard";
   const bridgePortMode = selectedBridgePortMode();
@@ -307,26 +309,19 @@ async function save(): Promise<void> {
 
 function parsePort(raw: string): number {
   // Fall back rather than persist a value the sidecar could never listen on.
-  const value = raw.trim();
-  const port = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  const port = Number(raw);
   return isBridgePort(port) ? port : DEFAULT_BRIDGE_PORT;
 }
 
 /** Fall back rather than persist a threshold no count could ever reach. */
 function parseThreshold(raw: string): number {
-  const value = raw.trim();
-  const threshold = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  const threshold = Number(raw);
   return isDupNoticeThreshold(threshold) ? threshold : DEFAULT_DUP_NOTICE_THRESHOLD;
 }
 
 /** The threshold only means something while the notice is on. */
 function updateDupNotice(): void {
   dupNoticeThresholdRow.hidden = !dupNoticeEnabled.checked;
-}
-
-/** Like `setDownloadsWarning`: never `hidden`, so it is a live region when the text lands. */
-function setDupNoticeWarning(message: string): void {
-  dupNoticeWarning.textContent = message;
 }
 
 function selectedClipDestination(): ClipDestination {
@@ -529,11 +524,11 @@ dupNoticeEnabled.addEventListener("change", () => {
     // First await in the handler; see requestOrigins on why nothing may precede it.
     if (dupNoticeEnabled.checked && !(await requestOrigins(CLIP_ORIGINS))) {
       dupNoticeEnabled.checked = false;
-      setDupNoticeWarning(SITES_REFUSED_FOR_NOTICE);
+      dupNoticeWarning.textContent = SITES_REFUSED_FOR_NOTICE;
       updateDupNotice();
       return;
     }
-    setDupNoticeWarning("");
+    dupNoticeWarning.textContent = "";
     updateDupNotice();
     await save();
   })();
@@ -623,11 +618,6 @@ zoteroCollection.addEventListener("input", queueSave);
 /** Whether a key is stored. The key itself never reaches this page's DOM. */
 let zoteroKeyHeld = false;
 
-/** Like `setDupNoticeWarning`: never `hidden`, so it is a live region when the text lands. */
-function setZoteroWarning(message: string): void {
-  zoteroWarning.textContent = message;
-}
-
 function renderZoteroStatus(waiting = false): void {
   zoteroStatusEl.dataset.tone = waiting ? "wait" : zoteroKeyHeld ? "live" : "off";
   zoteroStatusEl.textContent = waiting
@@ -646,7 +636,7 @@ function renderZoteroStatus(waiting = false): void {
 async function checkZoteroReachable(): Promise<void> {
   const reach = await zoteroReachability();
   if (reach !== "ready" && !zoteroWarning.textContent) {
-    setZoteroWarning(zoteroFailureMessage(reach));
+    zoteroWarning.textContent = zoteroFailureMessage(reach);
   }
 }
 
@@ -659,12 +649,10 @@ zoteroRoutingEnabled.addEventListener("change", () => {
     // First await in the handler; see requestOrigins on why nothing may precede it.
     if (zoteroRoutingEnabled.checked && !(await requestOrigins(ZOTERO_ORIGINS))) {
       zoteroRoutingEnabled.checked = false;
-      setZoteroWarning(ZOTERO_ACCESS_REFUSED);
-      renderZoteroStatus();
+      zoteroWarning.textContent = ZOTERO_ACCESS_REFUSED;
       return;
     }
-    setZoteroWarning("");
-    renderZoteroStatus();
+    zoteroWarning.textContent = "";
     await save();
     if (zoteroRoutingEnabled.checked) await checkZoteroReachable();
   })();
@@ -678,11 +666,11 @@ zoteroConnect.addEventListener("click", () => {
     // First await in the handler, for the same reason as the switch: the grant
     // may have been revoked since routing was switched on.
     if (!(await requestOrigins(ZOTERO_ORIGINS))) {
-      setZoteroWarning(ZOTERO_ACCESS_REFUSED);
+      zoteroWarning.textContent = ZOTERO_ACCESS_REFUSED;
       return;
     }
     zoteroConnect.disabled = true;
-    setZoteroWarning("");
+    zoteroWarning.textContent = "";
     renderZoteroStatus(true);
     try {
       const result = await connectZotero();
@@ -690,12 +678,11 @@ zoteroConnect.addEventListener("click", () => {
         await saveSettings({ zoteroApiKey: result.key });
         zoteroKeyHeld = true;
       } else {
-        setZoteroWarning(ZOTERO_ALLOWED_ONCE);
+        zoteroWarning.textContent = ZOTERO_ALLOWED_ONCE;
       }
     } catch (err) {
-      setZoteroWarning(
-        err instanceof ZoteroError ? err.message : zoteroFailureMessage("unreachable"),
-      );
+      zoteroWarning.textContent =
+        err instanceof ZoteroError ? err.message : zoteroFailureMessage("unreachable");
     } finally {
       zoteroConnect.disabled = false;
       renderZoteroStatus();
@@ -732,19 +719,13 @@ function saveRules(): void {
   // trailing space the user has not finished with yet. A group whose name
   // trims away is no group.
   void saveSettings({
-    siteRules: rules.map((rule) => {
-      const clone: SiteRule = {
+    siteRules: rules.map(({ group, ...rule }) => {
+      const name = group?.name.trim();
+      return {
         ...rule,
-        hostMatches: [...rule.hostMatches],
         subfolder: rule.subfolder.trim(),
+        ...(group && name ? { group: { ...group, name } } : {}),
       };
-      const groupName = rule.group?.name.trim();
-      if (rule.group && groupName) {
-        clone.group = { name: groupName, color: rule.group.color };
-      } else {
-        delete clone.group;
-      }
-      return clone;
     }),
   }).then(() => flashStatus("Saved"));
 }
@@ -752,26 +733,6 @@ function saveRules(): void {
 function queueRulesSave(): void {
   if (rulesSaveTimer) clearTimeout(rulesSaveTimer);
   rulesSaveTimer = setTimeout(saveRules, 400);
-}
-
-const RULE_ICON_NS = "http://www.w3.org/2000/svg";
-
-/** House glyph style: 16-unit viewBox, 1.4px stroke, round caps. */
-function ruleIcon(d: string): SVGSVGElement {
-  const svg = document.createElementNS(RULE_ICON_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("width", "13");
-  svg.setAttribute("height", "13");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(RULE_ICON_NS, "path");
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.4");
-  path.setAttribute("stroke-linecap", "round");
-  path.setAttribute("stroke-linejoin", "round");
-  path.setAttribute("d", d);
-  svg.append(path);
-  return svg;
 }
 
 function ruleActionButton(
@@ -786,7 +747,7 @@ function ruleActionButton(
   btn.title = label;
   btn.setAttribute("aria-label", label);
   btn.disabled = disabled;
-  btn.append(ruleIcon(d));
+  btn.append(strokeIcon(d));
   btn.addEventListener("click", onClick);
   return btn;
 }
@@ -993,10 +954,6 @@ bridgeTokenReveal.addEventListener("click", () => {
   setTokenRevealed(bridgeToken.type === "password");
 });
 
-function tokenRevealed(): boolean {
-  return bridgeToken.type === "text";
-}
-
 function setTokenRevealed(reveal: boolean): void {
   bridgeToken.type = reveal ? "text" : "password";
   bridgeTokenReveal.setAttribute("aria-pressed", String(reveal));
@@ -1065,7 +1022,8 @@ function updateBridgeSnippet(): void {
   const code = bridgeSnippet.querySelector("code");
   if (code) {
     code.textContent =
-      bridgeSnippetText(!tokenRevealed()) ?? "Generate or paste a token in step 1 first.";
+      bridgeSnippetText(bridgeToken.type === "password") ??
+      "Generate or paste a token in step 1 first.";
   }
   const mode = selectedBridgePortMode();
   const port = parsePort(bridgePort.value);
@@ -1199,14 +1157,7 @@ async function diagnosticsGrants(): Promise<DiagnosticsGrants> {
  */
 async function diagnosticsText(): Promise<string> {
   const grants = await diagnosticsGrants();
-  let facts: GetDiagnosticsResponse | undefined;
-  try {
-    facts = (await browser.runtime.sendMessage({ type: "get-diagnostics" })) as
-      | GetDiagnosticsResponse
-      | undefined;
-  } catch (err) {
-    console.warn("[tabglutton] diagnostics request failed", err);
-  }
+  const facts = await sendMessage<GetDiagnosticsResponse>({ type: "get-diagnostics" });
   return renderDiagnostics(
     {
       version: browser.runtime.getManifest().version,
@@ -1231,27 +1182,10 @@ diagnosticsCopy.addEventListener("click", () => {
 
 const rerunButton = document.getElementById("rerunOnboarding") as HTMLButtonElement | null;
 rerunButton?.addEventListener("click", async () => {
-  await browser.storage.local.set({ onboardingComplete: false });
   await browser.tabs.create({ url: browser.runtime.getURL("onboarding/onboarding.html") });
 });
 
-const logoMark = document.getElementById("logo-mark");
-if (logoMark) {
-  void (async () => {
-    try {
-      const res = await fetch(browser.runtime.getURL("icons/logo-mark.svg"));
-      if (!res.ok) return;
-      const text = await res.text();
-      const doc = new DOMParser().parseFromString(text, "image/svg+xml");
-      const svg = doc.documentElement;
-      if (svg && svg.nodeName.toLowerCase() === "svg") {
-        logoMark.replaceChildren(document.importNode(svg, true));
-      }
-    } catch (err) {
-      console.warn("[tabglutton] logo load failed", err);
-    }
-  })();
-}
+void loadLogoMark();
 
 // Sequenced, not fired in parallel: refreshBridgeStatus() falls back to reading
 // the rendered settings when the background is asleep, which is the normal case

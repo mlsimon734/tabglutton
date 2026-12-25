@@ -122,13 +122,11 @@ One bundled face, and it exists for one string.
   else and silently substituted glyphs in the wordmark. The global `tnum` went with it:
   `font-variant-numeric: tabular-nums` is declared at each of the ten sites that actually
   hold an updating number, which is the only place it belongs.
-- Scale (fixed px, product-appropriate): micro 10 · tiny 11 · small 12 · body 13 · lead 15
+- Scale (fixed px, product-appropriate): tiny 11 · small 12 · body 13 · lead 15
   · display 20 · hero 28. Headings that used to be serif carry 600 in the sans; body stays
   450–500.
-- Tracking is tokenised, because it was the main tell that nobody owned the type. Six
-  uppercase micro-labels across three surfaces each picked their own value (0.06 / 0.10 /
-  0.14 / 0.16 / 0.18em); they now all use `--track-label` (0.1em). Display sizes tighten as
-  they grow via `--track-lead` / `--track-display` / `--track-hero`.
+- Tracking is tokenised, because it was the main tell that nobody owned the type. Display
+  sizes tighten as they grow via `--track-lead` / `--track-display` / `--track-hero`.
 - Page headers show the Tabglutton wordmark without a redundant surface label. The document title
   still identifies Settings or Devour where browser chrome needs that context.
 
@@ -308,14 +306,12 @@ takes the fill; in the full view Dedup is never filled.
   count beside "Undo".
 - Chrome stacks — `.chrome` positions and insets; in the **popup** the stack owns the
   material (`.u-glass` + `.u-glass-top` / `.u-glass-bottom`), in the **cockpit** the capsules
-  inside it do (`.u-glass-float` for the all-round rim, since a detached object shows all
-  four edges). Either way the bars dropped the `background: var(--paper)` and hairline
+  inside it do (an all-round rim, since a detached object shows all four edges). Either way the bars dropped the `background: var(--paper)` and hairline
   borders they used to draw themselves.
 - Cockpit action bar — two floating capsules: `[Devour · Copy URLs · Dedup | Close]` and the
   keyboard legend. Close sits inside the first behind an `.action-divider` so a destructive
-  control still reads as separate without being a third floating object; `order` places it
-  after the actions visually while leaving it last in the DOM, where it belongs in the tab
-  sequence. **`.action-bar` is `pointer-events: none` with its capsules `auto`** — it still
+  control still reads as separate without being a third floating object, and it is last in
+  the DOM, where it belongs in the tab sequence. **`.action-bar` is `pointer-events: none` with its capsules `auto`** — it still
   spans the full width while only two capsules are visible, and would otherwise swallow every
   click on the rows behind that empty space. Detaching chrome means its box stops matching
   what you can see of it, and anything else added there needs the same treatment.

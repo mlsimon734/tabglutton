@@ -7,7 +7,7 @@
 // zip comes from `git archive HEAD`, so a dirty tree would ship source that does not build
 // the package being signed — refuse rather than discover that in a review queue.
 import { spawnSync } from "node:child_process";
-import { loadSigningEnv } from "./sign-env.js";
+import { loadSigningEnv, run } from "./sign-env.js";
 
 loadSigningEnv();
 
@@ -47,13 +47,7 @@ const steps: [string, string[]][] = [
   ],
 ];
 
-for (const [command, argv] of steps) {
-  const ran = spawnSync(command, argv, { stdio: "inherit", env: process.env });
-  if (ran.status !== 0) {
-    console.error(`\n${command} ${argv.join(" ")} failed (status ${ran.status}).`);
-    process.exit(ran.status ?? 1);
-  }
-}
+for (const [command, argv] of steps) run(command, argv);
 
 console.log(`\n✓ Submitted v${version} to AMO on the listed channel.`);
 console.log("  Confirm the channel took: docs/STORE.md 3.");

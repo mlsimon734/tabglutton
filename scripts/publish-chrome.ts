@@ -4,9 +4,8 @@
 //
 // Uploading and publishing are separate acts on purpose. An upload only replaces the draft
 // package; nothing reaches users, and nothing is queued for review, until --publish.
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { loadEnv, requireEnv } from "./sign-env.js";
+import { loadEnv, requireEnv, run } from "./sign-env.js";
 
 const ITEM_ID = "dlploljcggbdcjcaiigmoagonmehglhi";
 const API = "https://chromewebstore.googleapis.com";
@@ -31,8 +30,6 @@ type ItemState =
   | "CANCELLED";
 
 interface UploadItemPackageResponse {
-  name: string;
-  itemId: string;
   crxVersion?: string;
   uploadState: UploadState;
 }
@@ -43,7 +40,6 @@ interface RevisionStatus {
 }
 
 interface FetchItemStatusResponse {
-  name: string;
   itemId: string;
   publishedItemRevisionStatus?: RevisionStatus;
   submittedItemRevisionStatus?: RevisionStatus;
@@ -53,8 +49,6 @@ interface FetchItemStatusResponse {
 }
 
 interface PublishItemResponse {
-  name: string;
-  itemId: string;
   state?: ItemState;
   warningInfo?: { warnings?: { reason: string; description: string }[] };
 }
@@ -219,16 +213,7 @@ if (flag("cancel")) {
 const { version } = (await Bun.file("package.json").json()) as { version: string };
 
 if (!publishOnly) {
-  if (!skipBuild) {
-    const built = spawnSync("bun", ["run", "package:chrome"], {
-      stdio: "inherit",
-      env: process.env,
-    });
-    if (built.status !== 0) {
-      console.error(`\npackage:chrome failed (status ${built.status}).`);
-      process.exit(built.status ?? 1);
-    }
-  }
+  if (!skipBuild) run("bun", ["run", "package:chrome"]);
 
   const zipPath = zipOverride ?? `web-ext-artifacts/tabglutton-chrome-${version}.zip`;
   if (!existsSync(zipPath)) {

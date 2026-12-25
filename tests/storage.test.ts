@@ -5,7 +5,6 @@ import { DEFAULT_BRIDGE_PORT } from "../src/bridge-protocol.js";
 import {
   bridgePortModeFromStored,
   clipDestinationFor,
-  clipNeedsPageAccess,
   defaults,
   hasClipDestination,
   normalizeOptsFrom,
@@ -85,21 +84,6 @@ describe("clipDestinationFor()", () => {
   // instead would answer a request the user made with one they did not.
   test("naming a vault names Obsidian, even for a user set to files", () => {
     expect(clipDestinationFor({ ...defaults(), clipDestination: "file" }, "Main")).toBe("obsidian");
-  });
-});
-
-describe("clipNeedsPageAccess()", () => {
-  test("both note destinations inject the extractor", () => {
-    expect(clipNeedsPageAccess({ ...defaults(), obsidianVault: "MyVault" })).toBe(true);
-    expect(clipNeedsPageAccess({ ...defaults(), clipDestination: "file" })).toBe(true);
-  });
-
-  test("so does Zotero routing, which reads each page's citation data to route it", () => {
-    expect(clipNeedsPageAccess({ ...defaults(), zoteroRoutingEnabled: true })).toBe(true);
-  });
-
-  test("nothing configured injects nothing", () => {
-    expect(clipNeedsPageAccess(defaults())).toBe(false);
   });
 });
 

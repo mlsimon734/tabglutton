@@ -103,7 +103,6 @@ body.cockpit {
 
 body.chrome-lifted .cockpit-header {
   background: var(--glass-dense);
-  -webkit-backdrop-filter: var(--glass-blur-dense);
   backdrop-filter: var(--glass-blur-dense);
   box-shadow:
     inset 0 1px 0 var(--glass-rim),
@@ -130,10 +129,6 @@ body.chrome-lifted .cockpit-header {
 .logo-mark svg {
   width: 100%;
   height: 100%;
-}
-
-.brand-text {
-  min-width: 0;
 }
 
 /* The only serif left in the product. Weight 400 because Young Serif ships one
@@ -230,10 +225,6 @@ body.chrome-lifted .cockpit-header {
   border: 1px solid var(--hairline);
   border-radius: var(--radius-pill);
   flex: none;
-}
-
-.seg[hidden] {
-  display: none;
 }
 
 button.seg-btn {
@@ -550,7 +541,6 @@ body.inspecting .inspector {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-3);
   background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--glass-dense);
-  -webkit-backdrop-filter: var(--glass-blur-dense);
   backdrop-filter: var(--glass-blur-dense);
   border: 1px solid var(--danger-ring);
   font-size: var(--fs-small);
@@ -565,7 +555,6 @@ body.inspecting .inspector {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-3);
   background: var(--glass-dense);
-  -webkit-backdrop-filter: var(--glass-blur-dense);
   backdrop-filter: var(--glass-blur-dense);
   border: 1px solid var(--hairline-strong);
   font-size: var(--fs-small);
@@ -685,16 +674,13 @@ body.inspecting .inspector {
 
 /* ---------- action bar ---------- */
 
-/* Three separate floating capsules rather than one bar welded to the bottom
-   edge, so the queue is visible to both sides of them. `order` puts Close after
-   the actions visually while leaving it last in the DOM, where a destructive
-   control belongs in the tab sequence. */
+/* Separate floating capsules rather than one bar welded to the bottom edge, so
+   the queue is visible to both sides of them. */
 .action-bar {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  padding: 0;
   /* The bar still spans the full width while only two capsules are visible in
      it. Without this it would swallow every click on the rows behind that empty
      space — the cost of detaching chrome is that its box no longer matches what
@@ -708,14 +694,12 @@ body.inspecting .inspector {
 }
 
 .action-cluster {
-  order: 0;
   display: flex;
   gap: var(--space-2);
   align-items: center;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-float);
   background: var(--glass-dense);
-  -webkit-backdrop-filter: var(--glass-blur-dense);
   backdrop-filter: var(--glass-blur-dense);
 }
 
@@ -726,14 +710,9 @@ body.inspecting .inspector {
   background: var(--glass-edge);
 }
 
-.action-spacer {
-  display: none;
-}
-
 /* Each key/label pair is one flex item, because loose text would take the gap
    too: 5px inside a pair, 16px between pairs. */
 .kbd-legend {
-  order: 2;
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
@@ -743,7 +722,6 @@ body.inspecting .inspector {
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-float);
   background: var(--glass-dense);
-  -webkit-backdrop-filter: var(--glass-blur-dense);
   backdrop-filter: var(--glass-blur-dense);
 }
 
@@ -760,7 +738,6 @@ body.inspecting .inspector {
 }
 
 .kbd-legend kbd {
-  font-family: var(--font-mono);
   font-size: var(--fs-tiny);
   font-weight: 500;
   padding: 1px 6px;
@@ -768,7 +745,6 @@ body.inspecting .inspector {
   border-radius: var(--radius-1);
   color: var(--ink-soft);
   background: var(--bone);
-  margin: 0;
 }
 
 /* One column, and the scroll moves out to `.cockpit-main` so the queue and the
@@ -831,8 +807,7 @@ body.inspecting .inspector {
    queue selection goes, and so does the inspector: the digest is one document,
    read top to bottom, with an action per verdict section. */
 .kbd-legend-digest,
-.kbd-legend-recent,
-.digest[hidden] {
+.kbd-legend-recent {
   display: none;
 }
 
@@ -906,14 +881,6 @@ body.doc-mode .kbd-legend {
   align-items: center;
   gap: var(--space-3);
   margin-left: auto;
-}
-
-.digest-lens.seg {
-  height: 30px;
-}
-
-.digest-lens button.seg-btn {
-  padding: 0 12px;
 }
 
 select.digest-earlier {
@@ -1076,6 +1043,7 @@ body.digest-mode .queue {
 }
 
 .digest-section {
+  position: relative;
   display: flex;
   flex-direction: column;
   scroll-margin-top: calc(var(--chrome-top) + var(--space-3));
@@ -1092,15 +1060,9 @@ body.digest-mode .queue {
 }
 
 .digest-section .section-title {
-  flex: 0 1 auto;
   min-width: 0;
   max-width: 60%;
   margin: 0;
-  font-size: var(--fs-body);
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1117,10 +1079,10 @@ body.digest-mode .queue {
 .digest-section .section-note {
   flex: 1 1 0;
   min-width: 0;
-  font-size: var(--fs-small);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: opacity var(--duration-fast) var(--easing);
 }
 
 .section-acts {
@@ -1150,10 +1112,6 @@ body.digest-mode .queue {
 .digest-section:is(.is-current, :hover, :focus-within) .group-move {
   opacity: 1;
   pointer-events: auto;
-}
-
-.digest-section .section-note {
-  transition: opacity var(--duration-fast) var(--easing);
 }
 
 .digest-section:is(.is-current, :hover, :focus-within)
@@ -1195,7 +1153,6 @@ button.group-move-btn {
   outline: none;
   cursor: grab;
   user-select: none;
-  -webkit-user-select: none;
   transition: background var(--duration-fast) var(--easing-soft);
 }
 
@@ -1288,9 +1245,6 @@ button.group-move-btn {
 .is-lens > .dk-title {
   grid-column: 3;
   font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .is-lens > .dk-host {
@@ -1338,6 +1292,8 @@ button.group-move-btn {
   overflow-wrap: anywhere;
 }
 
+.is-lens > .dk-title,
+.recent-page .dk-title,
 .is-file .dk-title,
 .dk-l1 .dk-title {
   white-space: nowrap;
@@ -1674,7 +1630,6 @@ button.group-move-btn {
 }
 
 .dk-note textarea.field {
-  width: 100%;
   resize: none;
   field-sizing: content;
   min-height: 58px;
@@ -1771,10 +1726,6 @@ button.group-move-btn {
   cursor: pointer;
 }
 
-.dk-row.recent-row.is-digest {
-  cursor: default;
-}
-
 .recent-time {
   white-space: nowrap;
   font-size: var(--fs-small);
@@ -1839,9 +1790,6 @@ button.group-move-btn {
 .recent-page .dk-title {
   font-size: var(--fs-small);
   font-weight: 450;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* ---- the pane, and its narrow-width stand-in ---- */
@@ -1849,6 +1797,7 @@ button.group-move-btn {
 /* Sticky between the bars, and never taller than the space between them, so
    the floating legend and the toast never sit on top of it. */
 .desk-pane {
+  transition: opacity var(--duration-fast) var(--easing);
   position: sticky;
   top: calc(var(--chrome-top) + var(--space-2));
   max-height: calc(100vh - var(--chrome-top) - var(--chrome-bottom) - var(--space-6));
@@ -1902,6 +1851,7 @@ button.group-move-btn {
   font-size: var(--fs-small);
 }
 
+.digest-lens.seg,
 .digest-fate.seg {
   height: 30px;
 }
@@ -1909,7 +1859,6 @@ button.group-move-btn {
 /* 9px, not the seg's 12px: five fates and Show share the pane's one line. */
 .digest-fate button.seg-btn {
   padding: 0 9px;
-  font-size: var(--fs-small);
 }
 
 .dk-expand {
@@ -2059,10 +2008,6 @@ body.is-fate-dragging .dk-peek {
 
 /* The section under the pointer, as one box around its head and rows. Drawn
    over it, so nothing in the list moves. */
-.digest-section {
-  position: relative;
-}
-
 .digest-section::before {
   content: "";
   position: absolute;
@@ -2097,10 +2042,6 @@ body.is-fate-dragging .section-acts {
 }
 
 /* The preview pane, which the rail lies over. */
-.desk-pane {
-  transition: opacity var(--duration-fast) var(--easing);
-}
-
 body.is-fate-dragging .desk-pane {
   opacity: 0.35;
 }
@@ -2113,7 +2054,6 @@ body.is-fate-dragging .desk-pane {
   display: none;
   flex-direction: column;
   gap: 4px;
-  box-sizing: border-box;
   width: 150px;
   max-height: calc(100vh - var(--chrome-top) - var(--chrome-bottom) - var(--space-4));
   padding: 4px;
@@ -2178,7 +2118,6 @@ body.is-fate-dragging .desk-pane {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  box-sizing: border-box;
   max-width: min(320px, calc(100vw - 16px));
   padding: 9px 14px 9px 10px;
   border-radius: 10px;
@@ -2195,12 +2134,6 @@ body.is-fate-dragging .desk-pane {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fate-rail {
-    animation: none;
-  }
 }
 
 /* ---------- X bookmarks ---------- */

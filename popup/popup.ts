@@ -10,11 +10,11 @@ import type {
 import type { SyncedTab } from "../src/dedup.js";
 import { freshDigest, type DigestSummary } from "../src/digest.js";
 import type { GetDigestsResponse } from "../src/digest-actions.js";
+import { loadLogoMark } from "../src/logo-mark.js";
 import { openOptionsUi } from "../src/open-options.js";
 import { CLIP_ORIGINS, DOWNLOADS_GONE, requestOrigins } from "../src/permissions.js";
 import type { RecentDay } from "../src/recent.js";
 import {
-  clipNeedsPageAccess,
   hasClipDestination,
   normalizeOptsFrom,
   saveSettings,
@@ -49,6 +49,7 @@ import {
   type ListCommand,
   type TabGroup,
 } from "./lib.js";
+import { button, el } from "./dom.js";
 import { suggestions, type Suggestion } from "./suggestions.js";
 import {
   focusAfterClose,
@@ -105,7 +106,6 @@ const closeSelectedBtn = document.getElementById("close-selected") as HTMLButton
 const liveEl = document.getElementById("announce") as HTMLDivElement;
 const toast = mountToast(document.getElementById("toast") as HTMLDivElement, liveEl);
 const shortcutHintEl = document.getElementById("shortcut-hint") as HTMLElement | null;
-const logoMarkEl = document.getElementById("logo-mark") as HTMLElement | null;
 const devourFailuresEl = document.getElementById("devour-failures") as HTMLElement;
 const devourFailuresCountEl = document.getElementById("devour-failures-count") as HTMLSpanElement;
 const devourFailuresListEl = document.getElementById("devour-failures-list") as HTMLUListElement;
@@ -234,7 +234,6 @@ function renderHeadline(): void {
   );
   headlineEl.textContent = counts;
   nextActionBtn.hidden = false;
-  nextActionBtn.dataset.kind = next.kind;
   (nextActionBtn.querySelector(".next-label") as HTMLElement).textContent = next.label;
   const badge = nextActionBtn.querySelector(".count-badge") as HTMLElement;
   badge.hidden = next.kind === "full-view";
@@ -306,46 +305,30 @@ function renderSuggestions(): void {
 }
 
 function renderSuggestion(s: Suggestion): HTMLLIElement {
-  const li = document.createElement("li");
-  li.className = "suggestion";
-  const text = document.createElement("div");
-  text.className = "suggestion-text";
-  const title = document.createElement("p");
-  title.className = "suggestion-title";
-  title.textContent = s.title;
-  const detail = document.createElement("p");
-  detail.className = "suggestion-detail";
-  detail.textContent = s.detail;
-  text.append(title, detail);
+  const li = el("li", "suggestion");
+  const text = el("div", "suggestion-text");
+  text.append(el("p", "suggestion-title", s.title), el("p", "suggestion-detail", s.detail));
 
-  const button = (label: string, className: string, run: (b: HTMLButtonElement) => void) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = className;
-    b.textContent = label;
-    b.addEventListener("click", () => run(b));
-    return b;
-  };
-  const look = button("Look", "quiet", () => {
+  const look = button("quiet", "Look", "List only these tabs");
+  look.addEventListener("click", () => {
     state.looking = state.looking === s.setting ? null : s.setting;
     state.stickyOrder = null;
     render();
   });
   look.dataset.look = s.setting;
-  look.title = "List only these tabs";
   const act =
-    s.kind === "close"
-      ? button(`Close ${s.tabIds.length}`, "danger", (b) => {
-          listFocus.takeFrom(b);
-          void closeTabs(s.tabIds);
-        })
-      : button("Copy prompt", "", () => void copyPrompt(s.prompt));
-  const dismiss = button("×", "icon", (b) => {
-    listFocus.takeFrom(b);
+    s.kind === "close" ? button("danger", `Close ${s.tabIds.length}`) : button("", "Copy prompt");
+  act.addEventListener("click", () => {
+    if (s.kind !== "close") return void copyPrompt(s.prompt);
+    listFocus.takeFrom(act);
+    void closeTabs(s.tabIds);
+  });
+  const dismiss = button("icon", "×", "Stop suggesting this");
+  dismiss.setAttribute("aria-label", `Stop suggesting this: ${s.title}`);
+  dismiss.addEventListener("click", () => {
+    listFocus.takeFrom(dismiss);
     void stopSuggesting(s.setting);
   });
-  dismiss.title = "Stop suggesting this";
-  dismiss.setAttribute("aria-label", `Stop suggesting this: ${s.title}`);
   li.append(text, look, act, dismiss);
   return li;
 }
@@ -523,9 +506,7 @@ async function clipSelected(): Promise<void> {
   // permissions.request on the click's transient activation, so any earlier
   // await would spend it and the request would reject as gesture-less. Held
   // already (always, on Firefox) this resolves true without showing anything.
-  // `clipNeedsPageAccess` guards it because a Zotero-only run never injects
-  // Defuddle — it has to stay synchronous for the same reason.
-  if (clipNeedsPageAccess(state.settings) && !(await requestOrigins(CLIP_ORIGINS))) {
+  if (!(await requestOrigins(CLIP_ORIGINS))) {
     refuse("Needs site access", "Tabglutton needs access to the pages it clips.", 2600);
     return;
   }
@@ -820,22 +801,6 @@ async function renderShortcutHint(): Promise<void> {
     shortcutHintEl.textContent = shortcut ? prettifyShortcut(shortcut) : fallback;
   } catch {
     shortcutHintEl.textContent = fallback;
-  }
-}
-
-async function loadLogoMark(): Promise<void> {
-  if (!logoMarkEl) return;
-  try {
-    const res = await fetch(browser.runtime.getURL("icons/logo-mark.svg"));
-    if (!res.ok) return;
-    const text = await res.text();
-    const doc = new DOMParser().parseFromString(text, "image/svg+xml");
-    const svg = doc.documentElement;
-    if (svg && svg.nodeName.toLowerCase() === "svg") {
-      logoMarkEl.replaceChildren(document.importNode(svg, true));
-    }
-  } catch (err) {
-    console.warn("[tabglutton] logo load failed", err);
   }
 }
 

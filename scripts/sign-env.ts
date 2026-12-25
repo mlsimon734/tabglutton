@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 const ENV_FILE = ".env";
@@ -36,4 +37,24 @@ export function requireEnv(...keys: string[]): string[] {
 export function loadSigningEnv() {
   loadEnv();
   requireEnv("WEB_EXT_API_KEY", "WEB_EXT_API_SECRET");
+}
+
+/** Run a command with this environment, or exit with its status. */
+export function run(command: string, argv: string[]): void {
+  const ran = spawnSync(command, argv, { stdio: "inherit", env: process.env });
+  if (ran.status === 0) return;
+  console.error(`\n${command} ${argv.join(" ")} failed (status ${ran.status}).`);
+  process.exit(ran.status ?? 1);
+}
+
+/** Self-distribution signing: mints an XPI and never touches the public listing. */
+export function buildAndSignUnlisted(): void {
+  run("bun", ["run", "build:firefox"]);
+  run("bunx", [
+    "web-ext",
+    "sign",
+    "--source-dir=dist-firefox",
+    "--artifacts-dir=web-ext-artifacts",
+    "--channel=unlisted",
+  ]);
 }

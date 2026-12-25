@@ -17,8 +17,6 @@ import { IS_CHROME } from "./target.js";
 export type ScopeMode = "hidden-false" | "current-window";
 export type ClipMode = "clipboard" | "legacy-uri";
 export type BridgePortMode = "auto" | "fixed";
-/** Where Devour files a clipped page — declared with the wire contract, which now carries it. */
-export type { ClipDestination };
 
 export interface Settings {
   stripFragment: boolean;
@@ -101,44 +99,36 @@ export interface Settings {
   bridgeAllowTabLoad: boolean;
 }
 
-const DEFAULTS: Readonly<Settings> = Object.freeze({
-  stripFragment: true,
-  extraStripParams: [],
-  // Chrome has no tab.hidden / workspaces — the "hidden-false" mode is meaningless there.
-  scope: IS_CHROME ? "current-window" : "hidden-false",
-  dupNoticeEnabled: false,
-  dupNoticeThreshold: DEFAULT_DUP_NOTICE_THRESHOLD,
-  suggestOldPosts: false,
-  suggestSittings: false,
-  clipDestination: "obsidian",
-  obsidianVault: "",
-  clippingsBaseFolder: "Clippings",
-  clipMode: "clipboard",
-  readingApp: "",
-  readingService: "",
-  siteRules: seedRules(),
-  groupingSkipList: [],
-  zoteroRoutingEnabled: false,
-  zoteroApiKey: "",
-  zoteroCollection: "",
-  optionsInTab: true,
-  onboardingComplete: false,
-  bridgeEnabled: false,
-  bridgePortMode: "auto",
-  bridgePort: DEFAULT_BRIDGE_PORT,
-  bridgeToken: "",
-  bridgeAllowTabLoad: false,
-});
-
 export function defaults(): Settings {
   return {
-    ...DEFAULTS,
-    extraStripParams: [...DEFAULTS.extraStripParams],
+    stripFragment: true,
+    extraStripParams: [],
+    // Chrome has no tab.hidden / workspaces — the "hidden-false" mode is meaningless there.
+    scope: IS_CHROME ? "current-window" : "hidden-false",
+    dupNoticeEnabled: false,
+    dupNoticeThreshold: DEFAULT_DUP_NOTICE_THRESHOLD,
+    suggestOldPosts: false,
+    suggestSittings: false,
+    clipDestination: "obsidian",
+    obsidianVault: "",
+    clippingsBaseFolder: "Clippings",
+    clipMode: "clipboard",
+    readingApp: "",
+    readingService: "",
     siteRules: seedRules(),
-    groupingSkipList: [...DEFAULTS.groupingSkipList],
+    groupingSkipList: [],
+    zoteroRoutingEnabled: false,
+    zoteroApiKey: "",
+    zoteroCollection: "",
+    optionsInTab: true,
+    onboardingComplete: false,
+    bridgeEnabled: false,
+    bridgePortMode: "auto",
+    bridgePort: DEFAULT_BRIDGE_PORT,
+    bridgeToken: "",
+    bridgeAllowTabLoad: false,
   };
 }
-
 /** Whether an Obsidian vault is configured — the Obsidian path needs one. */
 export function hasVault(settings: Settings | null): boolean {
   return !!settings?.obsidianVault.trim();
@@ -173,21 +163,8 @@ export function hasClipDestination(settings: Settings | null): boolean {
   return clipsToFile(settings) || hasVault(settings) || !!settings?.zoteroRoutingEnabled;
 }
 
-/**
- * Whether the run will inject into the pages it clips, and so needs the host
- * grant Chrome only hands out from a click. Both note destinations extract the
- * page, and Zotero routing reads each page's citation data to decide whether
- * it is a paper, so every configured destination does: this is
- * `hasClipDestination` under the name its callers ask by. Must stay synchronous
- * — its callers evaluate it before the first `await` in a click handler, which
- * is where `requestOrigins` has to be.
- */
-export function clipNeedsPageAccess(settings: Settings | null): boolean {
-  return hasClipDestination(settings);
-}
-
 export async function loadSettings(): Promise<Settings> {
-  const stored = (await browser.storage.local.get(Object.keys(DEFAULTS))) as Partial<Settings>;
+  const stored = (await browser.storage.local.get(Object.keys(defaults()))) as Partial<Settings>;
   const bridgePortMode = bridgePortModeFromStored(stored);
   // One-time migration. Historical defaults become automatic; an explicitly
   // chosen custom port keeps its old fixed semantics. Only written when there is
@@ -288,6 +265,5 @@ export async function loadBridgeLastPort(): Promise<number | undefined> {
 }
 
 export async function saveBridgeLastPort(port: number): Promise<void> {
-  if (!BRIDGE_PORT_CANDIDATES.some((candidate) => candidate === port)) return;
   await browser.storage.local.set({ [BRIDGE_LAST_PORT_KEY]: port });
 }
