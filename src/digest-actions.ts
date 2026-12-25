@@ -156,6 +156,8 @@ export interface DigestActionDeps {
     digestId: string;
     lines: DigestLineChange[];
   }) => Promise<DigestLinesAnswer>;
+  /** The app the user's reading goes to, or empty for the reading note. */
+  readingApp: () => string;
   pageFacts: () => Promise<PageFacts[]>;
   focusTab: (tabId: number) => Promise<void>;
   openUrl: (url: string) => Promise<void>;
@@ -208,7 +210,10 @@ export class DigestActions {
       this.deps.readUndoLog(),
       this.deps.pageFacts().catch(() => []),
     ]);
-    const view = buildDigestView(record, live, log, this.deps.opts(), { facts });
+    const view = buildDigestView(record, live, log, this.deps.opts(), {
+      facts,
+      readingApp: this.deps.readingApp(),
+    });
     const receipt = digestReceipt(record, Date.now());
     return receipt ? { ...view, receipt } : view;
   }
@@ -366,7 +371,8 @@ export class DigestActions {
     if (!record) return { ok: false, error: "That digest is no longer stored." };
     const wrote = lines?.written ? { wrote: lines.written } : {};
     const opts = this.deps.opts();
-    const plan = planDigestAction(record, fate, await this.deps.liveTabs(), opts);
+    const live = await this.deps.liveTabs();
+    const plan = planDigestAction(record, fate, live, opts, this.deps.readingApp());
 
     // The last look, immediately before acting: anything that navigated, got
     // pinned, or became active since the plan is left alone and says why.

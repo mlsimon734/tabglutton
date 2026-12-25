@@ -1,5 +1,6 @@
 // A digest's routes on disk: one line per `note` item in the running note its
-// `topic` names, and one per `track` item in the tracker note.
+// `topic` names, one per `track` item in the tracker note, and one per `read`
+// item in the reading note when the user's reading goes there.
 //
 // Since 0.6.0 the user approves each line first, and `digest-lines.ts` writes
 // it. This file holds what a line looks like and where it goes, and the append
@@ -20,6 +21,7 @@ import { join, relative, resolve } from "node:path";
 import {
   digestTopicProblem,
   fateHasLine,
+  READING_NOTE,
   type DigestLineOutcome,
   type DigestNoteItem,
   type DigestNoteSource,
@@ -81,12 +83,12 @@ export function routeMarker(digestId: string, index: number): string {
 }
 
 /**
- * One line, from the item's fields only. A `track` line and a `note` line with
- * `try` are unchecked tasks; `due` follows the reason. The marker comes last,
+ * One line, from the item's fields only. A `track` line, a `read` line and a
+ * `note` line with `try` are unchecked tasks; `due` follows the reason. The marker comes last,
  * where Obsidian looks for a block id.
  */
 export function routeLine(item: DigestNoteItem, digestId: string, index: number): string {
-  const box = item.fate === "track" || item.try ? "[ ] " : "";
+  const box = item.fate === "track" || item.fate === "read" || item.try ? "[ ] " : "";
   const title = escapeMarkdownInline(item.title || item.url);
   const due = item.fate === "track" && item.due ? ` · due ${item.due}` : "";
   return `- ${box}[${title}](${markdownLinkUrl(item.url)}) — ${escapeMarkdownInline(item.reason)}${due} ${routeMarker(digestId, index)}`;
@@ -129,6 +131,7 @@ export function hasMarker(content: string, marker: string): boolean {
 /** The note an item's line goes to, by name, or null for a fate with no line. */
 export function routeNoteName(item: DigestNoteItem, config: DigestRoutesConfig): string | null {
   if (!fateHasLine(item.fate)) return null;
+  if (item.fate === "read") return READING_NOTE;
   return item.fate === "track" ? config.tracker : (item.topic ?? null);
 }
 
@@ -192,7 +195,7 @@ export function createDigestRouter(
           "off",
           wanted.map((w) => w.index),
         );
-      const target = await vaultFolder(config.folder, "routes.folder", vault, vaultPaths);
+      const target = await vaultFolder(config.folder, "routes.folder", { vault }, vaultPaths);
       if ("reason" in target)
         return fail(
           target.failure,

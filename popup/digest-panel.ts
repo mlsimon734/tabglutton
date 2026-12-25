@@ -16,7 +16,7 @@
 // off as a different site.
 //
 // The one place that holds the user's own words is the line editor in the
-// preview: what a Note or Track row will leave in the vault. Editing it writes
+// preview: what a Track, Read or Note row will leave in its note. Editing it writes
 // nothing; the section's button approves its rows' lines and then acts.
 //
 // Nothing here acts on a tab by itself. The verdict sections' buttons send the
@@ -27,6 +27,8 @@
 import {
   DIGEST_FATES,
   DIGEST_LIMITS,
+  fateHasLine,
+  READING_NOTE,
   type DigestFate,
   type DigestRouteFailure,
 } from "../src/bridge-protocol.js";
@@ -78,11 +80,15 @@ export interface DigestPanelHost {
 }
 
 /** What each verdict section's button does and what stays open, behind the badge in its head. */
+function sectionInfo(fate: DigestFate, readingApp: string): string {
+  if (fate !== "read" || !readingApp) return SECTION_INFO[fate];
+  return `Closes the tabs the agent says it saved to ${readingApp}. Tabglutton has not checked. The others stay open.`;
+}
+
 const SECTION_INFO: Record<DigestFate, string> = {
   track:
     "These stay open. The button writes each line to your tracker note, then moves the tabs to the top of their window.",
-  readwise:
-    "Closes the tabs the agent says it saved to Readwise. Tabglutton has not checked. The others stay open.",
+  read: `Writes each line to your ${READING_NOTE} note, then closes the tab. Nothing is written before you press the button. A tab whose line fails stays open.`,
   note: "Writes each line to its note, then closes the tab. Nothing is written before you press the button. A tab whose line fails stays open.",
   close: "Closes these as one batch. Undo brings them back.",
   "could-not-read": "The agent could not read these, or you moved them here. They stay open.",
@@ -129,8 +135,8 @@ function basename(path: string): string {
 
 /**
  * What is known about a row's route, in words, or null when it has none to
- * speak of. The expected case has none: a line still to be written, or a
- * Readwise save the agent claims, is explained once in the section's badge. A
+ * speak of. The expected case has none: a line still to be written, or a save
+ * the agent claims, is explained once in the section's badge. A
  * line is named only when Gullet said it wrote it.
  */
 export function routeLabel(row: DigestItemView): StatusPart | null {
@@ -143,16 +149,14 @@ export function routeLabel(row: DigestItemView): StatusPart | null {
     };
   }
   const fate = row.effectiveFate;
-  if (fate === "readwise") {
-    return row.gate === "not-saved"
-      ? {
-          text: "not saved",
-          tone: "held",
-          title: "The agent did not say it saved this to Readwise, so Close leaves it open.",
-        }
-      : null;
+  if (row.gate === "not-saved") {
+    return {
+      text: "not saved",
+      tone: "held",
+      title: "The agent did not say it saved this, so Close leaves it open.",
+    };
   }
-  if (fate !== "note" && fate !== "track") return null;
+  if (!fateHasLine(fate)) return null;
   const route = row.route;
   if (route?.state === "written" && !row.line?.pending) {
     return {
@@ -166,7 +170,7 @@ export function routeLabel(row: DigestItemView): StatusPart | null {
     return {
       text: `line failed: ${ROUTE_FAILURE[problem]}`,
       tone: "failed",
-      title: `This row's line was not written: ${ROUTE_FAILURE[problem]}.${fate === "note" ? " Its tab stays open." : ""}`,
+      title: `This row's line was not written: ${ROUTE_FAILURE[problem]}.${fate === "track" ? "" : " Its tab stays open."}`,
     };
   }
   // Never written is the expected case, and the section's button says it.
@@ -202,7 +206,7 @@ const OUTCOME_LABEL: Partial<Record<DigestItemOutcome, string>> = {
 /** A closed row with no tab open on its page: folded after Close. */
 /** Whether a verdict-lens row carries the agent's reason itself; a brief row does not. */
 export function rowSaysReason(fate: DigestFate): boolean {
-  return fate === "track" || fate === "note" || fate === "readwise";
+  return fateHasLine(fate);
 }
 
 function isClosed(row: DigestItemView): boolean {
@@ -485,6 +489,7 @@ function renderAgent(row: DigestItemView, clamp?: "clamp2", withReason = true): 
   const tags: string[] = [];
   if (row.unreadable) tags.push(UNREADABLE[row.unreadable]);
   if (row.topic && !row.line?.topic) tags.push(`topic: ${row.topic}`);
+  if (row.savedTo) tags.push(`says saved to ${row.savedTo}, not checked`);
   if (row.try) tags.push("to try");
   if (row.due) tags.push(`due ${row.due}`);
   if (row.interest) tags.push(row.interest);
@@ -895,7 +900,10 @@ export class DigestPanel {
     else if (action && pressed === 0 && rows.every((r) => r.live !== "open")) {
       note = "none open in this workspace";
     } else note = sectionNote(rows);
-    head.append(infoBadge(SECTION_INFO[fate], fate), el("span", "section-note", note));
+    head.append(
+      infoBadge(sectionInfo(fate, this.view?.readingApp ?? ""), fate),
+      el("span", "section-note", note),
+    );
     if (!action) return;
 
     const acts = el("span", "section-acts");
@@ -1006,7 +1014,7 @@ export class DigestPanel {
   /** A row in the verdict lens, tiered by its section. */
   private renderRow(row: DigestItemView): HTMLLIElement {
     const fate = row.effectiveFate;
-    const routed = fate === "note" || fate === "readwise";
+    const routed = fate === "note" || fate === "read";
     const tier = fate === "track" ? "is-rich" : routed ? "is-file" : "is-brief";
     const li = this.rowShell(row, tier);
     const status = rowStatus(row);
@@ -1147,8 +1155,10 @@ export class DigestPanel {
 
     const foot = el("div", "dk-note-foot");
     let topic: HTMLInputElement | undefined;
-    if (line.topic === undefined) foot.append(el("span", undefined, "Goes to your tracker note"));
-    else {
+    if (line.topic === undefined) {
+      const note = row.effectiveFate === "read" ? READING_NOTE : "tracker";
+      foot.append(el("span", undefined, `Goes to your ${note} note`));
+    } else {
       const label = el("label", undefined, "Goes to");
       topic = el("input", "field");
       topic.type = "text";

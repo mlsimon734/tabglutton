@@ -141,7 +141,7 @@ async function editNote(
  * there, and does not stop the new one.
  */
 export async function applyDigestLines(
-  { digestId, vault, lines }: DigestLinesParams,
+  { digestId, vault, files, lines }: DigestLinesParams,
   config: DigestRoutesConfig,
   vaultPaths: ObsidianVaultPaths,
   fs: DigestLinesFs = nodeLinesFs,
@@ -160,7 +160,7 @@ export async function applyDigestLines(
     for (const l of lines) fail(l.index, "off");
     return answer();
   }
-  const target = await vaultFolder(config.folder, "routes.folder", vault, vaultPaths);
+  const target = await vaultFolder(config.folder, "routes.folder", { vault, files }, vaultPaths);
   if ("reason" in target) {
     for (const l of lines) fail(l.index, target.failure);
     return answer();

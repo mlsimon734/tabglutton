@@ -90,6 +90,10 @@ const clipModeRadios = document.querySelectorAll<HTMLInputElement>('input[name="
 const clipDestinationRadios = document.querySelectorAll<HTMLInputElement>(
   'input[name="clipDestination"]',
 );
+const readingListRadios = document.querySelectorAll<HTMLInputElement>('input[name="readingList"]');
+const readingApp = document.getElementById("readingApp") as HTMLInputElement;
+const readingWarning = document.getElementById("readingWarning") as HTMLParagraphElement;
+const notesFolder = document.getElementById("notesFolder") as HTMLSpanElement;
 const obsidianVaultBlock = document.getElementById("obsidianVaultBlock") as HTMLDivElement;
 const clipModeBlock = document.getElementById("clipModeBlock") as HTMLDivElement;
 const optionsInTabRadios = document.querySelectorAll<HTMLInputElement>(
@@ -138,6 +142,11 @@ async function load(): Promise<void> {
   extraStripParams.value = (settings.extraStripParams ?? []).join(", ");
   obsidianVault.value = settings.obsidianVault;
   clippingsBaseFolder.value = settings.clippingsBaseFolder;
+  readingApp.value = settings.readingApp;
+  for (const radio of readingListRadios) {
+    radio.checked = radio.value === (settings.readingApp ? "app" : "note");
+  }
+  updateReadingList();
   groupingSkipList.value = settings.groupingSkipList.join(", ");
   zoteroRoutingEnabled.checked = settings.zoteroRoutingEnabled;
   zoteroCollection.value = settings.zoteroCollection;
@@ -250,6 +259,10 @@ async function save(): Promise<void> {
     clipDestination,
     obsidianVault: obsidianVault.value.trim(),
     clippingsBaseFolder: clippingsBaseFolder.value.trim(),
+    // An app with no name is not a choice yet, so the last one stands.
+    ...(readsToApp() && !readingApp.value.trim()
+      ? {}
+      : { readingApp: readsToApp() ? readingApp.value.trim() : "" }),
     groupingSkipList: parseParams(groupingSkipList.value),
     clipMode,
     zoteroRoutingEnabled: zoteroRoutingEnabled.checked,
@@ -309,7 +322,19 @@ function selectedClipDestination(): ClipDestination {
 function updateClipDestination(): void {
   const file = selectedClipDestination() === "file";
   obsidianVaultBlock.hidden = file;
+  notesFolder.textContent = file ? "~/Tabglutton" : "your vault";
   clipModeBlock.hidden = file;
+}
+
+function readsToApp(): boolean {
+  return [...readingListRadios].find((radio) => radio.checked)?.value === "app";
+}
+
+/** The app's name is only asked for when an app is chosen. */
+function updateReadingList(): void {
+  readingApp.hidden = !readsToApp();
+  readingWarning.textContent =
+    readsToApp() && !readingApp.value.trim() ? "Name the app to save this choice." : "";
 }
 
 function selectedBridgePortMode(): BridgePortMode {
@@ -458,6 +483,17 @@ obsidianVault.addEventListener("input", () => {
   queueSave();
 });
 clippingsBaseFolder.addEventListener("input", queueSave);
+readingApp.addEventListener("input", () => {
+  updateReadingList();
+  queueSave();
+});
+for (const radio of readingListRadios) {
+  radio.addEventListener("change", () => {
+    updateReadingList();
+    if (readsToApp()) readingApp.focus();
+    void save();
+  });
+}
 groupingSkipList.addEventListener("input", queueSave);
 zoteroCollection.addEventListener("input", queueSave);
 

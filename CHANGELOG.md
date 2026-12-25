@@ -2,6 +2,33 @@
 
 All notable changes to Tabglutton are documented here.
 
+## [0.6.1](https://github.com/mlsimon734/tabglutton/compare/v0.6.0...v0.6.1) (unreleased)
+
+Digests no longer assume you use Readwise or Obsidian. Update both the extension and Gullet to
+get everything here. If only one is updated, digests still work, but Read rows cannot go to a
+note yet. The bridge protocol and the manifest's permissions are unchanged.
+
+### Features
+
+- **Choose where your reading goes.** The digest's Readwise section is now **Read**, and
+  Settings → Agent bridge has a **Reading list**. ([#163](https://github.com/mlsimon734/tabglutton/issues/163))
+  - **A note:** the section's button adds each page to a checklist called `Reading`, and the tab
+    closes once its line is written. You can edit the line first, as you can for Note and Track.
+    This is the default for new installs.
+  - **An app your agent can save to:** name it, and the agent saves there with its own tools.
+    Tabglutton can't check that, so the tab closes only if the agent says it saved it. If you
+    are updating, this is already set to Readwise, so nothing changes for you.
+- **Digests work without Obsidian.** If you save pages as Markdown files, Gullet now writes
+  digests and their lines to `~/Tabglutton`. Before, it wrote neither unless you gave
+  it a folder in `config.json`. A folder you set there is still used, and a vault that cannot be
+  found is still reported rather than replaced.
+
+### Changes
+
+- `digest_report` takes the fate `read`, with `savedTo` naming the app the agent saved to. The
+  old `readwise` fate is still accepted. `tabs_list` tells the agent which reading list you chose.
+- Digests you already have are carried over, with their Readwise rows under Read.
+
 ## [0.6.0](https://github.com/mlsimon734/tabglutton/compare/v0.5.5...v0.6.0) (2026-12-23)
 
 The lines a digest adds to your Obsidian notes are now yours to edit, and nothing is written

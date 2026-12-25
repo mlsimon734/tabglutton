@@ -14,6 +14,7 @@ import { clipDownloadPath, saveClipFile, type SavedClipFile } from "./clip-file.
 import { markdownForClip, OBSIDIAN_HANDOFF_GAP_MS, resolveClipRequest } from "./clip-format.js";
 import type { ClipPayload } from "./clip-format.js";
 import {
+  asRecord,
   BridgeRequestError,
   DIGEST_REPORT_NEXT,
   errorMessage,
@@ -28,6 +29,9 @@ import {
   selectTabs,
   parseTabsLoadParams,
   parseUndoCloseParams,
+  READING_NOTE,
+  speaksReadwise,
+  toReadwiseItem,
   TABS_LOAD_DEADLINE_MS,
   type BridgeErrorCode,
   type BridgeTab,
@@ -67,7 +71,7 @@ import { createTaskQueue, delay } from "./serialize.js";
 import type { ZoteroSaveReceipt } from "./zotero.js";
 import type { ZoteroCitation } from "./zotero-item.js";
 import { pickRule, ruleLabel, type SiteRule } from "./site-rules.js";
-import { clipDestinationFor, normalizeOptsFrom, type Settings } from "./storage.js";
+import { clipDestinationFor, normalizeOptsFrom, notesPlace, type Settings } from "./storage.js";
 import { CLIP_ORIGINS, DOWNLOADS_REMEDY, downloadsGrant, hasOrigins } from "./permissions.js";
 import { IS_CHROME } from "./target.js";
 import { isZen } from "./browser-info.js";
@@ -408,7 +412,12 @@ export class BridgeMethodRunner {
    */
   private async digestReport(raw: unknown): Promise<DigestReportResult> {
     const params = parseDigestReportParams(raw);
-    const id = await digestId(params);
+    // A Gullet from before 0.6.1 says `readwise` and only knows it back. Its
+    // report keeps the id it always had, so a re-sent one is still recognised.
+    const old = (asRecord(raw)?.items as unknown[]).some(speaksReadwise);
+    const inItsWords = <T>(items: readonly T[]): T[] =>
+      old ? (items.map(toReadwiseItem) as T[]) : [...items];
+    const id = await digestId({ ...params, items: inItsWords(params.items) });
     const settings = this.deps.getSettings();
     const opts = normalizeOptsFrom(settings);
     // Observed outside the lock: a listing is the slow part, and nothing about
@@ -437,19 +446,17 @@ export class BridgeMethodRunner {
     if (stored === "new") announceDigestsChanged();
 
     const unmatched = record.items.flatMap((item, index) => (item.observed.open ? [] : [index]));
-    const vault = settings.obsidianVault.trim();
+    const { read, ...counts } = digestCounts(record.items);
+    const note = noteSourceFor(record);
     return {
       digestId: record.id,
       stored,
-      counts: digestCounts(record.items),
+      counts: { ...counts, [old ? "readwise" : "read"]: read },
       ...(unmatched.length > 0 ? { unmatched } : {}),
       mirror: record.mirror,
       routesDue: [],
-      // The note follows the user's own choice of destination: a vault is
-      // offered only when clips go to Obsidian. Gullet's config can name an
-      // absolute folder instead, which needs no vault at all.
-      ...(settings.clipDestination === "obsidian" && vault ? { vault } : {}),
-      note: noteSourceFor(record),
+      ...notesPlace(settings),
+      note: { ...note, items: inItsWords(note.items) },
       next: DIGEST_REPORT_NEXT,
     };
   }
@@ -486,7 +493,8 @@ export class BridgeMethodRunner {
     const listed = currentWindow
       ? await browser.tabs.query({ currentWindow: true })
       : await queryAllTabs();
-    const opts = normalizeOptsFrom(this.deps.getSettings());
+    const settings = this.deps.getSettings();
+    const opts = normalizeOptsFrom(settings);
     // On Zen, a page's copy in a window not showing it is left out: closing it
     // would close the page, which is listed under the window that shows it. The
     // page sits in another window, so a current-window listing still needs them.
@@ -517,7 +525,11 @@ export class BridgeMethodRunner {
     // would silently turn it into `null`. Anything that later puts a limit on
     // the wire has to send a real number.
     const limit = params.groupBy === undefined ? params.limit : Number.POSITIVE_INFINITY;
-    return selectTabs(mapped, { ...params, limit });
+    const { readingApp } = settings;
+    return {
+      ...selectTabs(mapped, { ...params, limit }),
+      readingList: readingApp ? { app: readingApp } : { note: READING_NOTE },
+    };
   }
 
   /**

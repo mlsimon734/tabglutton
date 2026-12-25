@@ -86,6 +86,16 @@ describe("applyDigestLines", () => {
     expect((await readdir(join(vault, "Routes"))).sort()).toEqual(["Evals.md", "Tracker.md"]);
   });
 
+  test("a reading line is a checkbox in the reading note, and leaves it with its row", async () => {
+    const read1 = line({ fate: "read", topic: undefined });
+    expect(await apply([{ index: 0, want: read1, was: [] }])).toMatchObject([
+      { state: "written", file: "Routes/Reading.md" },
+    ]);
+    expect(await read("Reading")).toStartWith("- [ ] [A page](https://example.com/a) — Useful");
+    await apply([{ index: 0, want: null, was: [read1] }]);
+    expect(await read("Reading")).toBe("");
+  });
+
   test("an edit replaces the line, and a new topic moves it", async () => {
     await apply([{ index: 0, want: line(), was: [] }]);
     const mine = line({ reason: "Mine." });
@@ -149,6 +159,11 @@ describe("digest_lines on the wire", () => {
 
   test("the request is held to the report's own rules", () => {
     expect(parseDigestLinesParams(good)).toEqual(good);
+    expect(parseDigestLinesParams({ ...good, files: true })).toEqual({ ...good, files: true });
+    expect(parseDigestLinesParams({ ...good, vault: "V", files: "x" })).toEqual({
+      ...good,
+      vault: "V",
+    });
     const bad = (want: unknown) => () =>
       parseDigestLinesParams({ digestId: ID, lines: [{ index: 0, want, was: [] }] });
     expect(bad(line({ topic: "../x" }))).toThrow("topic");

@@ -1,8 +1,11 @@
 import {
   BRIDGE_PORT_CANDIDATES,
   DEFAULT_BRIDGE_PORT,
+  DIGEST_LIMITS,
   isBridgePort,
+  sanitizeDigestText,
   type ClipDestination,
+  type NotesPlace,
 } from "./bridge-protocol.js";
 import { DEFAULT_DUP_NOTICE_THRESHOLD, isDupNoticeThreshold } from "./dup-notice.js";
 import type { NormalizeOpts } from "./normalize.js";
@@ -38,6 +41,11 @@ export interface Settings {
   clippingsBaseFolder: string;
   /** Obsidian-only: how the note body reaches it. Unused in file mode. */
   clipMode: ClipMode;
+  /**
+   * Where a digest's Read rows go: the name of an app the user's agent saves to
+   * with its own tools, or empty for the reading note Gullet writes.
+   */
+  readingApp: string;
   /**
    * User-editable site rules, first match wins (see `pickRule`). Seeded from
    * `BUILT_IN_RULES` when nothing is stored; an empty stored list is a user
@@ -98,6 +106,7 @@ const DEFAULTS: Readonly<Settings> = Object.freeze({
   obsidianVault: "",
   clippingsBaseFolder: "Clippings",
   clipMode: "clipboard",
+  readingApp: "",
   siteRules: seedRules(),
   groupingSkipList: [],
   zoteroRoutingEnabled: false,
@@ -195,11 +204,40 @@ export async function loadSettings(): Promise<Settings> {
   return {
     ...defaults(),
     ...stored,
+    readingApp: readingAppName(stored.readingApp),
     bridgePortMode,
     bridgePort,
     siteRules,
     dupNoticeThreshold,
   };
+}
+
+/** The app's name as an agent is told it: one line of inert text, or empty. */
+export function readingAppName(raw: unknown): string {
+  return typeof raw === "string" ? sanitizeDigestText(raw).slice(0, DIGEST_LIMITS.app).trim() : "";
+}
+
+/**
+ * Before 0.6.1 reading went to Readwise and nowhere else, so an install from
+ * then keeps it. Null when there is nothing to set: a choice is already stored,
+ * or the version it came from had the setting and the default is the user's.
+ */
+export function readingAppAfterUpdate(
+  previousVersion: string | undefined,
+  stored: unknown,
+): string | null {
+  if (stored !== undefined || !previousVersion) return null;
+  const [major = 0, minor = 0, patch = 0] = previousVersion.split(".").map(Number);
+  return major === 0 && (minor < 6 || (minor === 6 && patch < 1)) ? "Readwise" : null;
+}
+
+/** Where Gullet writes notes, following where the user sends clips. */
+export function notesPlace(
+  settings: Pick<Settings, "clipDestination" | "obsidianVault">,
+): NotesPlace {
+  if (settings.clipDestination === "file") return { files: true };
+  const vault = settings.obsidianVault.trim();
+  return vault ? { vault } : {};
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {

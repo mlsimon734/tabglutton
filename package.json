@@ -2,7 +2,7 @@
   "name": "tabglutton",
   "version": "0.6.0",
   "private": true,
-  "description": "Devour duplicate tabs and save the keepers into Obsidian. For Zen Browser and Firefox.",
+  "description": "Devour duplicate tabs and save the keepers as Markdown, in Obsidian or a folder. For Zen Browser and Firefox.",
   "type": "module",
   "scripts": {
     "build": "bun run build:firefox && bun run build:chrome",

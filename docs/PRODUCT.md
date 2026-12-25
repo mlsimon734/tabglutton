@@ -53,10 +53,9 @@ Capabilities:
 - **Digest** — the fate for the tabs a feed session leaves unresolved: an agent reads them
   and reports a verdict per item, which the user reviews in the full view before anything
   closes. Each tab leaves with one of five fates, and each fate is a route: **Track** stays
-  open and gets a line in a tracker note, **Readwise** is saved by the agent for reading
-  end to end, **Note** appends one line to a running topic note, **Close** closes, and
-  **Leave open** is what the agent could not read. The digest mirrors into the vault and
-  the lines land in `Routes/`, both written by Gullet. The extension applies fates; the
+  open and gets a line in a tracker note, **Read** goes to a reading list (a note, or an app the agent saves to), **Note** appends one line to a running topic note, **Close** closes, and
+  **Leave open** is what the agent could not read. The digest and its lines are Markdown
+  files Gullet writes, in the vault or in `~/Tabglutton`. The extension applies fates; the
   agent only reads and reports. The rest of the plan, its sequence, and its experiments are
   in [`ROADMAP.md`](ROADMAP.md).
 

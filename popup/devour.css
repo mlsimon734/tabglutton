@@ -972,14 +972,14 @@ select.digest-earlier {
 }
 
 /* The sitting at a glance: one bar per fate, sized by count. Colour is a state
-   indicator and only the two fates that keep a tab — Track in accent, Readwise
+   indicator and only the two fates that keep a tab — Track in accent, Read
    in success — carry one. Note and Close are ink at two strengths and Leave open
    is a hairline: Close is the expected fate, not an alarm, so the danger red
    belongs to the Close button alone. */
 .f-track {
   --f: var(--accent);
 }
-.f-readwise {
+.f-read {
   --f: var(--success);
 }
 .f-note {
@@ -1234,7 +1234,7 @@ button.group-move-btn {
   grid-template-columns: 112px minmax(0, 1fr);
 }
 
-/* Readwise and Note: one line of title, one of reasoning, the status beside. */
+/* Read and Note: one line of title, one of reasoning, the status beside. */
 .dk-row.is-file {
   grid-template-columns: 22px minmax(0, 1fr) auto;
   padding-block: 9px;

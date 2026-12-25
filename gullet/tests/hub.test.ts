@@ -459,7 +459,7 @@ describe("requests from the browser", () => {
     hub = h;
     const ext = new FakeExtension(h.port);
     const ack = await ext.handshakeAck();
-    expect(ack.capabilities).toEqual(["digest_lines"]);
+    expect(ack.capabilities).toEqual(["digest_lines", "digest_lines.read"]);
     ext.send({ type: "request", id: "q1", method: "digest_lines", params: { a: 1 } });
     expect(await ext.next()).toEqual({ type: "response", id: "q1", result: { lines: [] } });
     expect(seen).toEqual(["digest_lines", { a: 1 }]);

@@ -286,16 +286,24 @@ export const TAB_CLIP_COLLECTION_CAPABILITY = "tab_clip.collection";
 export const TABS_LIST_DOMAIN_CAPABILITY = "tabs_list.domain";
 /**
  * `digest_report.routes`: `digest_report` takes the five route fates (`track`,
- * `readwise`, `note`, `close`, `could-not-read`) with `topic`, `try`, `due` and
- * `readwise`, answers `routesDue` (always empty since 0.6.0, when lines began
+ * `readwise` (`read` since 0.6.1), `note`, `close`, `could-not-read`) with
+ * `topic`, `try`, `due` and `readwise`, answers `routesDue` (always empty since 0.6.0, when lines began
  * to wait for the user), and `digest_mirror` records each line's outcome. An older extension knows four other fates and would store a
  * close-only report with no route at all.
  */
 export const DIGEST_ROUTES_CAPABILITY = "digest_report.routes";
+/**
+ * `digest_report.read`: the reading fate is `read`, with `savedTo` naming the
+ * app, and `tabs_list` says where the user's reading goes (`readingList`). An
+ * older extension knows it as `readwise`, for that one app: Gullet translates
+ * (`toReadwiseItem`) rather than refusing the report.
+ */
+export const DIGEST_READ_CAPABILITY = "digest_report.read";
 export const EXTENSION_CAPABILITIES: readonly string[] = [
   TAB_CLIP_COLLECTION_CAPABILITY,
   TABS_LIST_DOMAIN_CAPABILITY,
   DIGEST_ROUTES_CAPABILITY,
+  DIGEST_READ_CAPABILITY,
 ];
 
 /**
@@ -305,8 +313,15 @@ export const EXTENSION_CAPABILITIES: readonly string[] = [
  *
  * `digest_lines`: write, replace and remove a digest's lines on the user's
  * approval. The one hub method, and the only traffic that starts in the browser.
+ *
+ * `digest_lines.read`: it takes `read` lines too. An older one refuses the
+ * whole request over one, so the extension does not send it.
  */
-export const GULLET_CAPABILITIES: readonly string[] = ["digest_lines"];
+export const DIGEST_READ_LINES_CAPABILITY = "digest_lines.read";
+export const GULLET_CAPABILITIES: readonly string[] = [
+  "digest_lines",
+  DIGEST_READ_LINES_CAPABILITY,
+];
 
 export interface ChallengeMessage {
   type: "challenge";
@@ -807,7 +822,12 @@ export interface ResolvedTabsListParams extends TabsListParams {
   limit: number;
 }
 
+/** Where pages to read go, by the user's setting: a note Gullet writes, or an app the agent saves to. */
+export type ReadingList = { note: string } | { app: string };
+
 export interface TabsListResult {
+  /** Told with the listing, which every digest starts from. Absent from an older extension. */
+  readingList?: ReadingList;
   tabs: BridgeTab[];
   /** Tabs matching `query` before `limit` was applied. */
   matched: number;
@@ -1330,21 +1350,65 @@ export interface UndoCloseResult {
  *
  * - `track` — a deadline, or in progress. Stays open, offered a Move to top,
  *   and gets a line in the tracker note (with `due` when there is one).
- * - `readwise` — the user will read or watch it start to finish. The agent saves
- *   it with its own Readwise tools and says so with `readwise: "saved"`; the
- *   row closes only on that claim, which nothing here checks.
+ * - `read` — the user will read or watch it start to finish. The user's setting
+ *   says where it goes: a line in the reading note, closed once Gullet has
+ *   written it, or an app the agent saves to with its own tools and names in
+ *   `savedTo`; then the row closes only on that claim, which nothing here checks.
  * - `note` — might be needed again for something the user already does. One
  *   line in the running note named by `topic`, then closed once Gullet has
  *   written the line. `try` makes the line a checkbox.
  * - `close` — read, judged, and offered for one undoable close.
  * - `could-not-read` — the reading never reached the content; left open.
  */
-export const DIGEST_FATES = ["track", "readwise", "note", "close", "could-not-read"] as const;
+export const DIGEST_FATES = ["track", "read", "note", "close", "could-not-read"] as const;
 export type DigestFate = (typeof DIGEST_FATES)[number];
 
-/** The fates that get a line on disk: `note` in its topic note, `track` in the tracker. */
-export function fateHasLine(fate: DigestFate): fate is "note" | "track" {
-  return fate === "note" || fate === "track";
+/** The fates that can get a line on disk. */
+export type DigestLineFate = "note" | "track" | "read";
+
+/** `note` in its topic note, `track` in the tracker, `read` in the reading note. */
+export function fateHasLine(fate: unknown): fate is DigestLineFate {
+  return fate === "note" || fate === "track" || fate === "read";
+}
+
+/** The note `read` lines go to, by name, beside the topic notes. */
+export const READING_NOTE = "Reading";
+
+/** What the `read` fate was called before 0.6.1, when Readwise was the only app. */
+const READWISE = "Readwise";
+
+/**
+ * A digest item in today's words, whichever it came in: `readwise` is `read`,
+ * and `readwise: "saved"` is `savedTo: "Readwise"`. Anything else is untouched,
+ * so the parser still sees, and refuses, what is wrong with it.
+ */
+export function fromReadwiseItem(raw: unknown): unknown {
+  const item = asRecord(raw);
+  if (!item || !speaksReadwise(item)) return raw;
+  const { readwise, ...rest } = item;
+  return {
+    ...rest,
+    ...(item.fate === "readwise" ? { fate: "read" } : {}),
+    ...(readwise === "saved" ? { savedTo: READWISE } : readwise === undefined ? {} : { readwise }),
+  };
+}
+
+/**
+ * The same item for a peer from before 0.6.1. Its one claim is a save to
+ * Readwise, so a save to any other app is not passed on, and the row stays open.
+ */
+export function toReadwiseItem(raw: unknown): unknown {
+  const item = asRecord(raw);
+  if (!item || item.fate !== "read") return raw;
+  const { savedTo, ...rest } = item;
+  const saved = typeof savedTo === "string" && /^readwise( reader)?$/i.test(savedTo.trim());
+  return { ...rest, fate: "readwise", ...(saved ? { readwise: "saved" } : {}) };
+}
+
+/** Whether an item is in the words used before 0.6.1. */
+export function speaksReadwise(raw: unknown): boolean {
+  const item = asRecord(raw);
+  return item !== null && (item.fate === "readwise" || "readwise" in item);
 }
 
 /** Why a `could-not-read` item could not be read. Required for that fate, refused for the others. */
@@ -1388,8 +1452,8 @@ export interface DigestReportItem {
   try?: true;
   /** `track` only: an ISO date, `YYYY-MM-DD`. */
   due?: string;
-  /** `readwise` only: the agent says it saved the page to Readwise. Its claim; never checked. */
-  readwise?: "saved";
+  /** `read` only: the app the agent says it saved the page to. Its claim; never checked. */
+  savedTo?: string;
 }
 
 /** Why an item's line was not written. A closed set: it is stored and shown. */
@@ -1446,7 +1510,7 @@ export type DigestLineOutcome =
 
 /** What a line is made of: the fields `routeLine` prints, and the fate that picks its note. */
 export interface DigestLineItem {
-  fate: "note" | "track";
+  fate: DigestLineFate;
   url: string;
   title: string;
   reason: string;
@@ -1467,11 +1531,21 @@ export interface DigestLineChange {
   was: DigestLineItem[];
 }
 
-/** Extension → hub, once the user has approved: see `BRIDGE_HUB_METHODS`. */
-export interface DigestLinesParams {
-  digestId: string;
-  /** As `DigestReportResult.vault`. */
+/**
+ * Where Gullet's folders are when its config names no absolute one: `vault`,
+ * the user's Obsidian vault, when clips go to Obsidian and one is set; `files`,
+ * when clips go to Markdown files, for the notes folder Gullet keeps for that.
+ * Neither: an Obsidian destination with no vault yet, and nothing is written.
+ * The browser never names a path.
+ */
+export interface NotesPlace {
   vault?: string;
+  files?: true;
+}
+
+/** Extension → hub, once the user has approved: see `BRIDGE_HUB_METHODS`. */
+export interface DigestLinesParams extends NotesPlace {
+  digestId: string;
   lines: DigestLineChange[];
 }
 
@@ -1525,11 +1599,12 @@ export interface DigestNoteSource {
   items: DigestNoteItem[];
 }
 
-export interface DigestReportResult {
+export interface DigestReportResult extends NotesPlace {
   digestId: string;
   /** `duplicate`: an identical report is already held, and nothing was stored twice. */
   stored: "new" | "duplicate";
-  counts: Record<DigestFate, number>;
+  /** By fate. */
+  counts: Record<string, number>;
   /**
    * Item indices whose `tabId` was not open on that `url` when the report
    * arrived. Stored anyway — the panel says so on the row, and an action later
@@ -1544,12 +1619,7 @@ export interface DigestReportResult {
    * reads the empty list and writes nothing unreviewed. Gullet strips it.
    */
   routesDue: number[];
-  /**
-   * Where the note goes when Gullet's config names no absolute folder: the
-   * user's configured Obsidian vault, present only when clips go to Obsidian and
-   * one is set. Gullet strips it (and `note`) before the agent sees the result.
-   */
-  vault?: string;
+  /** Gullet strips it, and the `NotesPlace` fields, before the agent sees the result. */
   note: DigestNoteSource;
   /** One sentence for the agent to relay. */
   next: string;
@@ -1559,14 +1629,14 @@ export interface DigestReportResult {
 export function digestCounts(
   items: ReadonlyArray<{ fate: DigestFate }>,
 ): Record<DigestFate, number> {
-  const counts = { track: 0, readwise: 0, note: 0, close: 0, "could-not-read": 0 };
+  const counts = { track: 0, read: 0, note: 0, close: 0, "could-not-read": 0 };
   for (const item of items) counts[item.fate] += 1;
   return counts;
 }
 
 /** What `digest_report` tells the agent to tell the user. */
 export const DIGEST_REPORT_NEXT =
-  "The digest is in Tabglutton's full view, under Digest (the popup offers Review digest). Nothing was moved, closed or written to a topic or tracker note: the user edits and approves the lines there.";
+  "The digest is in Tabglutton's full view, under Digest (the popup offers Review digest). Nothing was moved, closed or written to a topic, tracker or reading note: the user edits and approves the lines there.";
 
 /**
  * Gullet → extension: what became of the note (`state`, see
@@ -1860,6 +1930,7 @@ export const DIGEST_LIMITS = {
   interest: 80,
   topic: 60,
   label: 80,
+  app: 40,
   sources: 8,
   reporterField: 60,
 } as const;
@@ -1958,7 +2029,7 @@ export function digestTopicProblem(topic: string): string | null {
 
 function parseDigestItem(raw: unknown, index: number): DigestReportItem {
   const where = `items[${index}]`;
-  const obj = asRecord(raw);
+  const obj = asRecord(fromReadwiseItem(raw));
   if (!obj) badRequest(`${where} must be an object`);
   const tabId = obj.tabId;
   if (typeof tabId !== "number" || !Number.isInteger(tabId)) {
@@ -2010,11 +2081,14 @@ function parseDigestItem(raw: unknown, index: number): DigestReportItem {
       badRequest(`${where}.due must be a date written YYYY-MM-DD`);
     }
   }
-  const readwise = obj.readwise;
-  if (readwise !== undefined) {
-    if (itemFate !== "readwise") badRequest(`${where}.readwise is only for fate readwise`);
-    if (readwise !== "saved") {
-      badRequest(`${where}.readwise must be "saved", and only once you have saved it to Readwise`);
+  if (obj.readwise !== undefined) {
+    badRequest(`${where}.readwise is now savedTo: the app you saved the page to, by name`);
+  }
+  const savedTo = digestString(obj, "savedTo", where, DIGEST_LIMITS.app, false);
+  if (savedTo !== undefined) {
+    if (itemFate !== "read") badRequest(`${where}.savedTo is only for fate read`);
+    if (!savedTo) {
+      badRequest(`${where}.savedTo must name the app, and only once you have saved the page there`);
     }
   }
   return {
@@ -2030,7 +2104,7 @@ function parseDigestItem(raw: unknown, index: number): DigestReportItem {
     ...(typeof topic === "string" ? { topic } : {}),
     ...(tryIt === true ? { try: true as const } : {}),
     ...(typeof due === "string" ? { due } : {}),
-    ...(readwise === "saved" ? { readwise: "saved" as const } : {}),
+    ...(savedTo ? { savedTo } : {}),
   };
 }
 
@@ -2130,7 +2204,7 @@ function parseLineItem(raw: unknown, where: string): DigestLineItem {
   const obj = asRecord(raw);
   if (!obj) badRequest(`${where} must be an object`);
   const fate = obj.fate;
-  if (fate !== "note" && fate !== "track") badRequest(`${where}.fate must be note or track`);
+  if (!fateHasLine(fate)) badRequest(`${where}.fate must be note, track or read`);
   const url = digestUrl(obj, "url", where, true, LINE_URL_MAX) as string;
   const title = digestString(obj, "title", where, DIGEST_LIMITS.title, true) as string;
   const reason = digestString(obj, "reason", where, DIGEST_LIMITS.reason, true) as string;
@@ -2157,7 +2231,7 @@ function parseLineItem(raw: unknown, where: string): DigestLineItem {
 export function parseDigestLinesParams(raw: unknown): DigestLinesParams {
   const obj = asRecord(raw);
   if (!obj) badRequest("params must be an object");
-  const { digestId, vault, lines } = obj;
+  const { digestId, vault, files, lines } = obj;
   if (typeof digestId !== "string" || !/^[0-9a-f]{32}$/.test(digestId)) {
     badRequest("digestId must be a digest id");
   }
@@ -2168,7 +2242,7 @@ export function parseDigestLinesParams(raw: unknown): DigestLinesParams {
   const seen = new Set<number>();
   return {
     digestId,
-    ...(vault ? { vault } : {}),
+    ...(vault ? { vault } : files === true ? { files: true as const } : {}),
     lines: lines.map((entry, i): DigestLineChange => {
       const where = `lines[${i}]`;
       const line = asRecord(entry);

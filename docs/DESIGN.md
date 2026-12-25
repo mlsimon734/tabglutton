@@ -266,7 +266,7 @@ takes the fill; in the full view Dedup is never filled.
   24rem measure, so switching lens moves neither the head nor the pane. The head
   is the sitting's label, a `.seg.digest-lens` (Verdict | Site | Topic) and the Earlier
   select, then one meta line. **Verdict lens:** rows tiered by section, Track rows with a
-  16:9 thumbnail, Readwise and Note rows two lines, Close and Leave open rows one
+  16:9 thumbnail, Read and Note rows two lines, Close and Leave open rows one
   line. A row drags into any section on screen (`.is-drop`); the fates without one wait as
   `.fate-bucket`s in a small `.fate-rail` to the right of the list, level with the lifted row, over the preview pane
   (`popup/fate-drag.ts`), so sections are a move up or down and buckets a move across. Below the
@@ -278,13 +278,13 @@ takes the fill; in the full view Dedup is never filled.
   a long one from the end, an ordinary status ellipsizes and a failed or held one wraps; and the head of the group being worked in (focused,
   hovered or holding focus) swaps its counts for "All N to" and five `.group-move-btn`s, by
   opacity only. **The expected case is silent.** What explains the
-  panel (what a section's button does, who reported the digest, that a Readwise save is only
+  panel (what a section's button does, who reported the digest, that a save to a reading app is only
   the agent's word) sits behind an `.info-badge`, an "i" in a circle that shows its text on
   hover and keyboard focus; what the user may act on (a failure, a row held open, a result)
   stays visible. A row waiting for its first write, or one the user moved, has no status. **Statuses are text, never chips:** `.dk-status` is quiet `--muted`;
   `.st-held` (ink, 550) only for a row Close will leave open, `.st-failed` (`--danger`) only
   for a failed line, `.st-done` (`--success`) for "moved to top". Section titles are sentence
-  case with a plain count. Fate names come from one table (`FATE_NAME`): Track, Readwise,
+  case with a plain count. Fate names come from one table (`FATE_NAME`): Track, Read,
   Note, Close, Leave open. The strip colours are accent / success / `--muted` /
   `--muted-soft` / hairline, so Close is not red. **Two voices, visibly apart:** upright text and
   images are the page's own (recorded by the extension), italic text behind a dashed rule

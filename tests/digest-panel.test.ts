@@ -73,12 +73,10 @@ describe("routeLabel says exactly what is known", () => {
     ).toMatchObject({ text: "line failed: you changed it in the note", tone: "failed" });
   });
 
-  test("a Readwise row speaks only when the agent did not claim the save", () => {
+  test("a Read row speaks only when the agent did not claim the save", () => {
+    expect(routeLabel(row({ fate: "read", effectiveFate: "read", savedTo: "Bear" }))).toBeNull();
     expect(
-      routeLabel(row({ fate: "readwise", effectiveFate: "readwise", readwise: "saved" })),
-    ).toBeNull();
-    expect(
-      routeLabel(row({ fate: "readwise", effectiveFate: "readwise", gate: "not-saved" })),
+      routeLabel(row({ fate: "read", effectiveFate: "read", gate: "not-saved" })),
     ).toMatchObject({ text: "not saved", tone: "held" });
   });
 
@@ -125,7 +123,7 @@ describe("rowStatus: at most two plain parts, the outcome first", () => {
       "held:active tab",
     ]);
     expect(texts(row({ fate: "close", effectiveFate: "could-not-read" }))).toEqual([]);
-    expect(texts(row({ fate: "readwise", effectiveFate: "close" }))).toEqual([]);
+    expect(texts(row({ fate: "read", effectiveFate: "close" }))).toEqual([]);
     expect(
       texts(
         row({ fate: "could-not-read", effectiveFate: "could-not-read", unreadable: "login-wall" }),

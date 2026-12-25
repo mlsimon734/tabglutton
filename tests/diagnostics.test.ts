@@ -267,7 +267,7 @@ describe("renderDiagnostics", () => {
           digests: [
             {
               receivedAt: T0 - 2 * 60 * 60_000,
-              fates: { track: 6, readwise: 3, note: 4, close: 14, "could-not-read": 1 },
+              fates: { track: 6, read: 3, note: 4, close: 14, "could-not-read": 1 },
               lines: { written: 9, failed: 1 },
               receipt: {
                 closed: 14,
@@ -284,7 +284,7 @@ describe("renderDiagnostics", () => {
             },
             {
               receivedAt: T0 - 3 * 24 * 60 * 60_000,
-              fates: { track: 2, readwise: 0, note: 0, close: 3, "could-not-read": 0 },
+              fates: { track: 2, read: 0, note: 0, close: 3, "could-not-read": 0 },
               lines: { written: 0, failed: 0 },
             },
           ],
@@ -296,8 +296,8 @@ describe("renderDiagnostics", () => {
     expect(block).toContain(
       [
         "digests (2, newest first)",
-        "  2h ago  28 tabs (track 6 · readwise 3 · note 4 · close 14 · unread 1) · lines 9 (1 failed) · closed 14 after 4 min · reopened 2 (watching) · undone 0 · moved 3: track>close 2, close>could-not-read 1",
-        "  3d ago  5 tabs (track 2 · readwise 0 · note 0 · close 3 · unread 0) · lines 0 · not closed",
+        "  2h ago  28 tabs (track 6 · read 3 · note 4 · close 14 · unread 1) · lines 9 (1 failed) · closed 14 after 4 min · reopened 2 (watching) · undone 0 · moved 3: track>close 2, close>could-not-read 1",
+        "  3d ago  5 tabs (track 2 · read 0 · note 0 · close 3 · unread 0) · lines 0 · not closed",
         "```",
       ].join("\n"),
     );

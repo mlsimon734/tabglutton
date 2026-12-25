@@ -16,6 +16,7 @@ import {
   type CloseOutcome,
 } from "./tab-close.js";
 import {
+  DIGEST_READ_LINES_CAPABILITY,
   digestCounts,
   parseDigestLineResults,
   type ClipMark,
@@ -103,6 +104,9 @@ import {
   hasClipDestination,
   loadSettings,
   normalizeOptsFrom,
+  notesPlace,
+  readingAppAfterUpdate,
+  saveSettings,
   type Settings,
 } from "./storage.js";
 import { IS_CHROME } from "./target.js";
@@ -2219,14 +2223,17 @@ const digestActions = new DigestActions({
   moveToTop: moveTabsToTop,
   restoreOrder: restoreTabOrder,
   writeLines: async (request) => {
-    const vault = settings.obsidianVault.trim();
-    const answer = await bridge.request("digest_lines", {
-      ...request,
-      // The same vault `digest_report` offers, under the same condition.
-      ...(settings.clipDestination === "obsidian" && vault ? { vault } : {}),
-    });
+    const reads = request.lines.some(({ want, was }) =>
+      [want, ...was].some((line) => line?.fate === "read"),
+    );
+    const answer = await bridge.request(
+      "digest_lines",
+      { ...request, ...notesPlace(settings) },
+      reads ? DIGEST_READ_LINES_CAPABILITY : undefined,
+    );
     return answer.ok ? { ok: true, lines: parseDigestLineResults(answer.result) } : answer;
   },
+  readingApp: () => settings.readingApp,
   pageFacts: readPageFacts,
   focusTab,
   openUrl: async (url) => {
@@ -2805,6 +2812,11 @@ browser.commands.onCommand.addListener((name) => {
 });
 
 browser.runtime.onInstalled.addListener(async (details) => {
+  if (details.reason === "update") {
+    const { readingApp } = await browser.storage.local.get("readingApp");
+    const kept = readingAppAfterUpdate(details.previousVersion, readingApp);
+    if (kept !== null) await saveSettings({ readingApp: kept });
+  }
   if (details.reason !== "install") return;
   const current = await loadSettings();
   if (current.onboardingComplete) return;

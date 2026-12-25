@@ -9,6 +9,9 @@ import {
   defaults,
   hasClipDestination,
   normalizeOptsFrom,
+  notesPlace,
+  readingAppAfterUpdate,
+  readingAppName,
   type Settings,
 } from "../src/storage.js";
 import { seedRules } from "../src/site-rules.js";
@@ -29,6 +32,7 @@ describe("defaults()", () => {
       obsidianVault: "",
       clippingsBaseFolder: "Clippings",
       clipMode: "clipboard",
+      readingApp: "",
       siteRules: seedRules(),
       groupingSkipList: [],
       zoteroRoutingEnabled: false,
@@ -136,6 +140,7 @@ describe("normalizeOptsFrom()", () => {
       obsidianVault: "v",
       clippingsBaseFolder: "Inbox",
       clipMode: "clipboard",
+      readingApp: "",
       siteRules: [],
       groupingSkipList: [],
       zoteroRoutingEnabled: true,
@@ -181,5 +186,31 @@ describe("bridgePortModeFromStored()", () => {
 
   test("repairs invalid legacy ports to automatic", () => {
     expect(bridgePortModeFromStored({ bridgePort: 80 })).toBe("auto");
+  });
+});
+
+describe("reading list", () => {
+  test("an install from before the setting keeps Readwise; a later one keeps its default", () => {
+    expect(readingAppAfterUpdate("0.6.0", undefined)).toBe("Readwise");
+    expect(readingAppAfterUpdate("0.5.5", undefined)).toBe("Readwise");
+    expect(readingAppAfterUpdate("0.6.0.3", undefined)).toBe("Readwise");
+    expect(readingAppAfterUpdate("0.6.0", "")).toBeNull();
+    expect(readingAppAfterUpdate("0.6.1", undefined)).toBeNull();
+    expect(readingAppAfterUpdate("1.0.0", undefined)).toBeNull();
+    expect(readingAppAfterUpdate(undefined, undefined)).toBeNull();
+  });
+
+  test("the app's name is one short inert line", () => {
+    expect(readingAppName(" Read\nwise ")).toBe("Read wise");
+    expect(readingAppName("x".repeat(60))).toHaveLength(40);
+    expect(readingAppName(7)).toBe("");
+  });
+
+  test("notes follow where clips go", () => {
+    expect(notesPlace({ clipDestination: "file", obsidianVault: "Main" })).toEqual({ files: true });
+    expect(notesPlace({ clipDestination: "obsidian", obsidianVault: " Main " })).toEqual({
+      vault: "Main",
+    });
+    expect(notesPlace({ clipDestination: "obsidian", obsidianVault: "" })).toEqual({});
   });
 });

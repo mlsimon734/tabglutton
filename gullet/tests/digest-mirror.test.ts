@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readdir, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DigestNoteSource } from "../../src/bridge-protocol.js";
+import type { DigestNoteSource, NotesPlace } from "../../src/bridge-protocol.js";
 import {
   createDigestMirror,
   digestNoteName,
@@ -51,9 +51,9 @@ function note(overrides: Partial<DigestNoteSource> = {}): DigestNoteSource {
       {
         url: "https://example.com/essay",
         title: "An essay",
-        fate: "readwise",
+        fate: "read",
         reason: "Long read.",
-        readwise: "saved",
+        savedTo: "Readwise",
       },
       {
         url: "https://reddit.com/r/x/comments/1/post",
@@ -114,7 +114,7 @@ describe("markdownForDigest", () => {
         'sources: ["x.com", "reddit.com"]',
         "items: 5",
         "track: 1",
-        "readwise: 1",
+        "read: 1",
         "note: 1",
         "close: 1",
         "could_not_read: 1",
@@ -128,9 +128,9 @@ describe("markdownForDigest", () => {
         "- [A talk worth watching](https://youtube.com/watch?v=abc) — It explains the thing he is building.",
         '  matches: interpretability · due 2026-10-01 · "the key idea"',
         "",
-        "## Readwise (1)",
+        "## Read (1)",
         "",
-        "- [An essay](https://example.com/essay) — Long read. · agent says saved, not checked",
+        "- [An essay](https://example.com/essay) — Long read. · agent says saved to Readwise, not checked",
         "",
         "## Note (1)",
         "",
@@ -279,7 +279,7 @@ describe("writing", () => {
   test("a folder resolves in the vault, or says why it cannot", async () => {
     const vaults = async () => new Map([["test", dir]]);
     const at = (folder: string, vault: string | undefined) =>
-      vaultFolder(folder, "digestMirror.folder", vault, vaults);
+      vaultFolder(folder, "digestMirror.folder", vault === undefined ? {} : { vault }, vaults);
     expect(await at("Digests", "test")).toEqual({ dir: join(dir, "Digests"), root: dir });
     expect(await at("/abs/x", undefined)).toEqual({ dir: "/abs/x" });
     const noVault = await at("Digests", undefined);
@@ -290,7 +290,7 @@ describe("writing", () => {
     const escape = await at("../out", "test");
     expect(escape).toMatchObject({ failure: "outside-folder" });
     expect("reason" in escape && escape.reason).toContain("outside the vault");
-    const broken = await vaultFolder("D", "x", "test", async () => {
+    const broken = await vaultFolder("D", "x", { vault: "test" }, async () => {
       throw new Error("no registry");
     });
     expect(broken).toMatchObject({ failure: "no-vault" });
@@ -299,16 +299,19 @@ describe("writing", () => {
   test("createDigestMirror: off, written, and written-again", async () => {
     const vaults = async () => new Map([["test", dir]]);
     expect(
-      await createDigestMirror({ enabled: false, folder: "D" }, vaults)(note(), "test"),
+      await createDigestMirror({ enabled: false, folder: "D" }, vaults)(note(), { vault: "test" }),
     ).toEqual({ state: "off" });
     const mirror = createDigestMirror({ enabled: true, folder: "Digests" }, vaults);
-    const first = await mirror(note(), "test");
+    const first = await mirror(note(), { vault: "test" });
     expect(first).toEqual({
       state: "written",
       file: join(dir, "Digests", "2026-09-25 x.com reddit.com.md"),
       existed: false,
     });
-    expect(await mirror(note(), "test")).toMatchObject({ state: "written", existed: true });
+    expect(await mirror(note(), { vault: "test" })).toMatchObject({
+      state: "written",
+      existed: true,
+    });
   });
 
   test("a write failure is reported by code, not by message", async () => {
@@ -321,9 +324,26 @@ describe("writing", () => {
       link: async () => {},
       unlink: async () => {},
     });
-    expect(await mirror(note(), undefined)).toEqual({
+    expect(await mirror(note(), {})).toEqual({
       state: "failed",
       reason: "Could not write the note (EACCES).",
     });
+  });
+});
+
+describe("where a folder is", () => {
+  const find = (folder: string, place: NotesPlace) =>
+    vaultFolder(folder, "routes.folder", place, async () => new Map([["Main", "/v"]]), "/home/u");
+
+  test("Markdown files have a notes folder at home, and a relative folder stays in it", async () => {
+    expect(await find("Routes", { files: true })).toEqual({ dir: "/home/u/Tabglutton/Routes" });
+    expect(await find("../x", { files: true })).toMatchObject({ failure: "outside-folder" });
+    expect(await find("/abs", { files: true })).toEqual({ dir: "/abs" });
+  });
+
+  test("a vault that is missing or unknown never falls back to it", async () => {
+    expect(await find("Routes", { vault: "Main" })).toEqual({ dir: "/v/Routes", root: "/v" });
+    expect(await find("Routes", { vault: "Gone" })).toMatchObject({ failure: "no-vault" });
+    expect(await find("Routes", {})).toMatchObject({ failure: "no-vault" });
   });
 });

@@ -68,7 +68,7 @@ function seed(items: DigestItemRecord[]): void {
     closes: [],
     mirror: { state: "pending" },
   };
-  store = { [DIGESTS_KEY]: { v: 2, digests: [record] } };
+  store = { [DIGESTS_KEY]: { v: 3, digests: [record] } };
 }
 
 function stored(): DigestRecord {
@@ -101,6 +101,7 @@ function harness(live: LiveTab[], overrides: Partial<DigestActionDeps> = {}): Ha
   };
   h.deps = {
     opts: () => ({}),
+    readingApp: () => "",
     liveTabs: async () => h.live,
     getTab: async (id) => h.live.find((t) => t.id === id) ?? null,
     readUndoLog: async () => h.log,

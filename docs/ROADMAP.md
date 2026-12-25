@@ -87,17 +87,17 @@ maintainer's 2. The agent keeps too much, and closes well.
 
 **Fates.** Each has the user's own test:
 
-| Fate     | Test                                                            | Where it goes                                                                                                        |
-| -------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Keep     | Pinned, or in use right now                                     | Stays open; never offered as a decision                                                                              |
-| Track    | Is there a deadline, or is it in progress?                      | Stays open, plus a tracker entry (applications, forms, deals)                                                        |
-| Readwise | Will I read or watch it start to finish and highlight it?       | Readwise Reader's queue, then closed                                                                                 |
-| Note     | Might I need this again, for something I already do?            | One line in a running topic note in the vault, then closed. "To try" is a checkbox on that line, not a separate list |
-| Close    | Done with it, already using it, or sure to hear about it again? | Closed, recorded in the undo log. X posts default here; the user bookmarks on X loosely to close fast                |
+| Fate  | Test                                                            | Where it goes                                                                                                        |
+| ----- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Keep  | Pinned, or in use right now                                     | Stays open; never offered as a decision                                                                              |
+| Track | Is there a deadline, or is it in progress?                      | Stays open, plus a tracker entry (applications, forms, deals)                                                        |
+| Read  | Will I read or watch it start to finish?                        | The reading list, then closed: a checklist note, or an app the agent saves to (Readwise, for one)                    |
+| Note  | Might I need this again, for something I already do?            | One line in a running topic note in the vault, then closed. "To try" is a checkbox on that line, not a separate list |
+| Close | Done with it, already using it, or sure to hear about it again? | Closed, recorded in the undo log. X posts default here; the user bookmarks on X loosely to close fast                |
 
 A note is a link and one line in a list the user may never read through. Its job is to make a
-link findable outside the browser history. Readwise is a reading queue. A tab that passes both
-tests goes to Readwise, and its highlights reach the vault through Readwise's own sync.
+link findable outside the browser history. Read is a queue. A tab that passes both
+tests goes to Read.
 
 **Signal decides between keep-side and close.** A tab with **utility** (a checkable link to an
 existing project or interest, and a reason to think it is or could be useful) is filed without
@@ -193,13 +193,15 @@ moved to the keep side and to the number of decisions.
    pulls one host exactly. The agent-side checks are in the skill, with page-written arguments kept out of
    the shell._
 3. **Routes out.** Note lines appended by Gullet, written to disk the way the digest mirror is
-   (the agent proposes, Gullet writes, the panel shows the line); Readwise through the agent's
-   own Readwise tools (Readwise ships an MCP server), not a key in the extension; track as a
+   (the agent proposes, Gullet writes, the panel shows the line); reading apps through the agent's
+   own tools (Readwise ships an MCP server), not a key in the extension; track as a
    task note in the vault. Each route is one more place a close is verified before it happens.
    _0.5.5: built. Note and track lines go to `Routes/<topic>.md` and `Routes/Tracker.md`; a
    Note row closes only on its written line, a Readwise row only on the agent's claim to have
    saved it. Track is one line in one tracker note, not a note per item. Never yet written
-   into a real vault. 0.6.0: a line is written when the user approves it, not on arrival._
+   into a real vault. 0.6.0: a line is written when the user approves it, not on arrival.
+   0.6.1: Readwise became Read, which goes to a note or a named app, and notes need no vault
+   ([#163](https://github.com/mlsimon734/tabglutton/issues/163))._
 4. **Chains and the grace period.** Record opener and creation time at `tabs.onCreated`, keyed
    by `normalizeUrl` at the first committed URL (#81's design). Gated on the provenance
    experiment below. Without it, chains fall back to page links, which cost a read.

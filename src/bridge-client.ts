@@ -431,9 +431,14 @@ export class BridgeClient {
   /**
    * Ask the hub for something and wait for its answer. Never rejects, and sends
    * nothing to a hub that does not advertise the method: an older one drops the
-   * frame, which would read as a Gullet that hung.
+   * frame, which would read as a Gullet that hung. `needs` is the capability to
+   * look for when these params ask for more than the method itself.
    */
-  async request(method: BridgeHubMethod, params: unknown): Promise<HubAnswer> {
+  async request(
+    method: BridgeHubMethod,
+    params: unknown,
+    needs: string = method,
+  ): Promise<HubAnswer> {
     if (!this.isConfigured(this.deps.getSettings())) return { ok: false, reason: "bridge-off" };
     if (this.phase !== "open") {
       this.tick();
@@ -452,7 +457,7 @@ export class BridgeClient {
     if (this.phase !== "open" || !socket || socket.readyState !== WebSocket.OPEN) {
       return { ok: false, reason: "offline" };
     }
-    if (!this.hubCapabilities.includes(method)) return { ok: false, reason: "outdated" };
+    if (!this.hubCapabilities.includes(needs)) return { ok: false, reason: "outdated" };
     const id = crypto.randomUUID();
     return new Promise((resolve) => {
       const settle = (answer: HubAnswer): void => {

@@ -83,16 +83,16 @@ keyword-stuffing and the store's own guidelines discourage it. Keep it clean on 
 
 ### Short description
 
-**Chrome Web Store** (132 char limit — this is 118):
+**Chrome Web Store** (132 char limit — this is 125):
 
 ```
-Close duplicate tabs, and file the keepers into Obsidian as clean markdown. Optional local MCP bridge for coding agents.
+Close duplicate tabs, and save the keepers as Markdown, in Obsidian or a folder. Optional local MCP bridge for coding agents.
 ```
 
-**AMO summary** (250 char limit — this is 212):
+**AMO summary** (250 char limit — this is 234):
 
 ```
-Close duplicate tabs by canonical URL, and file the keepers into your Obsidian vault as clean markdown before closing them. Includes an optional local MCP server so a coding agent can triage your tabs. No telemetry, no account.
+Close duplicate tabs by canonical URL, and save the keepers as clean Markdown, in Obsidian or a plain folder, before closing them. Includes an optional local MCP server so a coding agent can triage your tabs. No telemetry, no account.
 ```
 
 ### Full description
@@ -148,14 +148,15 @@ This is the part that isn't like other tab extensions.
 
 Tabglutton ships a local MCP server. Turn the bridge on in settings, point Claude Code or
 Codex at it, and your agent can work your actual open tabs — list them, wake the ones the
-browser unloaded, read them, clip the good ones into Obsidian, close the noise. "Go
+browser unloaded, read them, clip the good ones into your notes, close the noise. "Go
 through my 400 tabs, tell me what's worth keeping, and clear the rest" becomes something
 you can simply ask for.
 
 Or the agent can hand you a digest instead of closing anything: every tab gets one of five
-fates (Track, Readwise, Note, Close, Leave open), and you review them in the full view
-before anything closes. Track and Note each add a line to a note in your vault, which you can
-edit first and which is written only when you approve it.
+fates (Track, Read, Note, Close, Leave open), and you review them in the full view
+before anything closes. Track, Read and Note each add a line to a Markdown note, which you can
+edit first and which is written only when you approve it. If you keep your reading list in an
+app such as Readwise, your agent saves it there instead.
 
 It is deliberately hard to make dangerous. The bridge is off until you enable it. It binds
 to loopback only, authenticates with a token you generate that never crosses the wire, and

@@ -259,7 +259,7 @@ function digestLines(digests: readonly DiagnosticsDigestFacts[], now: number): s
     const fates = d.fates;
     const total = Object.values(fates).reduce((n, count) => n + count, 0);
     const parts = [
-      `${total} tabs (track ${fates.track} · readwise ${fates.readwise} · note ${fates.note} · close ${fates.close} · unread ${fates["could-not-read"]})`,
+      `${total} tabs (track ${fates.track} · read ${fates.read} · note ${fates.note} · close ${fates.close} · unread ${fates["could-not-read"]})`,
       `lines ${d.lines.written}${d.lines.failed > 0 ? ` (${d.lines.failed} failed)` : ""}`,
     ];
     const r = d.receipt;

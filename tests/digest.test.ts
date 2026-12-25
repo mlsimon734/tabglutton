@@ -258,14 +258,14 @@ describe("planDigestAction and recheck", () => {
       tab(4, "https://d.test/", { pinned: true }),
       tab(5, "https://e.test/", { active: true }),
     ];
-    const plan = planDigestAction(r, "close", live, opts);
+    const plan = planDigestAction(r, "close", live, opts, "Readwise");
     expect(plan.targets.map((t) => t.index)).toEqual([0, 1]);
     expect(plan.skipped).toEqual([
       { index: 3, outcome: "pinned" },
       { index: 4, outcome: "active" },
       { index: 5, outcome: "gone" },
     ]);
-    const top = planDigestAction(r, "track", live, opts);
+    const top = planDigestAction(r, "track", live, opts, "Readwise");
     expect(top.targets.map((t) => t.index)).toEqual([2]);
   });
 
@@ -393,7 +393,7 @@ describe("store parsing and retention", () => {
   });
 
   test("an unknown version yields nothing and names the version", () => {
-    expect(parseDigestStore({ v: 3, digests: [] })).toEqual({ digests: [], unknownVersion: 3 });
+    expect(parseDigestStore({ v: 4, digests: [] })).toEqual({ digests: [], unknownVersion: 4 });
     expect(parseDigestStore("junk")).toEqual({ digests: [], unknownVersion: "string" });
     expect(parseDigestStore(undefined)).toEqual({ digests: [] });
   });
@@ -596,9 +596,10 @@ describe("isSenderPage", () => {
 describe("routes", () => {
   const written = { state: "written" as const, file: "Routes/LLM evals.md", at: 5 };
 
-  const gate = (extra: Partial<DigestItemRecord>) => routeGate(rec(1, "https://a.test/", extra));
+  const gate = (extra: Partial<DigestItemRecord>) =>
+    routeGate(rec(1, "https://a.test/", extra), "Readwise");
 
-  test("the gate: a note row needs its own current line, a readwise row the agent's claim", () => {
+  test("the gate: a note row needs its own current line, a read row the agent's claim", () => {
     expect(gate({ fate: "note", topic: "T", route: written })).toBeNull();
     expect(gate({ fate: "note" })).toBe("no-line");
     expect(gate({ fate: "note", route: { state: "failed", reason: "off", at: 5 } })).toBe(
@@ -611,9 +612,6 @@ describe("routes", () => {
     expect(gate({ fate: "note", topic: "T", route: written, userLine: { text: "mine" } })).toBe(
       "no-line",
     );
-    expect(gate({ fate: "readwise", readwise: "saved" })).toBeNull();
-    expect(gate({ fate: "readwise" })).toBe("not-saved");
-    expect(gate({ fate: "close", userFate: "readwise" })).toBe("not-saved");
     expect(gate({ fate: "note", userFate: "close" })).toBeNull();
     expect(gate({ fate: "track" })).toBeNull();
   });
@@ -629,7 +627,7 @@ describe("routes", () => {
       [{ index: 0, state: "written", file: "Routes/Inbox.md" }],
       9,
     );
-    expect(routeGate(done.items[0]!)).toBeNull();
+    expect(routeGate(done.items[0]!, "Readwise")).toBeNull();
     expect(lineToWrite(done.items[0]!, 0)).toBeNull();
     // Out again: the line it wrote is what is taken out.
     expect(lineToRemove({ ...done.items[0]!, userFate: "close" }, 0)).toEqual({
@@ -676,7 +674,7 @@ describe("routes", () => {
       9,
     ).items[0]!;
     expect(kept.route).toEqual({ ...written, problem: "edited" });
-    expect(routeGate(kept)).toBe("line-failed");
+    expect(routeGate(kept, "Readwise")).toBe("line-failed");
     expect(withoutLineFailure(kept).route).toEqual(written);
   });
 
@@ -696,38 +694,43 @@ describe("routes", () => {
     );
     for (const stored of [r, done]) {
       expect(
-        parseDigestStore(JSON.parse(JSON.stringify({ v: 2, digests: [stored] }))).digests,
+        parseDigestStore(JSON.parse(JSON.stringify({ v: 3, digests: [stored] }))).digests,
       ).toEqual([stored]);
     }
     expect(noteSourceFor(r).items[0]).not.toHaveProperty("userLine");
     expect(noteSourceFor(r).items[0]).not.toHaveProperty("lineTried");
     const bad = { ...r, items: [{ ...r.items[0]!, userLine: { topic: "a/b" } }] };
-    expect(parseDigestStore({ v: 2, digests: [bad] }).digests).toEqual([]);
+    expect(parseDigestStore({ v: 3, digests: [bad] }).digests).toEqual([]);
   });
 
   test("each section plans its own action behind the gate; track never closes", () => {
     expect(sectionAction("track")).toBe("top");
-    expect(sectionAction("readwise")).toBe("close");
+    expect(sectionAction("read")).toBe("close");
     expect(sectionAction("note")).toBe("close");
     expect(sectionAction("close")).toBe("close");
     expect(sectionAction("could-not-read")).toBeNull();
     const r = record([
       rec(1, "https://a.test/", { fate: "note", topic: "T", route: written }),
       rec(2, "https://b.test/", { fate: "note", topic: "T" }),
-      rec(3, "https://c.test/", { fate: "readwise", readwise: "saved" }),
-      rec(4, "https://d.test/", { fate: "readwise" }),
+      rec(3, "https://c.test/", { fate: "read", savedTo: "Readwise" }),
+      rec(4, "https://d.test/", { fate: "read" }),
       rec(5, "https://e.test/", { fate: "track" }),
       rec(6, "https://f.test/", { fate: "could-not-read", unreadable: "thin" }),
     ]);
     const live = [1, 2, 3, 4, 5, 6].map((i) => tab(i, `https://${"abcdef"[i - 1]}.test/`));
-    const note = planDigestAction(r, "note", live, opts);
+    const note = planDigestAction(r, "note", live, opts, "Readwise");
     expect(note.targets.map((t) => t.index)).toEqual([0]);
     expect(note.skipped).toEqual([{ index: 1, outcome: "no-line" }]);
-    const readwise = planDigestAction(r, "readwise", live, opts);
-    expect(readwise.targets.map((t) => t.index)).toEqual([2]);
-    expect(readwise.skipped).toEqual([{ index: 3, outcome: "not-saved" }]);
-    expect(planDigestAction(r, "track", live, opts).targets.map((t) => t.index)).toEqual([4]);
-    expect(planDigestAction(r, "could-not-read", live, opts)).toEqual({ targets: [], skipped: [] });
+    const read = planDigestAction(r, "read", live, opts, "Readwise");
+    expect(read.targets.map((t) => t.index)).toEqual([2]);
+    expect(read.skipped).toEqual([{ index: 3, outcome: "not-saved" }]);
+    expect(
+      planDigestAction(r, "track", live, opts, "Readwise").targets.map((t) => t.index),
+    ).toEqual([4]);
+    expect(planDigestAction(r, "could-not-read", live, opts, "Readwise")).toEqual({
+      targets: [],
+      skipped: [],
+    });
   });
 
   test("lines are recorded per item, only for routed fates, and a failure never unwrites", () => {
@@ -771,7 +774,7 @@ describe("routes", () => {
       [
         rec(1, "https://a.test/", { fate: "note", topic: "T", route: written }),
         rec(2, "https://b.test/", { fate: "note", topic: "T", userFate: "close", route: written }),
-        rec(3, "https://c.test/", { fate: "readwise" }),
+        rec(3, "https://c.test/", { fate: "read" }),
       ],
       {
         closes: [
@@ -781,7 +784,9 @@ describe("routes", () => {
         ],
       },
     );
-    const view = buildDigestView(r, [tab(3, "https://c.test/")], [], opts);
+    const view = buildDigestView(r, [tab(3, "https://c.test/")], [], opts, {
+      readingApp: "Readwise",
+    });
     expect(view.items[0]).toMatchObject({ route: written, outcome: "closed", locked: true });
     expect(view.items[0]?.gate).toBeUndefined();
     expect(view.items[1]).toMatchObject({ lineLeftBehind: "Routes/LLM evals.md" });
@@ -793,7 +798,7 @@ describe("routes", () => {
 });
 
 describe("store migration", () => {
-  test("a version 1 store is read as version 2: worth-it is track, file is note", () => {
+  test("a version 1 store is read in today's words: worth-it is track, file is note", () => {
     const v1 = {
       v: 1,
       digests: [
@@ -806,7 +811,7 @@ describe("store migration", () => {
     };
     const { digests, unknownVersion } = parseDigestStore(v1);
     expect(unknownVersion).toBeUndefined();
-    expect(DIGEST_STORE_VERSION).toBe(2);
+    expect(DIGEST_STORE_VERSION).toBe(3);
     const items = digests[0]?.items ?? [];
     expect(items.map((i) => [i.fate, i.userFate])).toEqual([
       ["track", undefined],
@@ -814,12 +819,88 @@ describe("store migration", () => {
       ["close", "note"],
     ]);
     // A migrated note has no line, so it stays open.
-    expect(routeGate(items[2]!)).toBe("no-line");
+    expect(routeGate(items[2]!, "Readwise")).toBe("no-line");
     expect(migrateV1Fate("close")).toBe("close");
   });
 
   test("version 2 refuses the old names rather than migrating them", () => {
     const v2 = { v: 2, digests: [record([rec(1, "https://a.test/", { fate: "file" as never })])] };
     expect(parseDigestStore(v2).digests).toEqual([]);
+  });
+
+  test("a version 2 store: readwise becomes read, in rows, moves, claims and closes", () => {
+    const v2 = {
+      v: 2,
+      digests: [
+        record(
+          [
+            { ...rec(1, "https://a.test/"), fate: "readwise", readwise: "saved" } as never,
+            { ...rec(2, "https://b.test/"), fate: "readwise", userFate: "note" } as never,
+            rec(3, "https://c.test/", { userFate: "readwise" as never }),
+          ],
+          {
+            closes: [
+              {
+                startedAt: 1,
+                fate: "readwise" as never,
+                outcomes: [{ index: 0, outcome: "closed" }],
+              },
+            ],
+          },
+        ),
+      ],
+    };
+    const [digest] = parseDigestStore(v2).digests;
+    expect(digest?.id).toBe(v2.digests[0]!.id);
+    expect(digest?.items.map((i) => [i.fate, i.userFate, i.savedTo])).toEqual([
+      ["read", undefined, "Readwise"],
+      ["read", "note", undefined],
+      ["close", "read", undefined],
+    ]);
+    expect(digest?.items[0]).not.toHaveProperty("readwise");
+    expect(digest?.closes[0]?.fate).toBe("read");
+    expect(parseDigestStore({ v: 3, digests: v2.digests }).digests).toEqual([]);
+  });
+});
+
+describe("where reading goes", () => {
+  const written = { state: "written" as const, file: "Routes/Reading.md" };
+  const read = (extra: Partial<DigestItemRecord> = {}) =>
+    rec(1, "https://a.test/", { fate: "read", topic: "T", ...extra });
+  const wrote = (item: DigestItemRecord) =>
+    withLineResults(record([item]), [lineToWrite(item, 0)!], [{ index: 0, ...written }], 9)
+      .items[0]!;
+
+  test("to a note: the row gets a line and closes on it, with no app needed", () => {
+    expect(routeGate(read(), "")).toBe("no-line");
+    expect(wantedLine(read())).toEqual({
+      fate: "read",
+      url: "https://a.test/",
+      title: read().title,
+      reason: read().reason,
+    });
+    expect(routeGate(wrote(read()), "")).toBeNull();
+    const failed = read({ route: { state: "failed", reason: "offline", at: 1 } });
+    expect(routeGate(failed, "")).toBe("line-failed");
+  });
+
+  test("to an app: only the agent's claim closes the row, and it is offered no line", () => {
+    const view = (item: DigestItemRecord, readingApp: string) =>
+      buildDigestView(record([item]), [tab(1, "https://a.test/")], [], opts, { readingApp })
+        .items[0]!;
+    expect(view(read(), "Bear")).toMatchObject({ gate: "not-saved" });
+    expect(view(read(), "Bear").line).toBeUndefined();
+    expect(view(read(), "").line?.pending).toBe(true);
+    expect(routeGate(read({ savedTo: "Bear" }), "Bear")).toBeNull();
+    expect(routeGate(rec(1, "https://a.test/", { userFate: "read" }), "Bear")).toBe("not-saved");
+  });
+
+  test("a saved page gets no second copy, and a written line outlives the setting", () => {
+    expect(wantedLine(read({ savedTo: "Bear" }))).toBeNull();
+    expect(routeGate(read({ savedTo: "Bear" }), "")).toBeNull();
+    expect(routeGate(wrote(read()), "Bear")).toBeNull();
+    expect(lineToRemove({ ...wrote(read()), userFate: "close" }, 0)?.was).toMatchObject([
+      { fate: "read" },
+    ]);
   });
 });

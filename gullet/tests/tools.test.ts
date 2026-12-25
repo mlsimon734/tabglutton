@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import {
   BridgeRequestError,
+  DIGEST_READ_CAPABILITY,
   DIGEST_ROUTES_CAPABILITY,
   TAB_CLIP_COLLECTION_CAPABILITY,
   TABS_LIST_DOMAIN_CAPABILITY,
@@ -1055,20 +1056,86 @@ describe("digest_report", () => {
     });
   });
 
+  const reading = {
+    items: [{ ...report.items[0], fate: "read", savedTo: "Readwise" }],
+  };
+  const sentItems = (sent: Array<{ params: unknown }>) =>
+    (sent[0]?.params as { items: unknown }).items;
+
+  test("an extension from before the read fate is spoken to, and heard, in its own words", async () => {
+    const theirs = [{ ...note.items[0], fate: "readwise", readwise: "saved" }];
+    const mirrored: unknown[] = [];
+    const { call, sent } = caller(
+      [routed],
+      (s) =>
+        s.method === "digest_report"
+          ? { ...stored({ state: "pending" }), note: { ...note, items: theirs } }
+          : {},
+      {
+        mirrorDigest: async (source) => {
+          mirrored.push(source.items);
+          return { state: "off" };
+        },
+      },
+    );
+    const result = payload(await call("digest_report", reading)) as Record<string, unknown>;
+    expect(sentItems(sent)).toEqual([{ ...report.items[0], fate: "readwise", readwise: "saved" }]);
+    expect(mirrored).toEqual([[{ ...note.items[0], fate: "read", savedTo: "Readwise" }]]);
+    expect(result.counts).toEqual({ track: 0, read: 0, note: 0, close: 1, "could-not-read": 0 });
+  });
+
+  test("a current extension gets the report as it is, and its files place reaches the writer", async () => {
+    const places: unknown[] = [];
+    const current = {
+      ...zen,
+      capabilities: [DIGEST_ROUTES_CAPABILITY, DIGEST_READ_CAPABILITY],
+    };
+    const { vault: _none, ...rest } = stored({ state: "pending" });
+    const { call, sent } = caller(
+      [current],
+      (s) => (s.method === "digest_report" ? { ...rest, files: true } : {}),
+      {
+        mirrorDigest: async (_source, place) => {
+          places.push(place);
+          return { state: "off" };
+        },
+      },
+    );
+    const result = payload(await call("digest_report", reading)) as Record<string, unknown>;
+    expect(sentItems(sent)).toEqual(reading.items);
+    expect(places).toEqual([{ files: true }]);
+    expect(result.files).toBeUndefined();
+  });
+
+  test("tabs_list says where each browser's reading goes", async () => {
+    const told = async (capabilities: string[] | undefined, readingList?: unknown) => {
+      const { call } = caller([{ ...zen, capabilities }], () => ({ tabs: [], readingList }));
+      const result = payload(await call("tabs_list", {})) as {
+        browsers: Array<{ readingList?: unknown }>;
+      };
+      return result.browsers[0]?.readingList;
+    };
+    const now = [DIGEST_ROUTES_CAPABILITY, DIGEST_READ_CAPABILITY];
+    expect(await told(now, { app: "Bear" })).toEqual({ app: "Bear" });
+    expect(await told(now, { note: "Reading" })).toEqual({ note: "Reading" });
+    expect(await told([DIGEST_ROUTES_CAPABILITY])).toEqual({ app: "Readwise" });
+    expect(await told(undefined)).toBeUndefined();
+  });
+
   test("a pending mirror is written, reported back, and Gullet-only fields are stripped", async () => {
     const mirrored: Array<[unknown, unknown]> = [];
     const { call, sent } = caller(
       [routed],
       (s) => (s.method === "digest_report" ? stored({ state: "pending" }) : { recorded: true }),
       {
-        mirrorDigest: async (source, vault) => {
-          mirrored.push([source, vault]);
+        mirrorDigest: async (source, place) => {
+          mirrored.push([source, place]);
           return { state: "written", file: "/vault/Digests/n.md", existed: false };
         },
       },
     );
     const result = payload(await call("digest_report", report)) as Record<string, unknown>;
-    expect(mirrored).toEqual([[note, "Main"]]);
+    expect(mirrored).toEqual([[note, { vault: "Main" }]]);
     expect(result.mirror).toEqual({ state: "written", file: "/vault/Digests/n.md" });
     expect(result.note).toBeUndefined();
     expect(result.vault).toBeUndefined();
