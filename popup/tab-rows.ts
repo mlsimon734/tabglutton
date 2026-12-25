@@ -423,11 +423,7 @@ export function focusRow(list: HTMLElement, tabId: number, scroll: boolean): voi
  * From nothing focused, the first row (or the last going up); a focused row
  * that has gone restarts from the top.
  */
-export function stepFocus(
-  ids: readonly number[],
-  current: number | null,
-  delta: number,
-): number | null {
+export function stepFocus<K>(ids: readonly K[], current: K | null, delta: number): K | null {
   if (!ids.length) return null;
   const idx = current === null ? -1 : ids.indexOf(current);
   if (idx === -1) return ids[delta >= 0 ? 0 : ids.length - 1] ?? null;
@@ -488,11 +484,8 @@ export function focusAfterClose(
   closed: readonly number[],
 ): number | null {
   if (current === null || !closed.includes(current)) return current;
-  const gone = new Set(closed);
-  const idx = ids.indexOf(current);
-  for (let i = idx + 1; i < ids.length; i++) if (!gone.has(ids[i]!)) return ids[i]!;
-  for (let i = idx - 1; i >= 0; i--) if (!gone.has(ids[i]!)) return ids[i]!;
-  return null;
+  const left = ids.filter((id) => !closed.includes(id));
+  return focusSurvivor(ids, left, current, true);
 }
 
 /* ---------- Devour failures ---------- */

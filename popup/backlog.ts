@@ -10,9 +10,9 @@ import type { RecentDay } from "../src/recent.js";
 import { closedByText } from "../src/recent.js";
 import type { CloseOrigin } from "../src/undo-log.js";
 
-const MINUTE = 60_000;
+export const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
+export const DAY = 24 * HOUR;
 
 /** A tab nobody has touched (`lastTouched`) for this long counts as untouched. */
 export const UNTOUCHED_MS = 30 * DAY;
@@ -88,7 +88,7 @@ export interface BacklogHeadline {
   next: NextAction;
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * The popup's announcement. The counts are the three that describe a backlog

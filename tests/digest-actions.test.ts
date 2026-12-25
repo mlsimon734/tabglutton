@@ -165,15 +165,12 @@ describe("digest actions", () => {
     const res = await actions.act(ID, "close");
     expect(res).toEqual({
       ok: true,
-      fate: "close",
-      action: "close",
       done: 1,
       outcomes: [
         { index: 0, outcome: "closed" },
         { index: 1, outcome: "pinned" },
         { index: 2, outcome: "gone" },
       ],
-      batchId: "batch-1",
     });
     expect(h.closed).toEqual([[1]]);
     expect(stored().closes[0]?.batchId).toBe("batch-1");

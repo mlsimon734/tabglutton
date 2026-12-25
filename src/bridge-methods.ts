@@ -17,6 +17,7 @@ import {
   asRecord,
   BridgeRequestError,
   DIGEST_REPORT_NEXT,
+  digestCounts,
   errorMessage,
   parseClipConfirmParams,
   parseDigestMirrorParams,
@@ -61,7 +62,7 @@ import {
   type ClipMemory,
   type ClipTarget,
 } from "./clip-memory.js";
-import { digestCounts, digestId, noteSourceFor, observeReport, withRoutes } from "./digest.js";
+import { digestId, noteSourceFor, observeReport, withRoutes } from "./digest.js";
 import { announceDigestsChanged, insertDigest, toLiveTab, updateDigest } from "./digest-store.js";
 import type { NormalizeOpts } from "./normalize.js";
 import { isPdfUrl, tabExportSource, urlPaperSource } from "./paper-source.js";

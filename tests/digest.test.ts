@@ -25,7 +25,6 @@ import {
   waitingDigests,
   moveUndoState,
   withClose,
-  withMove,
   wantedLine,
   withLineResults,
   withLinesTried,
@@ -34,6 +33,7 @@ import {
   DIGEST_FRESH_MS,
   DIGEST_STORE_VERSION,
   type DigestItemRecord,
+  type DigestRecord,
 } from "../src/digest.js";
 import type { DigestLineResult, DigestReportParams } from "../src/bridge-protocol.js";
 import type { UndoBatch } from "../src/undo-log.js";
@@ -152,8 +152,8 @@ describe("observeReport", () => {
     const observed = observeReport(
       items,
       [
-        tab(1, "https://a.test/", { lastAccessed: 500, discarded: true }),
-        tab(2, "https://b.test/", { lastAccessed: 200, windowId: 4, pinned: true }),
+        tab(1, "https://a.test/", { lastAccessed: 500 }),
+        tab(2, "https://b.test/", { lastAccessed: 200, windowId: 4 }),
         tab(3, "https://elsewhere.test/"),
       ],
       opts,
@@ -164,9 +164,9 @@ describe("observeReport", () => {
     expect(observed.items[0]).toMatchObject({
       tabIdHint: 1,
       anchor: { windowId: 1, incognito: false },
-      observed: { open: true, lastAccessed: 500, discarded: true },
+      observed: { open: true },
     });
-    expect(observed.items[1]?.observed).toEqual({ open: true, lastAccessed: 200, pinned: true });
+    expect(observed.items[1]?.observed).toEqual({ open: true });
     expect(observed.items[2]).toMatchObject({ tabIdHint: 3, observed: { open: false } });
     expect(observed.items[2]?.anchor).toBeUndefined();
     expect("tabId" in (observed.items[0] ?? {})).toBe(false);
@@ -264,7 +264,6 @@ describe("close and undo state come from the undo log", () => {
       batchId: "b1",
       fate: "close",
       restorable: 2,
-      closedAt: 2000,
     });
     // Undone (or evicted): the batch has left the log, so Undo goes away.
     expect(digestUndoState(r, [])).toBeNull();
@@ -366,19 +365,19 @@ describe("store parsing and retention", () => {
 
 describe("views", () => {
   test("buildDigestView merges live state, outcomes, and undo", () => {
-    const r = withMove(
-      record([
+    const r: DigestRecord = {
+      ...record([
         rec(1, "https://www.a.test/x", { fate: "track" }),
         rec(2, "https://b.test/"),
         rec(3, "https://c.test/", { observed: { open: false }, anchor: undefined }),
       ]),
-      {
+      top: {
         startedAt: 1,
         at: 2,
         outcomes: [{ index: 0, outcome: "moved" }],
         from: [{ tabId: 1, windowId: 1, index: 4 }],
       },
-    );
+    };
     const view = buildDigestView(
       r,
       [tab(1, "https://a.test/x", { favIconUrl: "https://a.test/f.ico", pinned: true })],
@@ -455,17 +454,6 @@ describe("views", () => {
       ["ambiguous", false],
       ["ambiguous", false],
     ]);
-  });
-
-  test("a 0.5.0 Keep record is dropped on parse, the digest kept", () => {
-    const r = record([rec(1, "https://a.test/")]);
-    const legacy = {
-      ...r,
-      keep: { startedAt: 1, outcomes: [{ index: 0, outcome: "grouped" }] },
-    };
-    const parsed = parseDigestStore({ v: DIGEST_STORE_VERSION, digests: [legacy] });
-    expect(parsed.digests).toHaveLength(1);
-    expect("keep" in (parsed.digests[0] ?? {})).toBe(false);
   });
 
   test("summary and the popup's freshness rule", () => {

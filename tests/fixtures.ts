@@ -43,12 +43,10 @@ export function liveTab(id: number, url: string, extra: Partial<LiveTab> = {}): 
     id,
     url,
     windowId: 1,
-    index: 0,
     incognito: false,
     pinned: false,
     active: false,
     hidden: false,
-    discarded: false,
     ...extra,
   };
 }

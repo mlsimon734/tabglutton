@@ -12,7 +12,6 @@ import {
   asRecord,
   DIGEST_FATES,
   DIGEST_ROUTE_FAILURES,
-  digestCounts,
   digestTopicProblem,
   DIGEST_UNREADABLE,
   fateHasLine,
@@ -25,6 +24,7 @@ import {
   type DigestLineOutcome,
   type DigestLineResult,
   type DigestMirrorState,
+  toHex,
   type DigestNoteItem,
   type DigestNoteSource,
   type DigestReportParams,
@@ -38,8 +38,6 @@ import type { TabPosition } from "./move-to-top.js";
 import { displayUrl, normalizeUrl, type NormalizeOpts } from "./normalize.js";
 import { factsFor, type PageFacts } from "./page-facts.js";
 import type { UndoBatch } from "./undo-log.js";
-
-export { digestCounts };
 
 export const DIGESTS_KEY = "digests";
 /**
@@ -70,9 +68,6 @@ export interface DigestUserLine {
 export interface DigestObserved {
   /** The named tab was open, on the item's page. */
   open: boolean;
-  lastAccessed?: number;
-  discarded?: boolean;
-  pinned?: boolean;
 }
 
 export interface DigestItemRecord extends DigestNoteItem {
@@ -106,20 +101,22 @@ export interface DigestItemRecord extends DigestNoteItem {
  * What one action did to one item. `moved`/`closed` are successes; the rest
  * say why an item was left alone, and every one of them leaves the tab as it was.
  */
-export type DigestItemOutcome =
-  | "moved"
-  | "closed"
-  | "pinned"
-  | "active"
-  | "hidden"
-  | "in-group"
-  | "gone"
-  | "ambiguous"
-  | "changed"
-  | "failed"
-  | "no-line"
-  | "line-failed"
-  | "not-saved";
+export const DIGEST_ITEM_OUTCOMES = [
+  "moved",
+  "closed",
+  "pinned",
+  "active",
+  "hidden",
+  "in-group",
+  "gone",
+  "ambiguous",
+  "changed",
+  "failed",
+  "no-line",
+  "line-failed",
+  "not-saved",
+] as const;
+export type DigestItemOutcome = (typeof DIGEST_ITEM_OUTCOMES)[number];
 
 /**
  * Why a row's route holds it open whatever its tab is doing: a `note` or `read`
@@ -439,12 +436,10 @@ export interface LiveTab {
   id: number;
   url: string;
   windowId: number;
-  index: number;
   incognito: boolean;
   pinned: boolean;
   active: boolean;
   hidden: boolean;
-  discarded: boolean;
   /** In a tab group. Moving it to the top would take it out of its group. */
   grouped?: boolean;
   lastAccessed?: number;
@@ -564,12 +559,7 @@ export function observeReport(
       ...claims,
       tabIdHint: tabId,
       anchor: { windowId: tab.windowId, incognito: tab.incognito },
-      observed: {
-        open: true,
-        ...(seen !== undefined && seen > 0 ? { lastAccessed: seen } : {}),
-        ...(tab.discarded ? { discarded: true } : {}),
-        ...(tab.pinned ? { pinned: true } : {}),
-      },
+      observed: { open: true },
     };
   });
   return {
@@ -602,7 +592,10 @@ export interface DigestPlan {
  * Firefox-hidden tabs are not moved, which is unmeasured; a tab in a tab group
  * is not moved, because moving it out of the group's span ungroups it.
  */
-export function exclusionFor(tab: LiveTab, action: DigestAction): DigestItemOutcome | null {
+export function exclusionFor(
+  tab: Pick<LiveTab, "pinned" | "active" | "hidden" | "grouped">,
+  action: DigestAction,
+): DigestItemOutcome | null {
   if (tab.pinned) return "pinned";
   if (action === "close" && tab.active) return "active";
   if (action === "top" && tab.hidden) return "hidden";
@@ -696,7 +689,6 @@ export interface DigestUndoState {
   fate: DigestFate;
   /** Entries of the batch the undo log still holds, so Undo can still reopen. */
   restorable: number;
-  closedAt: number;
 }
 
 /** The newest close batch that still has anything to reopen, or null. */
@@ -711,7 +703,6 @@ export function digestUndoState(
         batchId: batch.id,
         fate: close.fate ?? "close",
         restorable: batch.entries.length,
-        closedAt: batch.closedAt,
       };
     }
   }
@@ -738,11 +729,6 @@ export function withClose(record: DigestRecord, entry: DigestActionRecord): Dige
     closes.splice(drop, 1);
   }
   return { ...record, closes };
-}
-
-/** Record a Move to top. Only the latest is kept: its Undo is the only one offered. */
-export function withMove(record: DigestRecord, entry: DigestMoveRecord): DigestRecord {
-  return { ...record, top: entry };
 }
 
 /** How many tabs the latest Move to top can still put back, or null. */
@@ -772,10 +758,7 @@ function canonical(value: unknown): unknown {
 export async function digestId(params: DigestReportParams): Promise<string> {
   const { reporter: _reporter, ...content } = params;
   const bytes = new TextEncoder().encode(JSON.stringify(canonical(content)));
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, "0"))
-    .join("")
-    .slice(0, 32);
+  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).slice(0, 32);
 }
 
 /** Newest first, capped. */
@@ -813,22 +796,6 @@ const optStr = (v: unknown): boolean => v === undefined || isStr(v);
 const optNum = (v: unknown): boolean => v === undefined || isNum(v);
 const isFate = (v: unknown): v is DigestFate =>
   isStr(v) && (DIGEST_FATES as readonly string[]).includes(v);
-const OUTCOMES: ReadonlySet<string> = new Set([
-  "moved",
-  "closed",
-  "pinned",
-  "active",
-  "hidden",
-  "in-group",
-  "gone",
-  "ambiguous",
-  "changed",
-  "failed",
-  "no-line",
-  "line-failed",
-  "not-saved",
-]);
-
 const isRouteFailure = (v: unknown): v is DigestRouteFailure =>
   isStr(v) && (DIGEST_ROUTE_FAILURES as readonly string[]).includes(v);
 
@@ -894,7 +861,6 @@ function isItem(value: unknown): value is DigestItemRecord {
     (o.lineTried === undefined || (Array.isArray(o.lineTried) && o.lineTried.every(isLine))) &&
     observed !== null &&
     typeof observed.open === "boolean" &&
-    optNum(observed.lastAccessed) &&
     (o.anchor === undefined ||
       (anchor !== null && isNum(anchor.windowId) && typeof anchor.incognito === "boolean"))
   );
@@ -913,7 +879,11 @@ function isAction(value: unknown): value is DigestActionRecord {
     Array.isArray(o.outcomes) &&
     o.outcomes.every((x) => {
       const r = asRecord(x);
-      return r !== null && isNum(r.index) && isStr(r.outcome) && OUTCOMES.has(r.outcome);
+      return (
+        r !== null &&
+        isNum(r.index) &&
+        (DIGEST_ITEM_OUTCOMES as readonly unknown[]).includes(r.outcome)
+      );
     })
   );
 }
@@ -1055,17 +1025,10 @@ export function parseDigestStore(raw: unknown): {
   }
   const stored = Array.isArray(obj.digests) ? obj.digests : [];
   const routed = obj.v === 1 ? stored.map(migrateV1Record) : stored;
-  const list = (obj.v === DIGEST_STORE_VERSION ? routed : routed.map(migrateReadwise)).filter(
+  const digests = (obj.v === DIGEST_STORE_VERSION ? routed : routed.map(migrateReadwise)).filter(
     isRecord,
   );
-  // 0.5.0's Keep in a group left a `keep` record; there is nothing to undo or
-  // show from it now, so it is dropped rather than carried along.
-  const current = list.map((d) => {
-    if (!("keep" in d)) return d;
-    const { keep: _legacy, ...rest } = d as DigestRecord & { keep?: unknown };
-    return rest;
-  });
-  return { digests: retainDigests(current) };
+  return { digests: retainDigests(digests) };
 }
 
 // --- views ------------------------------------------------------------------------
@@ -1126,7 +1089,6 @@ export interface DigestItemView {
   pinned: boolean;
   active: boolean;
   hidden: boolean;
-  discarded: boolean;
   grouped: boolean;
   favIconUrl?: string;
   /** The named tab was not open on this page when the report arrived. */
@@ -1311,7 +1273,6 @@ export function buildDigestView(
       pinned: tab?.pinned ?? false,
       active: tab?.active ?? false,
       hidden: tab?.hidden ?? false,
-      discarded: tab?.discarded ?? false,
       grouped: tab?.grouped ?? false,
       ...(favIconUrl ? { favIconUrl } : {}),
       unmatchedAtReport: !item.observed.open,
