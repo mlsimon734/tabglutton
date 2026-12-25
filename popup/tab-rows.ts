@@ -8,7 +8,8 @@ import type { ClipFailure, PopupTab } from "../src/background.js";
 import { clipMarkFor } from "../src/clip-memory.js";
 import { pickRule } from "../src/site-rules.js";
 import type { Settings } from "../src/storage.js";
-import { ageLabel, ageWords, tabIdleMs } from "./backlog.js";
+import { ageLabel, ageWords, plural, tabIdleMs } from "./backlog.js";
+import { button, el } from "./dom.js";
 import {
   clipMarkLabel,
   clipMarkTitle,
@@ -55,10 +56,9 @@ export function selectableTabs(group: TabGroup): PopupTab[] {
 }
 
 /**
- * Two labels, never more: the button used to cycle through four ("Select",
- * "Select rest", "Select all 4", "Deselect"), and since its width followed its
- * label the count beside it jumped on every press. Anything less than the
- * whole offer reads as Select, which completes it.
+ * Two labels, never more: the button's width follows its label, so each extra
+ * one makes the count beside it jump. Anything less than the whole offer reads
+ * as Select, which completes it.
  */
 export function groupSelectLabel(group: TabGroup, selected: ReadonlySet<number>): string {
   const all = selectableTabs(group).every((t) => selected.has(t.id));
@@ -127,6 +127,18 @@ export function ageTitle(tab: PopupTab, now: number): string {
   return lines.join("\n");
 }
 
+/** The page's icon, or its host's initial. */
+export function favicon(tab: PopupTab, host: string): HTMLSpanElement {
+  const fav = el("span", "favicon");
+  if (tab.favIconUrl) {
+    fav.style.backgroundImage = `url("${tab.favIconUrl}")`;
+  } else {
+    fav.classList.add("fallback");
+    fav.textContent = hostInitial(host);
+  }
+  fav.setAttribute("aria-hidden", "true");
+  return fav;
+}
 function renderMarks(tab: PopupTab, group: TabGroup, host: RowHost): HTMLSpanElement {
   const marks: HTMLElement[] = [];
 
@@ -135,26 +147,21 @@ function renderMarks(tab: PopupTab, group: TabGroup, host: RowHost): HTMLSpanEle
   const rule = host.settings && tab.url ? pickRule(tab.url, host.settings.siteRules) : null;
   if (rule && rule.disposition !== "devour") {
     const mark = ruleMark(rule.disposition);
-    const pill = document.createElement("span");
-    pill.className = `rule-pill rule-${rule.disposition}`;
-    pill.textContent = mark.label;
+    const pill = el("span", `rule-pill rule-${rule.disposition}`, mark.label);
     pill.title = mark.title;
     marks.push(pill);
   }
 
   if (group.kind === "duplicate" && tab.id === group.keeperId) {
-    const keep = document.createElement("span");
-    keep.className = "keep-pill";
-    keep.textContent = "keep";
+    const keep = el("span", "keep-pill", "keep");
     keep.title =
       "Dedup keeps this copy: a pinned one first, then the one you are on, then one without tracking params, then the most recently used";
     marks.push(keep);
   }
 
   if (tab.clipped) {
-    const clipped = document.createElement("span");
-    clipped.className = `clip-pill ${clipMarkFor(tab.clipped)}`;
-    clipped.textContent = clipMarkLabel(tab.clipped);
+    const mark = clipMarkFor(tab.clipped);
+    const clipped = el("span", `clip-pill ${mark}`, clipMarkLabel(tab.clipped));
     clipped.title = clipMarkTitle(tab.clipped);
     marks.push(clipped);
   }
@@ -162,8 +169,7 @@ function renderMarks(tab: PopupTab, group: TabGroup, host: RowHost): HTMLSpanEle
   marks.push(...(host.marks?.(tab) ?? []));
 
   if (tab.pinned) {
-    const pin = document.createElement("span");
-    pin.className = "pin-icon";
+    const pin = el("span", "pin-icon");
     pin.title = "Pinned tab";
     pin.append(makePinIcon());
     marks.push(pin);
@@ -171,20 +177,14 @@ function renderMarks(tab: PopupTab, group: TabGroup, host: RowHost): HTMLSpanEle
 
   // Always present, so the age and action columns hold their place on every
   // row and the marks line up against them.
-  const wrap = document.createElement("span");
-  wrap.className = "tab-marks";
+  const wrap = el("span", "tab-marks");
   wrap.append(...marks);
   return wrap;
 }
 
 function renderAge(tab: PopupTab, now: number): HTMLSpanElement {
-  const cell = document.createElement("span");
-  cell.className = "tab-age";
-  if (tab.discarded) {
-    const dot = document.createElement("span");
-    dot.className = "unloaded-dot";
-    cell.append(dot);
-  }
+  const cell = el("span", "tab-age");
+  if (tab.discarded) cell.append(el("span", "unloaded-dot"));
   const idle = tabIdleMs(tab, now);
   if (idle !== null) cell.append(ageLabel(idle));
   const title = ageTitle(tab, now);
@@ -199,8 +199,7 @@ function renderTab(tab: PopupTab, group: TabGroup, host: RowHost): HTMLLIElement
   const keeper = group.kind === "duplicate" && tab.id === group.keeperId;
   const name = tabTitle(tab);
 
-  const row = document.createElement("li");
-  row.className = "tab";
+  const row = el("li", "tab");
   row.dataset.tabId = String(tab.id);
   if (tab.discarded) row.classList.add("is-unloaded");
   if (tab.id === host.focusedTabId) row.classList.add("focused");
@@ -210,7 +209,7 @@ function renderTab(tab: PopupTab, group: TabGroup, host: RowHost): HTMLLIElement
   row.tabIndex = -1;
   row.setAttribute("aria-label", rowLabel(tab, { now: host.now, selected, keeper }));
 
-  const checkbox = document.createElement("input");
+  const checkbox = el("input");
   checkbox.type = "checkbox";
   checkbox.checked = selected;
   checkbox.tabIndex = -1;
@@ -218,36 +217,14 @@ function renderTab(tab: PopupTab, group: TabGroup, host: RowHost): HTMLLIElement
   checkbox.setAttribute("aria-label", `Select ${name}`);
   checkbox.addEventListener("click", (e) => host.toggle(tab, checkbox.checked, e.shiftKey));
 
-  const fav = document.createElement("span");
-  fav.className = "favicon";
-  if (tab.favIconUrl) {
-    fav.style.backgroundImage = `url("${tab.favIconUrl}")`;
-  } else {
-    fav.classList.add("fallback");
-    fav.textContent = hostInitial(group.host);
-  }
-  fav.setAttribute("aria-hidden", "true");
-
-  const body = document.createElement("div");
-  body.className = "tab-body";
-  const title = document.createElement("span");
-  title.className = "tab-title";
-  title.textContent = name;
-  const meta = document.createElement("span");
-  meta.className = "tab-meta";
-  meta.textContent = tab.url ?? "";
-  body.append(title, meta);
+  const body = el("div", "tab-body");
+  body.append(el("span", "tab-title", name), el("span", "tab-meta", tab.url ?? ""));
   body.title = `${name}\n${host.activateTitle}`;
   body.addEventListener("click", () => host.activate(tab));
 
-  const actions = document.createElement("div");
-  actions.className = "tab-actions";
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "icon danger";
+  const actions = el("div", "tab-actions");
+  const closeBtn = button("icon danger", "✕", "Close this tab");
   closeBtn.tabIndex = -1;
-  closeBtn.textContent = "✕";
-  closeBtn.title = "Close this tab";
   closeBtn.setAttribute("aria-label", `Close ${name}`);
   closeBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -259,40 +236,39 @@ function renderTab(tab: PopupTab, group: TabGroup, host: RowHost): HTMLLIElement
   }
   actions.append(closeBtn);
 
-  row.append(checkbox, fav, body, renderMarks(tab, group, host), renderAge(tab, host.now), actions);
+  row.append(
+    checkbox,
+    favicon(tab, group.host),
+    body,
+    renderMarks(tab, group, host),
+    renderAge(tab, host.now),
+    actions,
+  );
   return row;
 }
 
 function renderGroup(group: TabGroup, host: RowHost): HTMLLIElement {
   const dup = group.kind === "duplicate";
   const single = !dup && group.tabs.length === 1;
-  const li = document.createElement("li");
-  li.className = dup ? "group group-dup" : single ? "group group-single" : "group";
+  const li = el("li", dup ? "group group-dup" : single ? "group group-single" : "group");
 
-  const header = document.createElement("div");
-  header.className = "group-header";
-  const hostEl = document.createElement("span");
-  hostEl.className = dup ? "group-host group-key" : "group-host";
-  hostEl.textContent = group.label;
+  const header = el("div", "group-header");
+  const hostEl = el("span", dup ? "group-host group-key" : "group-host", group.label);
   if (dup) hostEl.title = group.label;
   header.append(hostEl);
 
   // A lone tab's header is only its host: a count of 1 and a Select for one
   // row were two more controls than the row itself has.
   if (!single) {
-    const countEl = document.createElement("span");
-    countEl.className = "group-count";
-    countEl.textContent = dup ? `×${group.tabs.length}` : `${group.tabs.length}`;
-
+    const size = `${dup ? "×" : ""}${group.tabs.length}`;
     const offer = selectableTabs(group).map((t) => t.id);
     const label = groupSelectLabel(group, host.selected);
-    const selectBtn = document.createElement("button");
-    selectBtn.type = "button";
-    selectBtn.className = `select-toggle quiet${label === "Deselect" ? " all" : ""}`;
-    selectBtn.textContent = label;
+    const selectBtn = button(
+      `select-toggle quiet${label === "Deselect" ? " all" : ""}`,
+      label,
+      dup && label !== "Deselect" ? "Select every copy but the one Dedup keeps" : "",
+    );
     selectBtn.setAttribute("aria-label", `${label} — ${group.label}`);
-    selectBtn.title =
-      dup && label !== "Deselect" ? "Select every copy but the one Dedup keeps" : "";
     selectBtn.addEventListener("click", () =>
       // Deselect clears the whole group, a keeper ticked by hand included —
       // that is the selection the button claims to clear.
@@ -303,11 +279,10 @@ function renderGroup(group: TabGroup, host: RowHost): HTMLLIElement {
           )
         : host.setSelection(offer, true),
     );
-    header.append(countEl, selectBtn);
+    header.append(el("span", "group-count", size), selectBtn);
   }
 
-  const tabsEl = document.createElement("ul");
-  tabsEl.className = "tabs";
+  const tabsEl = el("ul", "tabs");
   tabsEl.setAttribute("aria-label", group.label);
   for (const tab of group.tabs) tabsEl.append(renderTab(tab, group, host));
   li.append(header, tabsEl);
@@ -316,41 +291,31 @@ function renderGroup(group: TabGroup, host: RowHost): HTMLLIElement {
 
 /** The "Duplicates" / "Everything else" rules that separate the two sections. */
 function renderSectionHead(title: string, dups: TabGroup[] | null, host: RowHost): HTMLLIElement {
-  const li = document.createElement("li");
-  li.className = "section-head";
-  const titleEl = document.createElement("span");
-  titleEl.className = "section-title";
-  titleEl.textContent = title;
-  li.append(titleEl);
+  const li = el("li", "section-head");
+  li.append(el("span", "section-title", title));
   if (!dups) return li;
 
   const extras = extraTabIds(dups);
-  const noteEl = document.createElement("span");
-  noteEl.className = "section-note";
-  noteEl.textContent = `${extras.length} extra ${extras.length === 1 ? "tab" : "tabs"} · ${dups.length} ${dups.length === 1 ? "set" : "sets"}`;
+  const note = `${plural(extras.length, "extra tab")} · ${plural(dups.length, "set")}`;
 
   const allSelected = extras.every((id) => host.selected.has(id));
-  const selectBtn = document.createElement("button");
-  selectBtn.type = "button";
-  selectBtn.className = "select-toggle quiet";
-  selectBtn.textContent = allSelected ? "Deselect" : `Select ${extras.length}`;
-  selectBtn.title = "Every copy Dedup would close, across all sets";
+  const selectBtn = button(
+    "select-toggle quiet",
+    allSelected ? "Deselect" : `Select ${extras.length}`,
+    "Every copy Dedup would close, across all sets",
+  );
   selectBtn.addEventListener("click", () => host.setSelection(extras, !allSelected));
-  li.append(noteEl, selectBtn);
+  li.append(el("span", "section-note", note), selectBtn);
   const dedup = host.dedup;
   if (dedup && dedup.count > 0) {
     // Default weight, never the fill: the surface's one primary is elsewhere.
-    const dedupBtn = document.createElement("button");
-    dedupBtn.type = "button";
-    dedupBtn.className = "section-dedup";
-    dedupBtn.title = `Close ${dedup.count} duplicate ${dedup.count === 1 ? "tab" : "tabs"}, keeping one copy of each (⇧D)`;
+    const dedupBtn = button(
+      "section-dedup",
+      "",
+      `Close ${plural(dedup.count, "duplicate tab")}, keeping one copy of each (⇧D)`,
+    );
     dedupBtn.setAttribute("aria-keyshortcuts", "Shift+D");
-    const label = document.createElement("span");
-    label.textContent = "Dedup";
-    const badge = document.createElement("span");
-    badge.className = "count-badge";
-    badge.textContent = String(dedup.count);
-    dedupBtn.append(label, badge);
+    dedupBtn.append(el("span", "", "Dedup"), el("span", "count-badge", String(dedup.count)));
     dedupBtn.addEventListener("click", () => dedup.run());
     li.append(dedupBtn);
   }
@@ -424,11 +389,7 @@ export function focusRow(list: HTMLElement, tabId: number, scroll: boolean): voi
  * From nothing focused, the first row (or the last going up); a focused row
  * that has gone restarts from the top.
  */
-export function stepFocus(
-  ids: readonly number[],
-  current: number | null,
-  delta: number,
-): number | null {
+export function stepFocus<K>(ids: readonly K[], current: K | null, delta: number): K | null {
   if (!ids.length) return null;
   const idx = current === null ? -1 : ids.indexOf(current);
   if (idx === -1) return ids[delta >= 0 ? 0 : ids.length - 1] ?? null;
@@ -489,11 +450,8 @@ export function focusAfterClose(
   closed: readonly number[],
 ): number | null {
   if (current === null || !closed.includes(current)) return current;
-  const gone = new Set(closed);
-  const idx = ids.indexOf(current);
-  for (let i = idx + 1; i < ids.length; i++) if (!gone.has(ids[i]!)) return ids[i]!;
-  for (let i = idx - 1; i >= 0; i--) if (!gone.has(ids[i]!)) return ids[i]!;
-  return null;
+  const left = ids.filter((id) => !closed.includes(id));
+  return focusSurvivor(ids, left, current, true);
 }
 
 /* ---------- Devour failures ---------- */
@@ -504,21 +462,14 @@ export function renderFailureRows(
   retry: (tabIds: number[]) => void,
 ): HTMLLIElement[] {
   return failures.map((f) => {
-    const li = document.createElement("li");
-    li.className = "devour-failures-row";
-    const title = document.createElement("span");
-    title.className = "devour-failures-title-text";
-    title.textContent = f.title.trim() || f.url.trim() || `Tab ${f.tabId}`;
+    const li = el("li", "devour-failures-row");
+    const name = f.title.trim() || f.url.trim() || `Tab ${f.tabId}`;
+    const title = el("span", "devour-failures-title-text", name);
     if (f.url) title.title = f.url;
-    const reason = document.createElement("span");
-    reason.className = "reason-text";
-    reason.textContent = reasonLabel(f.reason);
+    const reason = el("span", "reason-text", reasonLabel(f.reason));
     const detail = f.detail?.trim();
     reason.title = detail ? `${reason.textContent}\n${detail}` : reason.textContent;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "retry";
-    btn.textContent = "Retry";
+    const btn = button("retry", "Retry");
     btn.disabled = clipping;
     btn.addEventListener("click", () => retry([f.tabId]));
     li.append(title, reason, btn);

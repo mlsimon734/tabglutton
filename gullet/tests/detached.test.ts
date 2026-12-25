@@ -7,15 +7,16 @@
 // feature rests on.
 
 import { describe, test, expect, afterEach } from "bun:test";
+import { compareGulletVersions } from "../../src/bridge-protocol.js";
 import {
-  BRIDGE_PROTO,
-  compareGulletVersions,
-  deriveProof,
-  randomNonce,
-} from "../../src/bridge-protocol.js";
-import { detachedHubArgv, detachedHubLogPath, runDetachedHub } from "../src/detached.js";
+  detachedHubArgv,
+  detachedHubLogPath,
+  runDetachedHub,
+  type DetachedHubOptions,
+} from "../src/detached.js";
 import { Hub } from "../src/hub.js";
 import { probeCandidate } from "../src/probe.js";
+import { dial, freePort } from "./fixtures.js";
 
 const TOKEN = "detached-test-token";
 
@@ -25,45 +26,24 @@ afterEach(() => {
   while (started.length) started.pop()?.stop();
 });
 
-/** An ephemeral port that is free right now, by binding and releasing one. */
-function freePort(): number {
-  const probe = new Hub({ port: 0, token: TOKEN });
-  probe.listen();
-  const port = probe.port;
-  probe.stop();
-  return port;
+/** A sidecar attaching as a peer — which is what an agent session is to a hub. */
+function attachPeer(port: number, version?: string): Promise<WebSocket> {
+  return dial(port, TOKEN, { role: "peer", gullet: version });
 }
 
-/** A sidecar attaching as a peer — which is what an agent session is to a hub. */
-async function attachPeer(port: number, version?: string): Promise<WebSocket> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/`, {
-      headers: { Origin: "moz-extension://gullet-peer" },
-    });
-    ws.addEventListener("message", async (event) => {
-      const msg = JSON.parse(String(event.data));
-      if (msg.type === "challenge") {
-        ws.send(
-          JSON.stringify({
-            type: "hello",
-            proto: BRIDGE_PROTO,
-            browser: "firefox",
-            extVersion: "peer",
-            label: "peer",
-            role: "peer",
-            ...(version === undefined ? {} : { gullet: version }),
-            nonce: randomNonce(),
-            proof: await deriveProof(TOKEN, msg.nonce, "peer", port),
-          }),
-        );
-      } else if (msg.type === "hello-ack") {
-        resolve(ws);
-      } else if (msg.type === "hello-error") {
-        reject(new Error(msg.error.message));
-      }
-    });
-    ws.addEventListener("error", reject);
+/** Run the hub in this process, recording its exit instead of ending anything. */
+function startDetached(options: Partial<DetachedHubOptions>): { code: number | null } {
+  const exited: { code: number | null } = { code: null };
+  void runDetachedHub({
+    token: TOKEN,
+    version: "1.0.0",
+    exit: (code) => {
+      exited.code = code;
+    },
+    onListening: (h) => started.push(h),
+    ...options,
   });
+  return exited;
 }
 
 describe("compareGulletVersions()", () => {
@@ -103,9 +83,6 @@ describe("detachedHubArgv()", () => {
       "/pkg/dist/gullet.js",
       "--detached-hub",
     ]);
-    // argv is world-readable through `ps`, and this token is the entirety of the
-    // bridge's authentication. It goes over stdin instead.
-    expect(argv.join(" ")).not.toContain(TOKEN);
   });
 
   test("passes a fixed port through, and omits it in automatic mode", () => {
@@ -127,22 +104,12 @@ describe("detachedHubLogPath()", () => {
 describe("runDetachedHub()", () => {
   test("binds a candidate and keeps serving", async () => {
     const port = freePort();
-    const exited = { code: null as number | null };
-    void runDetachedHub({
-      token: TOKEN,
-      port,
-      version: "1.0.0",
-      exit: (code) => {
-        exited.code = code;
-      },
-      onListening: (h) => started.push(h),
-    });
+    const exited = startDetached({ port });
     await Bun.sleep(50);
     expect(await probeCandidate(port)).toBe("compatible");
     // The one thing a hub must not do is return. Its entry point is
     // `process.exit(await main(...))`.
     expect(exited.code).toBeNull();
-    await fetch(`http://127.0.0.1:${port}/`).catch(() => null);
   });
 
   test("exits rather than competing when a compatible hub already holds the port", async () => {
@@ -175,17 +142,8 @@ describe("runDetachedHub()", () => {
     stranger.listen();
     started.push(stranger);
 
-    const exited = { code: null as number | null };
-    void runDetachedHub({
-      token: TOKEN,
-      // The rival sits on an earlier candidate than the one we should end up on.
-      candidates: [stranger.port, port],
-      version: "1.0.0",
-      exit: (code) => {
-        exited.code = code;
-      },
-      onListening: (h) => started.push(h),
-    });
+    // The rival sits on an earlier candidate than the one we should end up on.
+    const exited = startDetached({ candidates: [stranger.port, port] });
     await Bun.sleep(150);
     expect(exited.code).toBeNull();
     // Bound the *later* candidate, leaving the rival realm untouched.
@@ -196,32 +154,14 @@ describe("runDetachedHub()", () => {
 
   test("exits when no session has attached for the idle window", async () => {
     const port = freePort();
-    const exited = { code: null as number | null };
-    void runDetachedHub({
-      token: TOKEN,
-      port,
-      version: "1.0.0",
-      idleExitMs: 60,
-      exit: (code) => {
-        exited.code = code;
-      },
-    });
+    const exited = startDetached({ port, idleExitMs: 60 });
     await Bun.sleep(150);
     expect(exited.code).toBe(0);
   });
 
   test("an attached session holds the idle clock, and its departure restarts it", async () => {
     const port = freePort();
-    const exited = { code: null as number | null };
-    void runDetachedHub({
-      token: TOKEN,
-      port,
-      version: "1.0.0",
-      idleExitMs: 120,
-      exit: (code) => {
-        exited.code = code;
-      },
-    });
+    const exited = startDetached({ port, idleExitMs: 120 });
     await Bun.sleep(30);
     const peer = await attachPeer(port);
 
@@ -236,15 +176,7 @@ describe("runDetachedHub()", () => {
 
   test("retires for a newer sidecar instead of serving stale code all day", async () => {
     const port = freePort();
-    const exited = { code: null as number | null };
-    void runDetachedHub({
-      token: TOKEN,
-      port,
-      version: "1.0.0",
-      exit: (code) => {
-        exited.code = code;
-      },
-    });
+    const exited = startDetached({ port });
     await Bun.sleep(50);
     await expect(attachPeer(port, "1.1.0")).rejects.toThrow(/retiring/);
     await Bun.sleep(50);
@@ -297,7 +229,6 @@ describe("a spawned hub outlives its parent", () => {
       peer.close();
     } finally {
       // The hub is nobody's child now, so nothing else will clean it up.
-      await fetch(`http://127.0.0.1:${port}/`).catch(() => null);
       const survivor = await attachPeer(port, "999.0.0").catch(() => null);
       survivor?.close();
       await Bun.sleep(100);

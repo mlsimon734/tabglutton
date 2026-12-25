@@ -26,17 +26,11 @@ import type { TabReadResult } from "./bridge-protocol.js";
 import {
   citationFromSnapshot,
   parseCitationSnapshot,
+  type CitationSnapshot,
   type ZoteroCreator,
   type ZoteroItemData,
 } from "./zotero-item.js";
 const MAX_META_ENTRIES = 400;
-
-/** What the reader hands back: the raw shape `readCitationSnapshot` returns in the tab. */
-export interface RawCitationSnapshot {
-  url: string;
-  meta: Array<[string, string]>;
-  abstract?: string;
-}
 
 /**
  * The citation tags in a page's HTML, as `readCitationSnapshot` would have read
@@ -45,7 +39,7 @@ export interface RawCitationSnapshot {
  * carries one. `url` is the address the page was fetched from after redirects,
  * so the item's URL is the abstract page and not the PDF.
  */
-export function citationSnapshotFromHtml(html: string, url: string): RawCitationSnapshot {
+export function citationSnapshotFromHtml(html: string, url: string): CitationSnapshot {
   // Script bodies and comments can hold strings that look like tags; neither
   // is markup the browser would have read as one.
   const text = html
@@ -148,9 +142,7 @@ function bodyAbstract(html: string): string | undefined {
 }
 
 function pageTitle(html: string): string {
-  const title = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(
-    html.slice(0, MAX_SOURCE_RESPONSE_BYTES),
-  );
+  const title = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html);
   return decodeEntities(title?.[1] ?? "");
 }
 

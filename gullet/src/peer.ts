@@ -9,11 +9,9 @@ import {
   BRIDGE_CONNECT_WAIT_MS,
   BRIDGE_HANDSHAKE_TIMEOUT_MS,
   BRIDGE_PROTO,
-  BRIDGE_REQUEST_TIMEOUT_MS,
   bridgeRequestTimeoutMs,
   BridgeRequestError,
   deriveProof,
-  errorMessage,
   parseMessage,
   proofsMatch,
   randomNonce,
@@ -41,16 +39,6 @@ interface Pending {
  */
 const PEER_RPC_SLACK_MS = 5_000;
 
-function peerDeadlineMs(body: Omit<PeerRequestMessage, "type" | "id">): number {
-  const inner =
-    body.op === "connections"
-      ? BRIDGE_CONNECT_WAIT_MS
-      : body.method
-        ? bridgeRequestTimeoutMs(body.method)
-        : BRIDGE_REQUEST_TIMEOUT_MS;
-  return inner + PEER_RPC_SLACK_MS;
-}
-
 export interface PeerOptions {
   port: number;
   token: string;
@@ -60,10 +48,8 @@ export interface PeerOptions {
    */
   version: string;
   /**
-   * `"probe"` completes the same mutual proof and is then done: it answers "is
-   * this hub in my token realm?" without being counted as a session. Used by the
-   * detached hub's own election, which must be able to ask that question without
-   * flapping the browser's keepalive entitlement or resetting a hub's idle clock.
+   * `"probe"` proves the same token and is then done, never counted as a session.
+   * See `realmAt` in detached.ts.
    */
   role?: "peer" | "probe";
   /** The hub went away. The supervisor uses this to start a re-election. */
@@ -101,19 +87,12 @@ export class PeerClient {
         BRIDGE_HANDSHAKE_TIMEOUT_MS,
       );
 
-      let socket: WebSocket;
-      try {
-        socket = new WebSocket(`ws://127.0.0.1:${this.options.port}/`, {
-          // The hub only upgrades extension origins — the check that keeps a web
-          // page from opening this socket. A peer is not a page and cannot be
-          // one, so it presents an extension origin to pass the same gate.
-          headers: { Origin: "moz-extension://gullet-peer" },
-        });
-      } catch (err) {
-        finish(err);
-        return;
-      }
-      this.socket = socket;
+      const socket = (this.socket = new WebSocket(`ws://127.0.0.1:${this.options.port}/`, {
+        // The hub only upgrades extension origins — the check that keeps a web
+        // page from opening this socket. A peer is not a page and cannot be
+        // one, so it presents an extension origin to pass the same gate.
+        headers: { Origin: "moz-extension://gullet-peer" },
+      }));
 
       socket.addEventListener("message", (event) => {
         void this.onMessage(String(event.data), finish);
@@ -199,14 +178,15 @@ export class PeerClient {
   }
 
   connections(): Promise<ConnectionSummary[]> {
-    return this.call({ op: "connections" }) as Promise<ConnectionSummary[]>;
+    return this.call({ op: "connections" }, BRIDGE_CONNECT_WAIT_MS) as Promise<ConnectionSummary[]>;
   }
 
   request(connectionId: string, method: BridgeWireMethod, params: unknown): Promise<unknown> {
-    return this.call({ op: "call", connectionId, method, params });
+    const body = { op: "call" as const, connectionId, method, params };
+    return this.call(body, bridgeRequestTimeoutMs(method));
   }
 
-  private call(body: Omit<PeerRequestMessage, "type" | "id">): Promise<unknown> {
+  private call(body: Omit<PeerRequestMessage, "type" | "id">, innerMs: number): Promise<unknown> {
     const socket = this.socket;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       return Promise.reject(new BridgeRequestError("no-connection", "The hub sidecar is gone."));
@@ -216,15 +196,9 @@ export class PeerClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new BridgeRequestError("timeout", `Hub did not answer ${body.op}.`));
-      }, peerDeadlineMs(body));
+      }, innerMs + PEER_RPC_SLACK_MS);
       this.pending.set(id, { resolve, reject, timer });
-      try {
-        socket.send(JSON.stringify({ type: "peer-request", id, ...body }));
-      } catch (err) {
-        this.pending.delete(id);
-        clearTimeout(timer);
-        reject(new BridgeRequestError("no-connection", errorMessage(err)));
-      }
+      socket.send(JSON.stringify({ type: "peer-request", id, ...body }));
     });
   }
 

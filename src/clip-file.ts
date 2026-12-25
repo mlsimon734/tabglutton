@@ -57,20 +57,26 @@ export function clipDownloadPath(
 }
 
 /**
- * The note as a `data:` URL. `btoa` reads its argument as Latin-1, so the text
- * is encoded to UTF-8 bytes first — without that step every clip containing a
- * non-ASCII character throws rather than writing a mangled note. Chunked
- * because `String.fromCharCode(...bytes)` overflows the argument list on a
- * long article.
+/**
+ * Chunked because `String.fromCharCode(...bytes)` overflows the argument list on
+ * a long article.
  */
-export function markdownDataUrl(markdown: string): string {
-  const bytes = new TextEncoder().encode(markdown);
+export function bytesToBase64(bytes: Uint8Array): string {
   const CHUNK = 0x8000;
   let binary = "";
   for (let i = 0; i < bytes.length; i += CHUNK) {
     binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
   }
-  return `data:text/markdown;base64,${btoa(binary)}`;
+  return btoa(binary);
+}
+
+/**
+ * The note as a `data:` URL. `btoa` reads its argument as Latin-1, so the text
+ * is encoded to UTF-8 bytes first — without that step every clip containing a
+ * non-ASCII character throws rather than writing a mangled note.
+ */
+export function markdownDataUrl(markdown: string): string {
+  return `data:text/markdown;base64,${bytesToBase64(new TextEncoder().encode(markdown))}`;
 }
 
 /**
@@ -118,10 +124,6 @@ export interface SavedClipFile {
  * `obsidian://` handoff — indistinguishable from a refused one, hence Gullet's
  * whole verification layer — this destination can normally prove the file
  * exists, and it says so rather than leaving the caller to assume it.
- *
- * Throws only on a download the browser reports as interrupted. A download
- * whose record has been erased is neither proof nor failure: it comes back
- * `confirmed: false`, and the decision about the tab belongs to the caller.
  */
 export async function saveClipFile(path: string, markdown: string): Promise<SavedClipFile> {
   const url = downloadUrlFor(markdown);
@@ -146,13 +148,7 @@ export async function saveClipFile(path: string, markdown: string): Promise<Save
   }
 }
 
-/**
- * What the browser actually wrote, absolute — worth the extra round trip
- * because the requested path is a prediction and this is the answer, and an
- * agent reading a `tab_clip` result has no other way to find the note.
- * Undefined when the record is gone or unreadable, which the caller reports as
- * "no path" rather than papering over with the path it asked for.
- */
+/** What the browser wrote, absolute. Undefined when the record is gone or unreadable. */
 async function landedPath(id: number): Promise<string | undefined> {
   try {
     const [item] = await browser.downloads.search({ id });
@@ -212,10 +208,8 @@ async function settled(id: number): Promise<boolean> {
     // about it, and waiting out the timeout would fail a clip whose file is on
     // disk, which costs a duplicate when the user re-clips. So this stays
     // fail-open, the same call the vault verifier makes.
-    //
-    // But "over" includes *interrupted* — a history cleaner erases failures
-    // too — so this branch has seen nothing and must not be reported as if it
-    // had. `unknown` is fail-open, and a fail-open answer is not a confirmation.
+    // Erased failures look the same, so this is not a confirmation.
+    // docs/ENGINEERING.md §Clip verification.
     cleanup();
     return false;
   }

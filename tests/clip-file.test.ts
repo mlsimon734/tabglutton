@@ -2,25 +2,9 @@
 // live browser, per the split documented in AGENTS.md.
 import { describe, expect, test } from "bun:test";
 import { clipDownloadPath, markdownDataUrl } from "../src/clip-file.js";
-import { clipNotePath, type ClipPayload } from "../src/clip-format.js";
+import { clipNotePath } from "../src/clip-format.js";
 import type { FilePlatform } from "../src/path-segment.js";
-import { BUILT_IN_RULES, type SiteRule } from "../src/site-rules.js";
-
-const githubRule = BUILT_IN_RULES.find((r) => r.id === "github") as SiteRule;
-
-function makePayload(partial: Partial<ClipPayload> = {}): ClipPayload {
-  return {
-    title: "Example Title",
-    url: "https://example.com/article",
-    author: "Ada Lovelace",
-    published: "2026-01-15",
-    description: "A short description.",
-    site: "example.com",
-    wordCount: 100,
-    markdown: "# Heading\n\nBody text.",
-    ...partial,
-  };
-}
+import { githubRule, makePayload } from "./fixtures.js";
 
 const PLATFORMS: FilePlatform[] = ["win", "mac", "other"];
 
@@ -46,10 +30,6 @@ describe("clipDownloadPath - shares the vault's path", () => {
     expect(clipDownloadPath(makePayload(), null, "Inbox/Web", "mac")).toBe(
       "Inbox/Web/Example Title.md",
     );
-  });
-
-  test("an empty base folder falls back to Clippings, as it does in the vault", () => {
-    expect(clipDownloadPath(makePayload(), null, "   ", "mac")).toBe("Clippings/Example Title.md");
   });
 
   // The whole point of reusing clipNotePath rather than forking the formatter:

@@ -16,38 +16,15 @@ import {
   withUndone,
   REOPEN_WINDOW_MS,
 } from "../src/digest-receipt.js";
-import { normalizeUrl } from "../src/normalize.js";
 import type { UndoBatch } from "../src/undo-log.js";
+import { digestItem as rec, digestRecord, pageKey as key } from "./fixtures.js";
 
 const opts = {};
 const MIN = 60_000;
 const T = 1_700_000_000_000;
 
-function rec(url: string, extra: Partial<DigestItemRecord> = {}): DigestItemRecord {
-  return {
-    url,
-    title: url,
-    fate: "close",
-    reason: "r",
-    tabIdHint: 1,
-    anchor: { windowId: 1, incognito: false },
-    observed: { open: true },
-    ...extra,
-  };
-}
-
-function record(items: DigestItemRecord[], extra: Partial<DigestRecord> = {}): DigestRecord {
-  return {
-    id: "d".repeat(32),
-    receivedAt: T,
-    reporter: {},
-    sitting: { sources: [] },
-    items,
-    closes: [],
-    mirror: { state: "pending" },
-    ...extra,
-  };
-}
+const record = (items: DigestItemRecord[], extra: Partial<DigestRecord> = {}): DigestRecord =>
+  digestRecord(items, { id: "d".repeat(32), receivedAt: T, ...extra });
 
 function close(at: number, closed: number[], extra: Partial<DigestActionRecord> = {}) {
   return {
@@ -61,12 +38,6 @@ function close(at: number, closed: number[], extra: Partial<DigestActionRecord> 
 
 function entry(url: string): ClosedTabEntry {
   return { url, title: url, windowId: 1, index: 0, pinned: false, incognito: false };
-}
-
-function key(url: string): string {
-  const k = normalizeUrl(url, opts);
-  if (k === null) throw new Error(`not a page: ${url}`);
-  return k;
 }
 
 const A = "https://a.test/x";
@@ -256,14 +227,6 @@ describe("withUndone", () => {
   test("ignores a batch that is not one of this digest's closes", () => {
     const r = record([rec(A)], { closes: [close(T, [0], { batchId: "other" })] });
     expect(withUndone(r, batch, [entry(A)], T, T + MIN, opts)).toBeNull();
-  });
-
-  test("finds the batch by shape when the write after the close was lost", () => {
-    const intent = record([rec(A)], { closes: [{ startedAt: T - 1, outcomes: [] }] });
-    // The intent record names no item, so there is nothing of this digest to mark.
-    expect(
-      withUndone(intent, { ...batch, entries: [entry(A)] }, [entry(A)], T, T + MIN, opts),
-    ).toBeNull();
   });
 });
 

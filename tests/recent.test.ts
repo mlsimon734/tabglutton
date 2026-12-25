@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { ClosedTabEntry } from "../src/bridge-protocol.js";
 import type { ClipMemoryEntry } from "../src/clip-memory.js";
-import { normalizeUrl } from "../src/normalize.js";
-import type { DigestItemRecord, DigestRecord } from "../src/digest.js";
+import type { DigestRecord } from "../src/digest.js";
 import {
   CLIP_RUN_GAP_MS,
-  closedByText,
   clipRunText,
   dayLabel,
   eventHeadline,
@@ -16,15 +14,13 @@ import {
   type RecentDigest,
 } from "../src/recent.js";
 import type { CloseOrigin, UndoBatch } from "../src/undo-log.js";
+import { digestItem, digestRecord, pageKey as key } from "./fixtures.js";
 
 const opts = {};
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 // Noon local time, so a few hours either way stays on the same day.
-const NOW = (() => {
-  const d = new Date(2026, 11, 12, 12, 0, 0, 0);
-  return d.getTime();
-})();
+const NOW = new Date(2026, 11, 12, 12).getTime();
 
 function entry(url: string, title = `Title of ${url}`): ClosedTabEntry {
   return { url, title, pinned: false, windowId: 1, index: 0 };
@@ -46,12 +42,6 @@ function batch(
   };
 }
 
-function key(url: string): string {
-  const k = normalizeUrl(url, opts);
-  if (k === null) throw new Error(`not a page: ${url}`);
-  return k;
-}
-
 function clip(
   at: number,
   destination: ClipMemoryEntry["destination"],
@@ -60,29 +50,12 @@ function clip(
   return { at, destination, ...(verified ? { verifiedAt: at } : {}) };
 }
 
-function item(url: string, title: string): DigestItemRecord {
-  return {
-    url,
-    title,
-    fate: "close",
-    reason: "r",
-    tabIdHint: 1,
-    anchor: { windowId: 1, incognito: false },
-    observed: { open: true },
-  };
-}
-
 function digest(id: string, receivedAt: number, extra: Partial<DigestRecord> = {}): DigestRecord {
-  return {
-    id,
-    receivedAt,
-    reporter: {},
-    sitting: { sources: ["x.com"] },
-    items: [item("https://x.com/1", "Post one"), item("https://x.com/2", "Post two")],
-    closes: [],
-    mirror: { state: "pending" },
-    ...extra,
-  };
+  const items = [
+    digestItem("https://x.com/1", { title: "Post one" }),
+    digestItem("https://x.com/2", { title: "Post two" }),
+  ];
+  return digestRecord(items, { id, receivedAt, sitting: { sources: ["x.com"] }, ...extra });
 }
 
 describe("recentDays()", () => {
@@ -214,17 +187,6 @@ describe("recentDays()", () => {
     ]);
     expect(digests[0]?.receipt).toMatchObject({ closed: 1, reopened: 0, reviewMs: 4 * MIN });
     expect(digests[1]?.receipt).toBeNull();
-  });
-});
-
-describe("closedByText()", () => {
-  test("names every origin", () => {
-    expect(closedByText("agent")).toBe("by an agent");
-    expect(closedByText("digest")).toBe("from a digest");
-    expect(closedByText("dedup")).toBe("by Dedup");
-    expect(closedByText("devour")).toBe("by Devour");
-    expect(closedByText("rule")).toBe("by a site rule");
-    expect(closedByText("you")).toBe("by you");
   });
 });
 

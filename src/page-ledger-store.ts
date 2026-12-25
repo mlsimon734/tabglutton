@@ -10,10 +10,9 @@
 //
 // Opener and page addresses are page-written: no line here logs one.
 
-import type { NormalizeOpts } from "./normalize.js";
+import { pageKey, type NormalizeOpts } from "./normalize.js";
 import {
   applyProvenance,
-  ledgerKey,
   PAGE_LEDGER_KEY,
   parsePageLedger,
   parsePendingOpens,
@@ -32,12 +31,12 @@ export async function loadPageLedger(): Promise<PageLedger> {
 }
 
 async function readState(): Promise<ProvenanceState> {
-  const [local, session] = await Promise.all([
-    browser.storage.local.get(PAGE_LEDGER_KEY),
+  const [ledger, session] = await Promise.all([
+    loadPageLedger(),
     browser.storage.session.get(PENDING_OPENS_KEY),
   ]);
   return {
-    ledger: parsePageLedger((local as Record<string, unknown>)[PAGE_LEDGER_KEY]),
+    ledger,
     pending: parsePendingOpens((session as Record<string, unknown>)[PENDING_OPENS_KEY]),
   };
 }
@@ -70,11 +69,8 @@ export function recordWake(opts: NormalizeOpts): Promise<void> {
 }
 
 /**
- * Each tab's `created` event while its opener is being looked up. A tab's
- * other events wait on it, so the batched store sees them in the order they
- * happened: a link opened in the background can commit its URL before the
- * lookup answers, and a commit applied ahead of its `created` finds no pending
- * open and records nothing.
+ * Each tab's `created` event while its opener is being looked up. A tab's other
+ * events wait on it, so they apply in order: docs/ENGINEERING.md §Page ledger.
  */
 const creating = new Map<number, Promise<void>>();
 
@@ -142,7 +138,7 @@ export async function recordTabUrl(
   lastAccessed: number | undefined,
   opts: NormalizeOpts,
 ): Promise<void> {
-  if (ledgerKey(url, opts) === null) return;
+  if (pageKey(url, opts) === null) return;
   await afterCreated(tabId);
   return record(
     { type: "committed", tabId, url, ...(lastAccessed !== undefined ? { lastAccessed } : {}) },
@@ -159,7 +155,7 @@ export async function pruneLedgerIfDue(opts: NormalizeOpts): Promise<void> {
     if (!pruneDue(await loadPageLedger(), Date.now())) return;
     const openKeys = new Set<string>();
     for (const tab of await queryAllTabs()) {
-      const key = ledgerKey(tabUrl(tab), opts);
+      const key = pageKey(tabUrl(tab), opts);
       if (key !== null) openKeys.add(key);
     }
     await record({ type: "prune", openKeys }, opts);

@@ -11,7 +11,6 @@
 
 body {
   min-width: 480px;
-  background: var(--bone);
 }
 
 .surface {
@@ -416,10 +415,8 @@ code {
   display: block;
   padding: 0;
   background: none;
-  font-size: var(--fs-tiny);
   line-height: 1.6;
   white-space: pre;
-  color: var(--ink-soft);
 }
 
 .agent-snippets {
@@ -457,10 +454,6 @@ code {
   padding: 2px 10px;
 }
 
-.status-line code {
-  font-size: var(--fs-tiny);
-}
-
 /* ---------- credits ---------- */
 
 .credits {
@@ -473,28 +466,10 @@ code {
   text-align: center;
 }
 
-.credits a,
-.save-service a {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--hairline-strong);
-  text-underline-offset: 3px;
-}
-
-.credits a:hover,
-.save-service a:hover {
-  color: var(--accent);
-}
-
 /* The connection to an app Gullet saves to, under its reading list card. */
 .save-service {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   padding: 0 14px var(--space-2);
-}
-
-.save-service[hidden],
-.save-service [hidden] {
-  display: none;
 }

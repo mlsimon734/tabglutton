@@ -23,6 +23,7 @@ import {
   type DigestNoteItem,
   type DigestNoteSource,
   type DigestUnreadable,
+  tabDomain,
   type NotesPlace,
 } from "../../src/bridge-protocol.js";
 import type { ObsidianVaultPaths } from "./obsidian-vaults.js";
@@ -44,7 +45,7 @@ export const NOTES_FOLDER = "Tabglutton";
 export const DEFAULT_DIGEST_MIRROR: DigestMirrorConfig = { enabled: true, folder: "Digests" };
 
 export type DigestMirrorOutcome =
-  | { state: "written"; file: string; existed: boolean }
+  | { state: "written"; file: string }
   | { state: "failed"; reason: string }
   | { state: "off" };
 
@@ -141,15 +142,6 @@ export function markdownLinkUrl(url: string): string {
   );
 }
 
-function hostOf(url: string): string {
-  try {
-    const host = new URL(url).hostname;
-    return host.startsWith("www.") ? host.slice(4) : host;
-  } catch {
-    return url;
-  }
-}
-
 function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
@@ -202,13 +194,13 @@ export function digestNoteName(note: DigestNoteSource): string {
 }
 
 function linkFor(item: DigestNoteItem): string {
-  const text = escapeMarkdownInline(item.title || hostOf(item.url));
+  const text = escapeMarkdownInline(item.title || tabDomain(item.url));
   return `[${text}](${markdownLinkUrl(item.url)})`;
 }
 
 function outbound(item: DigestNoteItem): string {
   if (!item.link) return "";
-  return ` · links to [${escapeMarkdownInline(hostOf(item.link))}](${markdownLinkUrl(item.link)})`;
+  return ` · links to [${escapeMarkdownInline(tabDomain(item.link))}](${markdownLinkUrl(item.link)})`;
 }
 
 function interestOrNone(item: DigestNoteItem): string {
@@ -429,13 +421,7 @@ export async function vaultFolder(
       reason: `No Obsidian vault to write into: Tabglutton's settings name none. Set ${setting} in Gullet's config.json to an absolute path to write elsewhere.`,
     };
   }
-  let paths: ReadonlyMap<string, string> | null;
-  try {
-    paths = await vaultPaths();
-  } catch {
-    paths = null;
-  }
-  const root = paths?.get(vault);
+  const root = (await vaultPaths())?.get(vault);
   if (!root) {
     return {
       failure: "no-vault",
@@ -466,14 +452,14 @@ export function createDigestMirror(
     const target = await vaultFolder(config.folder, "digestMirror.folder", place, vaultPaths);
     if ("reason" in target) return { state: "failed", reason: target.reason };
     try {
-      const written = await writeDigestNote(
+      const { file } = await writeDigestNote(
         target.dir,
         digestNoteName(note),
         markdownForDigest(note),
         note.id,
         fs,
       );
-      return { state: "written", ...written };
+      return { state: "written", file };
     } catch (err) {
       // The error's code and nothing else: a path in a message is fine, but a
       // caught error can carry whatever the OS put there, and this goes back

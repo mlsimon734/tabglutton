@@ -62,7 +62,9 @@ describe("parseDigestReportParams", () => {
     expect(refusal({ items: [] })).toContain("items");
     const many = Array.from({ length: DIGEST_LIMITS.items }, (_, i) => item({ tabId: i }));
     expect(parseDigestReportParams({ items: many }).items).toHaveLength(150);
-    expect(refusal({ items: [...many, item({ tabId: 999 })] })).toContain("limit is 150");
+    expect(refusal({ items: [...many, item({ tabId: 999 })] })).toContain(
+      "limit is 150. A report is one sitting, or one honest group of it",
+    );
   });
 
   test("names the item index and field", () => {
@@ -330,10 +332,5 @@ describe("route fates", () => {
     ]) {
       expect(refusal({ items: [item({ topic })] })).toContain("items[0].topic");
     }
-  });
-
-  test("the item cap says how to split a big sitting", () => {
-    const many = Array.from({ length: DIGEST_LIMITS.items + 1 }, (_, i) => item({ tabId: i }));
-    expect(refusal({ items: many })).toContain("one honest group of it");
   });
 });

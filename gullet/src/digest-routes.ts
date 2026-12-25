@@ -6,15 +6,8 @@
 // it. This file holds what a line looks like and where it goes, and the append
 // that follows a report from an older extension, which still asks for one.
 //
-// The digest mirror is the pattern (`digest-mirror.ts`): the lines are
-// generated from the parsed, sanitized fields the extension stored, never from
-// markdown an agent wrote. Every string is a single line already (the parser
-// collapsed whitespace) and is escaped with the mirror's own escapers, so a
-// title cannot open a wikilink, heading, tag, embed or HTML. A note's name is a
-// `topic` the parser held to the filename rules, re-checked here and confined
-// to the routes folder. Each line ends with a block id derived from the digest
-// id and the item's index, so a re-sent report finds its own line and appends
-// nothing. One note per topic, appended: never one note per tab.
+// Lines come from the parsed, sanitized fields the extension stored, never from
+// markdown an agent wrote. docs/ENGINEERING.md §Digest.
 
 import { appendFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
@@ -42,8 +35,8 @@ import type { ObsidianVaultPaths } from "./obsidian-vaults.js";
 export interface DigestRoutesConfig {
   enabled: boolean;
   /**
-   * Relative: a folder in the user's configured Obsidian vault, beside the
-   * mirror's `Digests`. Absolute: that directory itself.
+   * Relative: a folder in the user's configured Obsidian vault or notes folder,
+   * beside the mirror's `Digests`. Absolute: that directory itself.
    */
   folder: string;
   /** The note `track` lines go to, by name, in `folder`. */
@@ -56,7 +49,7 @@ export const DEFAULT_DIGEST_ROUTES: DigestRoutesConfig = {
   tracker: "Tracker",
 };
 
-/** Write the lines for these item indices of one digest. `vault` as for the mirror. */
+/** Write the lines for these item indices of one digest. `vault` as for `vaultFolder`. */
 export type DigestRouter = (
   note: DigestNoteSource,
   due: readonly number[],

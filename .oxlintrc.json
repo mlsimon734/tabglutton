@@ -5,13 +5,6 @@
     "webextensions": true,
     "es2022": true
   },
-  "ignorePatterns": [
-    "dist",
-    "web-ext-artifacts",
-    "node_modules",
-    ".dev-profile",
-    ".dev-profile-firefox"
-  ],
   "rules": {
     "no-unused-vars": "off"
   }

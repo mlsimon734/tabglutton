@@ -1,7 +1,3 @@
-/* Onboarding shares the product's tokens and controls. It used to carry its own
-   palette — cool-gray paper and an indigo accent — and later its own copy of
-   the button and form system; both read as a different product on the first
-   screen a new user sees. */
 @import url("../popup/tokens.css");
 @import url("../popup/controls.css");
 
@@ -12,7 +8,6 @@
 
 body {
   min-height: 100vh;
-  background: var(--bone);
 }
 
 .surface {
@@ -225,12 +220,8 @@ body {
 
 .fates dt,
 .places dt {
-  padding-right: var(--space-6);
-}
-
-.fates dt,
-.places dt {
   font-weight: 600;
+  padding-right: var(--space-6);
   color: var(--ink);
 }
 

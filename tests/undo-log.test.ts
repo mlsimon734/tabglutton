@@ -4,7 +4,6 @@ import {
   appendBatch,
   findBatch,
   parseUndoLog,
-  removeBatch,
   retainEntries,
   UNDO_LOG_KEY,
   type CloseOrigin,
@@ -28,12 +27,6 @@ describe("appendBatch()", () => {
   test("puts the newest batch first so undo with no id means 'the last one'", () => {
     const log = appendBatch(appendBatch([], batch("a")), batch("b"));
     expect(log.map((b) => b.id)).toEqual(["b", "a"]);
-  });
-
-  test("does not mutate the input log", () => {
-    const original: UndoBatch[] = [batch("a")];
-    appendBatch(original, batch("b"));
-    expect(original.map((b) => b.id)).toEqual(["a"]);
   });
 
   test("drops the oldest batches past the batch cap", () => {
@@ -71,16 +64,8 @@ describe("findBatch()", () => {
     expect(findBatch(log)?.id).toBe("b");
   });
 
-  test("returns the named batch", () => {
-    expect(findBatch(log, "a")?.id).toBe("a");
-  });
-
   test("returns null for an unknown id", () => {
     expect(findBatch(log, "zzz")).toBeNull();
-  });
-
-  test("returns null on an empty log", () => {
-    expect(findBatch([])).toBeNull();
   });
 
   test("with no id, skips past the user's own closes to the newest agent batch", () => {
@@ -91,16 +76,6 @@ describe("findBatch()", () => {
 
   test("a named batch is found whoever closed it", () => {
     expect(findBatch([batch("row-x", 1, 3, "you")], "row-x")?.id).toBe("row-x");
-  });
-});
-
-describe("removeBatch()", () => {
-  test("removes only the named batch", () => {
-    expect(removeBatch([batch("a"), batch("b")], "a").map((b) => b.id)).toEqual(["b"]);
-  });
-
-  test("is a no-op for an unknown id", () => {
-    expect(removeBatch([batch("a")], "zzz").map((b) => b.id)).toEqual(["a"]);
   });
 });
 

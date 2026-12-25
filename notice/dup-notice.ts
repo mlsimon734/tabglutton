@@ -19,6 +19,7 @@ import {
   isDupNoticeHostMessage,
   type DupNoticeFrameMessage,
 } from "../src/dup-notice.js";
+import { loadLogoMark } from "../src/logo-mark.js";
 
 /** The popup toast's window, so Undo lasts one length everywhere. */
 const UNDO_MS = TOAST_SECONDS * 1000;
@@ -28,7 +29,6 @@ const FAREWELL_MS = 2200;
 const NONCE_WAIT_MS = 5000;
 
 const notice = document.getElementById("notice") as HTMLDivElement;
-const logoMarkEl = document.getElementById("logo-mark") as HTMLElement | null;
 const textEl = document.getElementById("text") as HTMLSpanElement;
 const actBtn = document.getElementById("act") as HTMLButtonElement;
 const dismissBtn = document.getElementById("dismiss") as HTMLButtonElement;
@@ -52,10 +52,8 @@ new ResizeObserver(() => {
 }).observe(notice);
 
 /**
- * The proof that this frame is the one the background placed, handed over by
- * the host content script out of the embedding page's reach. Without it the
- * background refuses to act — see `DupNoticeHostMessage`. A page that embeds a
- * copy of this notice can post a nonce of its own; it just will not be this one.
+ * The proof that this frame is the one the background placed. Without it the
+ * background refuses to act: see `DupNoticeHostMessage`.
  */
 const nonceReady = new Promise<string>((resolve) => {
   window.addEventListener("message", (event) => {
@@ -77,13 +75,6 @@ function dismiss(): void {
   if (gone) return;
   gone = true;
   linger.stop();
-  // Every exit runs through here, so the countdown is cleared in one place:
-  // its own terminal tick calls dismiss(), and an interval left running would
-  // otherwise only stop when the parent got around to removing the frame.
-  if (undoTimer !== undefined) {
-    clearTimeout(undoTimer);
-    undoTimer = undefined;
-  }
   post({ source: "tabglutton-dup-notice", type: "dismiss" });
 }
 
@@ -135,10 +126,6 @@ function farewell(text: string): void {
   setTimeout(dismiss, FAREWELL_MS);
 }
 
-async function send<T>(msg: unknown): Promise<T> {
-  return (await browser.runtime.sendMessage(msg)) as T;
-}
-
 /** The batch the close wrote; set once a close has taken something. */
 let batchId: string | null = null;
 
@@ -148,7 +135,7 @@ async function dedup(): Promise<void> {
   actBtn.textContent = "Closing…";
   let res: CloseDuplicatesResponse | undefined;
   try {
-    res = await send<CloseDuplicatesResponse>({
+    res = await browser.runtime.sendMessage({
       type: "dup-notice-act",
       action: "close",
       nonce: await nonceReady,
@@ -179,15 +166,12 @@ async function dedup(): Promise<void> {
 }
 
 async function undo(): Promise<void> {
-  if (undoTimer !== undefined) {
-    clearTimeout(undoTimer);
-    undoTimer = undefined;
-  }
+  clearTimeout(undoTimer);
   timerEl.classList.remove("is-running");
   actBtn.disabled = true;
   actBtn.textContent = "Reopening…";
   try {
-    await send({
+    await browser.runtime.sendMessage({
       type: "dup-notice-act",
       action: "undo",
       nonce: await nonceReady,
@@ -206,22 +190,6 @@ dismissBtn.addEventListener("click", dismiss);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") dismiss();
 });
-
-async function loadLogoMark(): Promise<void> {
-  if (!logoMarkEl) return;
-  try {
-    const res = await fetch(browser.runtime.getURL("icons/logo-mark.svg"));
-    if (!res.ok) return;
-    const text = await res.text();
-    const doc = new DOMParser().parseFromString(text, "image/svg+xml");
-    const svg = doc.documentElement;
-    if (svg && svg.nodeName.toLowerCase() === "svg") {
-      logoMarkEl.replaceChildren(document.importNode(svg, true));
-    }
-  } catch (err) {
-    console.warn("[tabglutton] logo load failed", err);
-  }
-}
 
 textEl.textContent = dupNoticeText(Number.isFinite(count) ? count : 0);
 void loadLogoMark();

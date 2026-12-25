@@ -14,10 +14,6 @@
 import { loadSettings } from "./storage.js";
 import { IS_CHROME } from "./target.js";
 
-export function optionsPageUrl(): string {
-  return browser.runtime.getURL("options/options.html");
-}
-
 export async function openOptionsUi(): Promise<void> {
   if (IS_CHROME) {
     await browser.runtime.openOptionsPage();
@@ -28,7 +24,7 @@ export async function openOptionsUi(): Promise<void> {
     await browser.runtime.openOptionsPage();
     return;
   }
-  const url = optionsPageUrl();
+  const url = browser.runtime.getURL("options/options.html");
   // `openOptionsPage` raises an already-open settings tab rather than opening a
   // second one, so opening the URL ourselves has to do the same by hand. The
   // query is best-effort: `url` there is a match pattern, and the extension

@@ -4,11 +4,8 @@
 // the corner of the page and take it down when the frame says so. It reads
 // nothing from the page and paints nothing of its own: every pixel of the
 // notice is drawn inside the frame, which is an extension page — so it renders
-// with the real design tokens, the page's stylesheet cannot reach it, and the
-// page's CSP cannot block it, since both engines exempt an extension's own
-// resources from the page's policy. A shadow-DOM overlay was the alternative,
-// and its styles would have been either inline (which a strict `style-src`
-// refuses, on both engines) or hand-copied hex.
+// with the real design tokens, out of reach of the page's stylesheet and CSP.
+// docs/ENGINEERING.md §Duplicate notice.
 //
 // No `browser` here on purpose: the background hands over the fully resolved
 // URL, so this file needs no polyfill on Chrome and bundles as one plain IIFE

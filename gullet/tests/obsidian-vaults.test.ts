@@ -6,7 +6,6 @@ import {
   createObsidianVaultLookup,
   obsidianRegistryPath,
   parseObsidianVaultEntries,
-  parseObsidianVaultRegistry,
 } from "../src/obsidian-vaults.js";
 
 const temporaryDirectories: string[] = [];
@@ -47,17 +46,14 @@ describe("Obsidian registry parsing", () => {
       },
     });
     for (const platform of ["darwin", "linux"] as const) {
-      expect(parseObsidianVaultRegistry(raw, platform)).toEqual(["Main Vault", "Research\\Work"]);
+      const entries = parseObsidianVaultEntries(raw, platform);
+      expect([...(entries?.keys() ?? [])]).toEqual(["Main Vault", "Research\\Work"]);
     }
   });
 
   test("uses backslashes as separators on Windows", () => {
-    expect(
-      parseObsidianVaultRegistry(
-        JSON.stringify({ vaults: { first: { path: "C:\\Notes\\Work\\", ts: 1 } } }),
-        "win32",
-      ),
-    ).toEqual(["Work"]);
+    const raw = JSON.stringify({ vaults: { first: { path: "C:\\Notes\\Work\\", ts: 1 } } });
+    expect(parseObsidianVaultEntries(raw, "win32")?.has("Work")).toBe(true);
   });
 
   // A trailing space is a legal directory name on macOS and Linux, so a trimmed
@@ -72,12 +68,12 @@ describe("Obsidian registry parsing", () => {
   });
 
   test("treats malformed JSON or an unfamiliar shape as cannot-check", () => {
-    expect(parseObsidianVaultRegistry("{")).toBeNull();
-    expect(parseObsidianVaultRegistry(JSON.stringify({ vaults: [] }))).toBeNull();
+    expect(parseObsidianVaultEntries("{")).toBeNull();
+    expect(parseObsidianVaultEntries(JSON.stringify({ vaults: [] }))).toBeNull();
     // A registry listing no vaults proves nothing about the requested name.
-    expect(parseObsidianVaultRegistry(JSON.stringify({ vaults: {} }))).toBeNull();
+    expect(parseObsidianVaultEntries(JSON.stringify({ vaults: {} }))).toBeNull();
     expect(
-      parseObsidianVaultRegistry(JSON.stringify({ vaults: { id: { location: "/x" } } })),
+      parseObsidianVaultEntries(JSON.stringify({ vaults: { id: { location: "/x" } } })),
     ).toBeNull();
   });
 });

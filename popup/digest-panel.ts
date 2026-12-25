@@ -50,6 +50,7 @@ import {
   type DigestLineView,
   type DigestSummary,
   type DigestView,
+  exclusionFor,
 } from "../src/digest.js";
 import {
   countsText,
@@ -63,6 +64,8 @@ import {
 } from "../src/digest-lens.js";
 import { receiptSegments, REOPEN_WINDOW_MS, type DigestReceipt } from "../src/digest-receipt.js";
 import { quoteRepeatsDescription, shortPublished } from "../src/page-facts.js";
+import { plural } from "./backlog.js";
+import { button, el } from "./dom.js";
 import {
   clockRange,
   createFocusClaim,
@@ -72,6 +75,7 @@ import {
   type FocusClaim,
 } from "./lib.js";
 import { mountFateDrag, type FateDrag } from "./fate-drag.js";
+import { stepFocus } from "./tab-rows.js";
 
 export interface DigestPanelHost {
   /** Show a result, with Undo when `undo` is given. */
@@ -232,16 +236,6 @@ const OUTCOME_LABEL: Partial<Record<DigestItemOutcome, string>> = {
   failed: "could not be changed",
 };
 
-/** A closed row with no tab open on its page: folded after Close. */
-/** Whether a verdict-lens row carries the agent's reason itself; a brief row does not. */
-export function rowSaysReason(fate: DigestFate): boolean {
-  return fateHasLine(fate);
-}
-
-function isClosed(row: DigestItemView): boolean {
-  return row.outcome === "closed" && row.live === "gone";
-}
-
 /**
  * A row's status, at most two short parts: what the latest action did to it or
  * why it was left alone, then its route. Most rows have none. Plain text in every
@@ -251,7 +245,7 @@ export function rowStatus(row: DigestItemView): StatusPart[] {
   const parts: StatusPart[] = [];
   if (row.outcome === "moved" && row.live === "open") {
     parts.push({ text: "moved to top", tone: "done" });
-  } else if (isClosed(row)) {
+  } else if (row.locked) {
     parts.push({ text: "closed", tone: "quiet" });
   } else if (row.outcome && OUTCOME_LABEL[row.outcome]) {
     const text = OUTCOME_LABEL[row.outcome] ?? "";
@@ -277,24 +271,13 @@ export function rowStatus(row: DigestItemView): StatusPart[] {
   } else if (row.pinned) {
     parts.push({ text: "pinned", tone: "quiet", title: "Pinned tabs are left alone." });
   }
-  if (isClosed(row)) return parts;
+  if (row.locked) return parts;
   const route = routeLabel(row);
   if (route) parts.push(route);
   else if (row.effectiveFate === "could-not-read" && row.unreadable) {
     parts.push({ text: UNREADABLE[row.unreadable], tone: "quiet" });
   }
   return parts.slice(0, 2);
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
 }
 
 /**
@@ -325,17 +308,6 @@ export function provenance(view: Pick<DigestView, "reporter" | "mirror">): strin
         ? " The digest note is off."
         : "";
   return `${by}${via}. An agent’s reading of web pages: check a verdict before trusting it.${note}`;
-}
-
-function button(className: string, text: string, title?: string): HTMLButtonElement {
-  const b = el("button", className, text);
-  b.type = "button";
-  if (title) b.title = title;
-  return b;
-}
-
-function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
 }
 
 /** host + path of an outbound link, in mono — shown, never linked. */
@@ -433,9 +405,7 @@ function actionable(items: DigestItemView[], action: DigestAction): DigestItemVi
     (i) =>
       (i.gate === undefined || i.line?.pending) &&
       i.live === "open" &&
-      !i.pinned &&
-      !(action === "close" && i.active) &&
-      !(action === "top" && (i.hidden || i.grouped)),
+      exclusionFor(i, action) === null,
   );
 }
 
@@ -487,9 +457,9 @@ function renderArt(row: DigestItemView, tagged = false): HTMLElement {
 }
 
 /** The page's own site line: favicon, site, author, date, and the cheap extras. */
-function renderSiteLine(row: DigestItemView, withFavicon = true): HTMLElement {
+function renderSiteLine(row: DigestItemView): HTMLElement {
   const line = el("div", "dk-site");
-  if (withFavicon) line.append(renderFavicon(row));
+  line.append(renderFavicon(row));
   const page = row.page;
   const parts: Array<[string, string]> = [["dk-site-name", page?.site ?? row.host]];
   if (page?.author && page.author !== page.site) parts.push(["", page.author]);
@@ -700,7 +670,7 @@ export class DigestPanel {
     return at !== null && this.root.contains(at) && at.closest(".dk-note") !== null;
   }
 
-  /** The rows the current lens shows: closed rows fold away in the verdict lens unless shown. */
+  /** The rows the current lens shows. */
   private groups(): LensGroup[] {
     const view = this.view;
     if (!view) return [];
@@ -905,7 +875,7 @@ export class DigestPanel {
     const list = el("ul", "digest-rows");
     if (!group.fate) list.classList.add("lens-rows");
     const folding = group.fate !== undefined && sectionAction(group.fate) === "close";
-    const closed = folding ? group.rows.filter(isClosed) : [];
+    const closed = folding ? group.rows.filter((r) => r.locked) : [];
     for (const row of group.rows) {
       if (closed.includes(row) && !this.showClosed) continue;
       list.append(group.fate ? this.renderRow(row) : this.renderLensRow(row));
@@ -1033,12 +1003,9 @@ export class DigestPanel {
     li.tabIndex = 0;
     if (row.index === this.focusedIndex) li.classList.add("focused");
     if (row.live !== "open") li.classList.add("is-gone");
-    if (isClosed(row)) li.classList.add("is-closed");
+    if (row.locked) li.classList.add("is-closed");
     if (row.locked) li.classList.add("is-locked");
-    li.addEventListener("click", (e) => {
-      if ((e.target as HTMLElement).closest("button")) return;
-      this.focus(row.index);
-    });
+    li.addEventListener("click", () => this.focus(row.index));
     return li;
   }
 
@@ -1127,7 +1094,8 @@ export class DigestPanel {
     if (description) {
       body.append(el("p", "dk-excerpt", description));
     }
-    const onRow = inline && this.lens === "verdict" && rowSaysReason(row.effectiveFate);
+    // A brief row (close, could-not-read) leaves the reason to this detail.
+    const onRow = inline && this.lens === "verdict" && fateHasLine(row.effectiveFate);
     if (row.line) {
       body.append(this.renderLine(row, row.line));
       // The agent's words are in the editor, and on its Reset once changed.
@@ -1479,49 +1447,42 @@ export class DigestPanel {
     this.host.toast(summary, undo);
   }
 
-  private async undo(): Promise<void> {
-    if (!this.view || this.busy) return;
-    this.busy = true;
-    const res = await sendMessage<{ ok: boolean; restored: number; failed: number }>({
-      type: "digest-undo",
-      digestId: this.view.id,
-    });
-    this.busy = false;
-    await this.refresh();
-    if (res?.ok) {
-      this.host.toast(
-        res.failed > 0
-          ? `Reopened ${res.restored} · ${res.failed} could not be reopened`
-          : `Reopened ${res.restored}`,
-      );
-    }
+  private undo(): Promise<void> {
+    return this.sendUndo("digest-undo", ({ restored, failed = 0 }) =>
+      failed > 0
+        ? `Reopened ${restored} · ${failed} could not be reopened`
+        : `Reopened ${restored}`,
+    );
   }
 
-  private async undoMove(): Promise<void> {
+  private undoMove(): Promise<void> {
+    return this.sendUndo("digest-undo-move", ({ restored, skipped = 0 }) =>
+      skipped > 0
+        ? `Put ${restored} back · ${skipped} had moved or closed, left where they are`
+        : `Put ${restored} back where they were`,
+    );
+  }
+
+  private async sendUndo(
+    type: "digest-undo" | "digest-undo-move",
+    said: (res: { restored: number; failed?: number; skipped?: number }) => string,
+  ): Promise<void> {
     if (!this.view || this.busy) return;
     this.busy = true;
-    const res = await sendMessage<{ ok: boolean; restored: number; skipped: number }>({
-      type: "digest-undo-move",
+    const res = await sendMessage<{ ok: boolean; restored: number }>({
+      type,
       digestId: this.view.id,
     });
     this.busy = false;
     await this.refresh();
-    if (res?.ok) {
-      this.host.toast(
-        res.skipped > 0
-          ? `Put ${res.restored} back · ${res.skipped} had moved or closed, left where they are`
-          : `Put ${res.restored} back where they were`,
-      );
-    }
+    if (res?.ok) this.host.toast(said(res));
   }
 
   /** Rows in reading order for j/k: the lens's groups in turn, folded closed rows skipped. */
   private orderedIndices(): number[] {
     return this.groups().flatMap((g) =>
       g.rows
-        .filter(
-          (r) => !g.fate || sectionAction(g.fate) !== "close" || this.showClosed || !isClosed(r),
-        )
+        .filter((r) => !g.fate || sectionAction(g.fate) !== "close" || this.showClosed || !r.locked)
         .map((r) => r.index),
     );
   }
@@ -1547,12 +1508,12 @@ export class DigestPanel {
     const order = this.orderedIndices();
     if (order.length === 0) return false;
     if (key === "j" || key === "ArrowDown" || key === "k" || key === "ArrowUp") {
-      const step = key === "j" || key === "ArrowDown" ? 1 : -1;
-      const at = this.focusedIndex === null ? -1 : order.indexOf(this.focusedIndex);
-      const next =
-        at === -1 ? (step > 0 ? 0 : order.length - 1) : (at + step + order.length) % order.length;
-      const index = order[next];
-      if (index === undefined) return false;
+      const index = stepFocus(
+        order,
+        this.focusedIndex,
+        key === "j" || key === "ArrowDown" ? 1 : -1,
+      );
+      if (index === null) return false;
       this.moveTo(index);
       return true;
     }

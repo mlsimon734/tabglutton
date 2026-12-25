@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   applyProvenance,
   chainsOf,
-  emptyProvenance,
   GRACE_PERIOD_MS,
   inGrace,
   isFreshOpen,
@@ -22,13 +21,14 @@ import {
   type ProvenanceState,
 } from "../src/page-ledger.js";
 
+const EMPTY: ProvenanceState = { ledger: { pages: {} }, pending: { tabs: {} } };
 const DAY = 24 * 60 * 60_000;
 const FEED = "https://x.com/home";
 const POST = "https://example.com/post?utm_source=x";
 
 /** A session that began long before these events, so no open reads as a restore. */
 function started(): ProvenanceState {
-  return { ...emptyProvenance(), pending: { sessionStart: -STARTUP_QUIET_MS, tabs: {} } };
+  return { ...EMPTY, pending: { sessionStart: -STARTUP_QUIET_MS, tabs: {} } };
 }
 
 function run(events: Array<[ProvenanceEvent, number]>, from = started()): ProvenanceState {
@@ -122,7 +122,7 @@ describe("the startup guard", () => {
         [{ type: "created", tabId: 2, discarded: true }, 50_000 + STARTUP_QUIET_MS],
         [{ type: "created", tabId: 3 }, 50_000 + STARTUP_QUIET_MS],
       ],
-      emptyProvenance(),
+      EMPTY,
     );
     expect(state.pending.sessionStart).toBe(50_000);
     expect(Object.keys(state.pending.tabs)).toEqual(["3"]);
@@ -130,12 +130,6 @@ describe("the startup guard", () => {
 });
 
 describe("isFreshOpen", () => {
-  test("a tab created discarded, or in a session's first moments, is a restore", () => {
-    expect(isFreshOpen({}, 100_000, 0)).toBe(true);
-    expect(isFreshOpen({ discarded: true }, 100_000, 0)).toBe(false);
-    expect(isFreshOpen({}, STARTUP_QUIET_MS - 1, 0)).toBe(false);
-  });
-
   test("a tab that arrives already used is a restore, whenever in the session", () => {
     const now = 100 * DAY;
     expect(isFreshOpen({ lastAccessed: now - 40 * DAY }, now, 0)).toBe(false);

@@ -18,7 +18,7 @@
         </ol>
       </header>
 
-      <section class="panel" data-step="welcome" aria-labelledby="h-welcome" data-active>
+      <section class="panel" data-step="welcome" aria-labelledby="h-welcome">
         <h2 class="step-title" id="h-welcome">Open tabs freely</h2>
         <p class="lead">
           Follow every link that catches your eye. Tabglutton works through the pile, and each tab
@@ -69,9 +69,7 @@
                 </small>
               </span>
             </label>
-            <!-- Never `hidden`: a role="status" that is hidden until it has
-                 text is not a live region when the text arrives. Empty, it
-                 collapses to nothing (see the :empty rule in onboarding.css). -->
+            <!-- Never `hidden`: see `.field-warning:empty` in controls.css. -->
             <p id="downloadsWarning" class="field-warning" role="status"></p>
           </div>
         </div>

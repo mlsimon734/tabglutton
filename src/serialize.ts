@@ -1,25 +1,13 @@
 // Task queues and pools: how many callers may touch a shared resource at once.
 //
-// The bridge serves requests concurrently — `bridge-client.ts` dispatches every
-// incoming frame as its own `void this.onMessage(...)`, and the hub deliberately
-// lets several agent sessions share one browser connection — so any bridge
-// method touching a resource that belongs to the *browser* rather than to the
-// request has to say so. Today that is the undo log in `storage.local` (a
-// read-modify-write two closes can interleave and lose) and the OS clipboard the
-// Obsidian handoff borrows.
-//
-// Not every shared resource wants one caller, though. Zotero's local API serves
-// concurrent writes, each its own request, so what the Zotero dispatch needs is
-// a ceiling on the request rate and the PDFs held in flight rather than a queue,
-// and `createTaskPool` is that ceiling.
+// The bridge serves requests concurrently, so a method touching a resource that
+// belongs to the *browser* has to take a queue, or a ceiling (`createTaskPool`).
+// docs/ENGINEERING.md §Concurrency.
 //
 // Pure, so the ordering and error-isolation rules are unit-testable.
 
-/** Runs tasks one at a time, in call order. See `createTaskQueue`. */
-export type TaskQueue = <T>(task: () => Promise<T>) => Promise<T>;
-
-/** Runs tasks with a bounded number in flight. See `createTaskPool`. */
-export type TaskPool = <T>(task: () => Promise<T>) => Promise<T>;
+/** Runs tasks under a queue's or a pool's rule. See `createTaskQueue`, `createTaskPool`. */
+export type TaskRunner = <T>(task: () => Promise<T>) => Promise<T>;
 
 /**
  * A queue that runs each task to completion before starting the next, in the
@@ -31,7 +19,7 @@ export type TaskPool = <T>(task: () => Promise<T>) => Promise<T>;
  * clipboard must not wedge every later clip, and one close that fails to record
  * must not strand the undo log behind it.
  */
-export function createTaskQueue(): TaskQueue {
+export function createTaskQueue(): TaskRunner {
   let tail: Promise<unknown> = Promise.resolve();
   return <T>(task: () => Promise<T>): Promise<T> => {
     const next = tail.then(task);
@@ -61,10 +49,7 @@ export function createTaskQueue(): TaskQueue {
  * same tick claim it ahead of that waiter and put `limit + 1` tasks in flight —
  * which is the one thing a caller passes a limit to prevent.
  */
-export function createTaskPool(limit: number): TaskPool {
-  if (!Number.isInteger(limit) || limit < 1) {
-    throw new RangeError(`A task pool needs a positive whole limit, not ${limit}.`);
-  }
+export function createTaskPool(limit: number): TaskRunner {
   let running = 0;
   const waiting: Array<() => void> = [];
   return async <T>(task: () => Promise<T>): Promise<T> => {
@@ -109,24 +94,21 @@ export function createBatchedStore<S>(
   const flush = async (): Promise<void> => {
     const taken = batch;
     batch = [];
-    const applied: Pending[] = [];
-    const refused = new Set<Pending>();
     try {
       const before: S = await read();
       let state: S = before;
       for (const item of taken) {
         try {
           state = item.change(state);
-          applied.push(item);
         } catch (err) {
-          refused.add(item);
           item.reject(err);
         }
       }
       if (state !== before) await write(state, before);
-      for (const item of applied) item.resolve();
+      // Settling again an item already rejected above does nothing, here or below.
+      for (const item of taken) item.resolve();
     } catch (err) {
-      for (const item of taken) if (!refused.has(item)) item.reject(err);
+      for (const item of taken) item.reject(err);
     }
   };
   return (change) =>

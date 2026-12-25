@@ -33,7 +33,8 @@ import {
   sendMessage,
   type FocusClaim,
 } from "./lib.js";
-import { focusSurvivor } from "./tab-rows.js";
+import { button, el } from "./dom.js";
+import { focusSurvivor, stepFocus } from "./tab-rows.js";
 
 export interface RecentPanelHost {
   toast: (text: string, undo?: () => void) => void;
@@ -41,24 +42,6 @@ export interface RecentPanelHost {
   openDigest: (digestId: string) => void;
   /** An Undo reopened tabs; the queue behind this panel is stale. */
   onUndone: () => void;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(className: string, text: string, title?: string): HTMLButtonElement {
-  const b = el("button", className, text);
-  b.type = "button";
-  if (title) b.title = title;
-  return b;
 }
 
 /** Host and path of a page, for a row with no title; never a link. */
@@ -331,17 +314,10 @@ export class RecentPanel {
     if (events.length === 0) return false;
     if (key === "j" || key === "ArrowDown" || key === "k" || key === "ArrowUp") {
       const step = key === "j" || key === "ArrowDown" ? 1 : -1;
-      const at = events.findIndex((e) => eventKey(e) === this.focusedKey);
-      const next =
-        at === -1
-          ? step > 0
-            ? 0
-            : events.length - 1
-          : (at + step + events.length) % events.length;
-      const event = events[next];
-      if (!event) return false;
-      this.focus(eventKey(event));
-      const row = this.rowEl(eventKey(event));
+      const next = stepFocus(events.map(eventKey), this.focusedKey, step);
+      if (next === null) return false;
+      this.focus(next);
+      const row = this.rowEl(next);
       row?.focus({ preventScroll: true });
       row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
       return true;

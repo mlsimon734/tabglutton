@@ -31,10 +31,7 @@ import {
   withClose,
   withLineResults,
   withLinesTried,
-  withMove,
   withoutLineFailure,
-  type DigestAction,
-  type DigestActionRecord,
   type DigestItemOutcome,
   type DigestRecord,
   type DigestSummary,
@@ -125,14 +122,11 @@ export type DigestLinesAnswer =
 export type DigestActResponse =
   | {
       ok: true;
-      fate: DigestFate;
-      action: DigestAction;
       /** Items moved or closed. */
       done: number;
       /** Set when the section had lines to write. */
       lines?: DigestLinesDone;
       outcomes: Array<{ index: number; outcome: DigestItemOutcome }>;
-      batchId?: string;
     }
   | { ok: false; error: string };
 
@@ -206,8 +200,7 @@ export class DigestActions {
     }
   }
 
-  private async find(id: unknown): Promise<DigestRecord | null> {
-    if (typeof id !== "string") return null;
+  private async find(id: string): Promise<DigestRecord | null> {
     return (await readDigests()).find((d) => d.id === id) ?? null;
   }
 
@@ -255,8 +248,6 @@ export class DigestActions {
     const refused = { ok: false, moved: 0 };
     const fate = msg.fate;
     if (fate !== null && !(DIGEST_FATES as readonly string[]).includes(fate)) return refused;
-    if (!Array.isArray(msg.indexes) || msg.indexes.length === 0) return refused;
-    if (!msg.indexes.every((i) => Number.isInteger(i))) return refused;
     const record = await this.find(msg.digestId);
     if (!record) return refused;
     const view = await this.view(record);
@@ -369,9 +360,7 @@ export class DigestActions {
   }
 
   private async removeLine(id: string, index: number): Promise<{ ok: boolean }> {
-    const record = await this.find(id);
-    if (!record?.items[index]) return { ok: false };
-    const done = await this.changeLines(record.id, [index], lineToRemove);
+    const done = await this.changeLines(id, [index], lineToRemove);
     return { ok: done !== null && done.failed === 0 };
   }
 
@@ -401,18 +390,13 @@ export class DigestActions {
     const startedAt = Date.now();
     let done = 0;
     let batchId: string | undefined;
+    let from: TabPosition[] = [];
 
     if (action === "top") {
       const moved = await this.moveToTop(targets);
       outcomes.push(...moved.outcomes);
       done = moved.outcomes.filter((o) => o.outcome === "moved").length;
-      outcomes.sort((a, b) => a.index - b.index);
-      const entry = { startedAt, at: Date.now(), ...wrote, outcomes, from: moved.from };
-      await updateDigest(record.id, (current) => withMove(current, entry)).catch((err) =>
-        console.warn("[tabglutton] digest: could not record a move", String(err?.name ?? "")),
-      );
-      announceDigestsChanged();
-      return { ok: true, fate, action, done, ...(lines ? { lines } : {}), outcomes };
+      from = moved.from;
     } else if (targets.length > 0) {
       // Intent first. If the write after the close is lost, the panel finds the
       // batch again from this `startedAt` and the undo log (`findCloseBatch`);
@@ -434,27 +418,21 @@ export class DigestActions {
     }
 
     outcomes.sort((a, b) => a.index - b.index);
-    const entry: DigestActionRecord = {
-      startedAt,
-      fate,
-      at: Date.now(),
-      ...wrote,
-      ...(batchId ? { batchId } : {}),
-      outcomes,
-    };
-    // A lost write here is recoverable: the undo log still holds the batch.
-    await updateDigest(record.id, (current) => withClose(current, entry)).catch((err) =>
+    const entry = { startedAt, at: Date.now(), ...wrote, outcomes };
+    // A lost close record is recoverable: the undo log still holds the batch.
+    await updateDigest(record.id, (current) =>
+      action === "top"
+        ? { ...current, top: { ...entry, from } }
+        : withClose(current, { ...entry, fate, ...(batchId ? { batchId } : {}) }),
+    ).catch((err) =>
       console.warn("[tabglutton] digest: could not record an action", String(err?.name ?? "")),
     );
     announceDigestsChanged();
     return {
       ok: true,
-      fate,
-      action,
       done,
       ...(lines ? { lines } : {}),
       outcomes,
-      ...(batchId ? { batchId } : {}),
     };
   }
 
@@ -528,7 +506,7 @@ export class DigestActions {
         return null;
       }
       claimed = true;
-      return withMove(current, { ...current.top, undoneAt: Date.now() });
+      return { ...current, top: { ...current.top, undoneAt: Date.now() } };
     });
     if (!claimed) return { ok: false, restored: 0, skipped: 0 };
     const res = await this.deps.restoreOrder(top.from);

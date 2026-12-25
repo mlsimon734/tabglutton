@@ -40,7 +40,6 @@ describe("tab_read on a thin page", () => {
       ok: false,
       documentAgeMs: SETTLED_DOCUMENT_AGE_MS,
       guarded: {
-        reason: "thin-content",
         chars: markdown.length,
         challengeSuspect: false,
         message: "thin",

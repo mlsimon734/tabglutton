@@ -3,12 +3,7 @@
 // events only it can see (a closed page coming back, an Undo) and the panel and
 // "Copy diagnostics" read the receipt.
 //
-// The receipt is the digest experiment's measurement, taken from ordinary use
-// instead of a labelled sitting: rows moved are disagreement, the time from the
-// first look to Close is the review's cost, and a closed page opened again is
-// regret. Undo is counted apart from regret — it is the user taking a close back
-// on purpose, and its restored tabs must never read as pages the user went
-// looking for.
+// What it measures, and why Undo is never regret: docs/ENGINEERING.md §Digest.
 
 import type { ClosedTabEntry, DigestFate } from "./bridge-protocol.js";
 import { findCloseBatch, type DigestRecord, type DigestUse } from "./digest.js";

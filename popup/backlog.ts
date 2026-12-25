@@ -10,9 +10,9 @@ import type { RecentDay } from "../src/recent.js";
 import { closedByText } from "../src/recent.js";
 import type { CloseOrigin } from "../src/undo-log.js";
 
-const MINUTE = 60_000;
+export const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
+export const DAY = 24 * HOUR;
 
 /** A tab nobody has touched (`lastTouched`) for this long counts as untouched. */
 export const UNTOUCHED_MS = 30 * DAY;
@@ -63,14 +63,8 @@ export interface LastClose {
 
 /** The newest close in Recent's days, or null when there is none. */
 export function lastCloseFrom(days: readonly RecentDay[]): LastClose | null {
-  let best: LastClose | null = null;
-  for (const day of days) {
-    for (const ev of day.events) {
-      if (ev.kind !== "close" || (best && best.at >= ev.at)) continue;
-      best = { batchId: ev.batchId, at: ev.at, closed: ev.pages.length, by: ev.by };
-    }
-  }
-  return best;
+  const ev = days.flatMap((d) => d.events).find((e) => e.kind === "close");
+  return ev ? { batchId: ev.batchId, at: ev.at, closed: ev.pages.length, by: ev.by } : null;
 }
 
 /**
@@ -94,7 +88,7 @@ export interface BacklogHeadline {
   next: NextAction;
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * The popup's announcement. The counts are the three that describe a backlog

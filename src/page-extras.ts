@@ -21,12 +21,7 @@ export interface PageExtras {
 export function formatIsoDuration(value: string): string | null {
   const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:\.\d+)?S)?$/i.exec(value.trim());
   if (!m) return null;
-  const [days, hours, minutes, seconds] = [m[1], m[2], m[3], m[4]].map((v) => Number(v ?? 0)) as [
-    number,
-    number,
-    number,
-    number,
-  ];
+  const [days, hours, minutes, seconds] = m.slice(1).map((v) => Number(v ?? 0));
   const h = days * 24 + hours;
   const total = h * 3600 + minutes * 60 + seconds;
   if (total <= 0 || total > 1_000 * 3600) return null;

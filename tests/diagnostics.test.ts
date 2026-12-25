@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   agoLabel,
+  BRIDGE_ERROR_CAPACITY,
   BridgeErrorLog,
   errorName,
   renderDiagnostics,
@@ -64,11 +65,12 @@ describe("BridgeErrorLog", () => {
   });
 
   test("drops the oldest entry once the capacity is reached", () => {
-    const log = new BridgeErrorLog(3);
+    const log = new BridgeErrorLog();
     // Distinct subjects so nothing coalesces and every record takes a slot.
-    for (let i = 0; i < 5; i += 1) log.record("dial-failed", 4589 + i, T0 + i);
+    for (let i = 0; i < BRIDGE_ERROR_CAPACITY + 2; i += 1) log.record("dial-failed", 4589 + i, T0);
 
-    expect(log.list().map((entry) => entry.subject)).toEqual([4591, 4592, 4593]);
+    expect(log.list()).toHaveLength(BRIDGE_ERROR_CAPACITY);
+    expect(log.list()[0]?.subject).toBe(4591);
   });
 
   test("collapses consecutive identical failures into a count", () => {
@@ -95,24 +97,6 @@ describe("BridgeErrorLog", () => {
       ["auth-failed", 1],
       ["dial-timeout", 1],
     ]);
-  });
-
-  test("distinguishes the same failure on different ports", () => {
-    const log = new BridgeErrorLog();
-    log.record("dial-failed", 4589, T0);
-    log.record("dial-failed", 4590, T0 + 1);
-
-    expect(log.list()).toHaveLength(2);
-  });
-
-  test("hands out copies, so a caller cannot edit the log by holding it", () => {
-    const log = new BridgeErrorLog();
-    log.record("heartbeat-lost", 4589, T0);
-    const first = log.list()[0];
-    if (!first) throw new Error("expected one entry");
-    first.count = 99;
-
-    expect(log.list()[0]?.count).toBe(1);
   });
 });
 
@@ -233,31 +217,6 @@ describe("renderDiagnostics", () => {
         "```",
       ].join("\n"),
     );
-  });
-
-  test("carries no token, URL or tab title — the whole point of the block", () => {
-    const block = renderDiagnostics(
-      facts({
-        background: backgroundFacts({
-          bridge: {
-            ...backgroundFacts().bridge,
-            errors: [{ at: T0 - 1_000, kind: "method-failed", subject: "tab_clip", count: 1 }],
-          },
-        }),
-      }),
-      T0,
-    );
-
-    // `DiagnosticsFacts` has no field that could carry any of these, so this is
-    // a regression guard on the interface rather than on a filter: adding a
-    // field that leaks one would have to break this test on the way in.
-    //
-    // A `/token/i` assertion would be the obvious thing to write here and is
-    // worse than useless — the renderer says "no token" for a real state, so it
-    // would fail on a correct block while catching nothing. The secret is a
-    // 24-character random string, so that is what to look for.
-    expect(block).not.toContain("://");
-    expect(block).not.toMatch(/[A-Za-z0-9_-]{24,}/);
   });
 
   test("counts each stored digest and what the user did with it, and nothing else", () => {

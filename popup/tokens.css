@@ -1,11 +1,6 @@
 /* Tabglutton design tokens. Shared by popup, devour cockpit, options, onboarding. */
 
-/* The one bundled face, and it exists for one string: the wordmark. Young Serif
-   is a single-weight display serif — hearty wedge serifs that carry the
-   appetite the product is named for, and the one warm human element against a
-   chrome that is otherwise system sans on glass.
-   Subsetted to Latin + common punctuation (10 KB); it replaced Vollkorn (a text
-   serif doing display work) and the two together replaced 143 KB of webfont.
+/* The one bundled face, for one string: the wordmark (docs/DESIGN.md, Typography).
    `font-weight: 400` is declared honestly: asking for 500+ anywhere would get
    synthetic bold, so display type sets 400. */
 @font-face {
@@ -51,32 +46,11 @@
   --success: #4f6a3a;
   --success-soft: rgba(79, 106, 58, 0.12);
 
-  /* Navigation-layer glass. These belong to bars, floating clusters and the
-     toast — the layer *above* the content — and never to a content surface.
-     Tab rows, the inspector and every options control stay opaque paper, both
-     because that is where the reading happens and because translucency spends
-     contrast this palette has already been tuned to the edge of.
-     `backdrop-filter` only samples what is behind an element in the same
-     document: an extension popup cannot blur the page beneath it. So the glass
-     is honest only where our own content genuinely passes underneath, which is
-     why the bars float over the scrolling list rather than sitting beside it.
-     The tint is warm rather than the neutral gray of system glass — the
-     terracotta wash showing through is what keeps this Tabglutton and not a
-     macOS impression.
-     It is also a **step deeper than the content it floats over**, and that is
-     the part that makes it visible at all. Tinted with `--paper` it was paper
-     blurred over paper: measured against a build with 28px blur and a 55% fill,
-     the light theme was indistinguishable from having no glass, because the
-     constraint was never the blur radius — it was that the bar and its backdrop
-     were the same value, so the material had no boundary to describe. A macOS
-     toolbar reads as glass partly because it sits at a different value from the
-     sheet beneath it. */
+  /* Navigation-layer glass, for bars, floating clusters and the toast, never for a
+     content surface. A step deeper than the content it floats over, or it has no
+     visible boundary. docs/DESIGN.md, Glass. */
   --glass: rgba(233, 223, 208, 0.75);
-  /* Floating capsules only. Denser fill, deeper blur: a full-bleed bar can sit
-     at 75% because it covers a whole band and the eye reads it as a surface,
-     but a small capsule with row text crossing it at an arbitrary offset needs
-     the backdrop pushed further down. Colour still bleeds through — that is the
-     part worth keeping — but the text underneath stops competing. */
+  /* Floating capsules only: denser, because row text crosses them. */
   --glass-dense: rgba(236, 228, 214, 0.9);
   --glass-blur-dense: saturate(200%) blur(30px);
   --glass-blur: saturate(180%) blur(20px);
@@ -90,17 +64,11 @@
   --toast-rim: rgba(255, 255, 255, 0.18);
   /* The accent the *other* theme uses, for the mark drawn on the inverted pill. */
   --toast-accent: #d89456;
-  /* The inset field on a glass bar. It has to step *away* from the bar, and
-     which direction that is flips with the theme: the light bar is deeper than
-     its content so the well goes lighter, the dark bar is lighter so the well
-     goes darker. Tinting it with `--hover-strong` instead — a darkening that
-     works on any substrate — put the placeholder at 3.3:1. */
+  /* The inset field on a glass bar. It steps *away* from the bar, and which
+     direction that is flips with the theme. */
   --well: var(--paper);
 
-  /* Type system. The UI face is the platform's own — SF on macOS, Segoe UI
-     Variable on Windows — so the app renders in the same type as the browser
-     around it and ships no bytes to do it. The display face is bundled because
-     a wordmark cannot be a fallback stack. */
+  /* The UI face is the platform's own. */
   --font-display: "Young Serif", "Iowan Old Style", "Hoefler Text", Georgia, serif;
   --font-ui:
     -apple-system, "Segoe UI Variable Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial,
@@ -109,7 +77,6 @@
     ui-monospace, "JetBrains Mono", "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 
   /* Type scale */
-  --fs-micro: 10px;
   --fs-tiny: 11px;
   --fs-small: 12px;
   --fs-body: 13px;
@@ -117,10 +84,7 @@
   --fs-display: 20px;
   --fs-hero: 28px;
 
-  /* Tracking. One value for every uppercase micro-label, so the six of them across
-     popup / cockpit / options stop each picking their own. Display tracking tightens
-     as size grows — the job `opsz` used to do. */
-  --track-label: 0.1em;
+  /* Display tracking tightens as size grows — the job `opsz` used to do. */
   --track-lead: -0.003em;
   --track-display: -0.008em;
   --track-hero: -0.014em;
@@ -159,7 +123,6 @@
   --easing-soft: cubic-bezier(0.4, 0.1, 0.2, 1);
   --duration-fast: 120ms;
   --duration: 180ms;
-  --duration-slow: 320ms;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -253,12 +216,7 @@ body {
   padding: 0;
 }
 
-/* No `font-feature-settings` here. It used to switch on Geist's ss01/ss03/cv11,
-   which meant every display element had to reset it — Vollkorn's ss01/ss03 mean
-   something else and silently substituted glyphs in the wordmark. The platform
-   face needs none of them, and the global `tnum` went with it: every number that
-   updates already opts into `font-variant-numeric: tabular-nums` at its own site,
-   which is the only place it belongs. */
+/* No global `font-feature-settings`: docs/DESIGN.md, Typography. */
 body {
   font-family: var(--font-ui);
   font-size: var(--fs-body);
@@ -291,16 +249,6 @@ body {
   box-shadow:
     0 1px 0 var(--glass-edge),
     0 10px 30px -22px var(--glass-shade);
-}
-
-/* A capsule floating clear of every edge, so all four sides of the material
-   show. That is the difference between this language and a vibrant toolbar,
-   which macOS has had since Yosemite: detachment, not translucency. */
-.u-glass-float {
-  box-shadow:
-    inset 0 1px 0 var(--glass-rim),
-    0 0 0 1px var(--glass-edge),
-    0 14px 34px -18px var(--glass-shade);
 }
 
 .u-glass-bottom {

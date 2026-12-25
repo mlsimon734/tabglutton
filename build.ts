@@ -32,13 +32,28 @@ for (const target of targets) {
 }
 
 console.log(`[build] done (${targets.join(", ")})`);
+/** Bundle one entry point into `outdir`, or fail the build. */
+async function bundle(entry: string, outdir: string, format: "iife" | "esm"): Promise<void> {
+  const result = await Bun.build({
+    entrypoints: [entry],
+    outdir,
+    target: "browser",
+    format,
+    minify: true,
+    sourcemap: "external",
+    allowOverwrite: true,
+  });
+  if (!result.success) {
+    for (const log of result.logs) console.error(log);
+    process.exit(1);
+  }
+}
 
 async function buildOne(target: Target): Promise<void> {
   const DIST = `dist-${target}`;
   console.log(`[build] ${target} → ${DIST}/`);
 
   if (existsSync(DIST)) rmSync(DIST, { recursive: true, force: true });
-  mkdirSync(DIST, { recursive: true });
 
   await $`bunx tsc --outDir ${DIST}`;
 
@@ -47,7 +62,7 @@ async function buildOne(target: Target): Promise<void> {
   if (target === "chrome") {
     writeFileSync(
       `${DIST}/src/target.js`,
-      `export const TARGET = "chrome";\nexport const IS_CHROME = true;\nexport const IS_FIREFOX = false;\n`,
+      `export const TARGET = "chrome";\nexport const IS_CHROME = true;\n`,
     );
   }
 
@@ -61,19 +76,7 @@ async function buildOne(target: Target): Promise<void> {
     target === "chrome"
       ? chromeBundleEntry(DIST, "clip-current", "../src/clip-current.js")
       : "src/clip-current.ts";
-  const clipBuild = await Bun.build({
-    entrypoints: [clipEntry],
-    outdir: `${DIST}/src`,
-    target: "browser",
-    format: "iife",
-    minify: true,
-    sourcemap: "external",
-    allowOverwrite: true,
-  });
-  if (!clipBuild.success) {
-    for (const log of clipBuild.logs) console.error(log);
-    process.exit(1);
-  }
+  await bundle(clipEntry, `${DIST}/src`, "iife");
 
   // clip-current.js is injected as a content script via
   // scripting.executeScript({files}); Chrome rejects unsafe code points in it
@@ -86,56 +89,21 @@ async function buildOne(target: Target): Promise<void> {
   // it gets the same IIFE shape and the same code-point escape; unlike
   // clip-current it touches no extension API, so one bundle serves both targets
   // without a polyfill entry.
-  const noticeBuild = await Bun.build({
-    entrypoints: ["src/dup-notice-page.ts"],
-    outdir: `${DIST}/src`,
-    target: "browser",
-    format: "iife",
-    minify: true,
-    sourcemap: "external",
-  });
-  if (!noticeBuild.success) {
-    for (const log of noticeBuild.logs) console.error(log);
-    process.exit(1);
-  }
+  await bundle("src/dup-notice-page.ts", `${DIST}/src`, "iife");
   const noticeJsPath = `${DIST}/src/dup-notice-page.js`;
   writeFileSync(noticeJsPath, escapeChromeUnsafeCodePoints(readFileSync(noticeJsPath, "utf8")));
 
   const onboardingEntry =
     target === "chrome"
       ? chromeBundleEntry(DIST, "onboarding", "../onboarding/onboarding.js")
-      : undefined;
-  const onboardingBuild = await Bun.build({
-    entrypoints: [onboardingEntry ?? "onboarding/onboarding.ts"],
-    outdir: `${DIST}/onboarding`,
-    target: "browser",
-    format: "esm",
-    minify: true,
-    sourcemap: "external",
-    allowOverwrite: true,
-  });
-  if (!onboardingBuild.success) {
-    for (const log of onboardingBuild.logs) console.error(log);
-    process.exit(1);
-  }
+      : "onboarding/onboarding.ts";
+  await bundle(onboardingEntry, `${DIST}/onboarding`, "esm");
 
   // Chrome: bundle the service worker into a single ESM file so the polyfill
   // resolves via node_modules and we sidestep MV3 SW module-resolution quirks.
   if (target === "chrome") {
     const backgroundEntry = chromeBundleEntry(DIST, "background", "../src/background.js");
-    const swBuild = await Bun.build({
-      entrypoints: [backgroundEntry],
-      outdir: `${DIST}/src`,
-      target: "browser",
-      format: "esm",
-      minify: true,
-      sourcemap: "external",
-      allowOverwrite: true,
-    });
-    if (!swBuild.success) {
-      for (const log of swBuild.logs) console.error(log);
-      process.exit(1);
-    }
+    await bundle(backgroundEntry, `${DIST}/src`, "esm");
     rmSync(`${DIST}/${CHROME_BUILD_DIR}`, { recursive: true, force: true });
   }
 
@@ -143,7 +111,6 @@ async function buildOne(target: Target): Promise<void> {
 
   cpSync("icons", `${DIST}/icons`, { recursive: true });
 
-  mkdirSync(`${DIST}/popup`, { recursive: true });
   cpSync("popup/popup.html", `${DIST}/popup/popup.html`);
   cpSync("popup/popup.css", `${DIST}/popup/popup.css`);
   cpSync("popup/devour.html", `${DIST}/popup/devour.html`);
@@ -152,7 +119,6 @@ async function buildOne(target: Target): Promise<void> {
   cpSync("popup/controls.css", `${DIST}/popup/controls.css`);
   cpSync("popup/fonts", `${DIST}/popup/fonts`, { recursive: true });
 
-  mkdirSync(`${DIST}/options`, { recursive: true });
   cpSync("options/options.html", `${DIST}/options/options.html`);
   cpSync("options/options.css", `${DIST}/options/options.css`);
 
@@ -162,18 +128,15 @@ async function buildOne(target: Target): Promise<void> {
   // dup-notice.{html,css,js} — the frame the duplicate notice is drawn in,
   // embedded into web pages by src/dup-notice-page.js. The .js is emitted by
   // tsc (it imports shared modules the same way options does); copy the shell.
-  mkdirSync(`${DIST}/notice`, { recursive: true });
   cpSync("notice/dup-notice.html", `${DIST}/notice/dup-notice.html`);
   cpSync("notice/dup-notice.css", `${DIST}/notice/dup-notice.css`);
 
   // obsidian-redirect.{html,js} — the extension-origin launch page used by
   // openObsidianUrl on both engines. The .js is emitted by tsc; copy the HTML shell
   // and its stylesheet.
-  mkdirSync(`${DIST}/redirect`, { recursive: true });
   cpSync("redirect/obsidian-redirect.html", `${DIST}/redirect/obsidian-redirect.html`);
   cpSync("redirect/obsidian-redirect.css", `${DIST}/redirect/obsidian-redirect.css`);
 
-  mkdirSync(`${DIST}/THIRD_PARTY_LICENSES`, { recursive: true });
   cpSync("node_modules/defuddle/LICENSE", `${DIST}/THIRD_PARTY_LICENSES/defuddle-LICENSE.txt`);
   // Young Serif ships as a subsetted woff2 inside the bundle (the wordmark, and
   // nothing else — the UI face is the platform's own and ships no bytes); the
@@ -182,7 +145,6 @@ async function buildOne(target: Target): Promise<void> {
   cpSync("licenses/YoungSerif-OFL.txt", `${DIST}/THIRD_PARTY_LICENSES/YoungSerif-OFL.txt`);
 
   if (target === "chrome") {
-    mkdirSync(`${DIST}/vendor`, { recursive: true });
     cpSync(
       "node_modules/webextension-polyfill/dist/browser-polyfill.min.js",
       `${DIST}/vendor/browser-polyfill.js`,
@@ -208,26 +170,12 @@ async function buildOne(target: Target): Promise<void> {
 // (accented letters, CJK, valid surrogate pairs used as object keys) is left
 // raw, since escaping a surrogate pair would be an illegal identifier escape.
 function escapeChromeUnsafeCodePoints(src: string): string {
-  const esc = (u: number): string => `\\u${u.toString(16).padStart(4, "0")}`;
-  let out = "";
-  for (let i = 0; i < src.length; i++) {
-    const c = src.charCodeAt(i);
-    const isHigh = c >= 0xd800 && c <= 0xdbff;
-    if (isHigh && i + 1 < src.length) {
-      const lo = src.charCodeAt(i + 1);
-      if (lo >= 0xdc00 && lo <= 0xdfff) {
-        const cp = (c - 0xd800) * 0x400 + (lo - 0xdc00) + 0x10000;
-        // Valid surrogate pair: leave raw unless it encodes an astral noncharacter.
-        out += (cp & 0xfffe) === 0xfffe ? esc(c) + esc(lo) : src.charAt(i) + src.charAt(i + 1);
-        i++;
-        continue;
-      }
-    }
-    const isSurrogate = c >= 0xd800 && c <= 0xdfff; // here: unpaired
-    const isNoncharacter = (c >= 0xfdd0 && c <= 0xfdef) || (c & 0xfffe) === 0xfffe;
-    out += isSurrogate || isNoncharacter ? esc(c) : src.charAt(i);
-  }
-  return out;
+  return src.replace(/[\p{Cs}\p{Noncharacter_Code_Point}]/gu, (bad) =>
+    Array.from(
+      { length: bad.length },
+      (_, i) => `\\u${bad.charCodeAt(i).toString(16).padStart(4, "0")}`,
+    ).join(""),
+  );
 }
 
 // Write the generated module that publishes the polyfill as the global
@@ -253,7 +201,6 @@ function writePolyfillGlobal(dist: string): void {
 // writePolyfillGlobal(dist) to have run first.
 function chromeBundleEntry(dist: string, name: string, importPath: string): string {
   const dir = `${dist}/${CHROME_BUILD_DIR}`;
-  mkdirSync(dir, { recursive: true });
   const entryPath = `${dir}/${name}.js`;
   writeFileSync(entryPath, `import "./_polyfill-global.js";\nimport "${importPath}";\n`);
   return entryPath;
@@ -264,49 +211,25 @@ function writeManifest(target: Target, dist: string): void {
   if (target === "chrome") {
     delete raw.browser_specific_settings;
     raw.background = { service_worker: "src/background.js", type: "module" };
-    const action = raw.action as Record<string, unknown> | undefined;
-    if (action) {
-      action.default_icon = {
-        "16": "icons/icon-chomp-16.png",
-        "32": "icons/icon-chomp-32.png",
-      };
-    }
+    (raw.action as Record<string, unknown>).default_icon = {
+      "16": "icons/icon-chomp-16.png",
+      "32": "icons/icon-chomp-32.png",
+    };
     raw.icons = {
       "16": "icons/icon-chomp-16.png",
       "32": "icons/icon-chomp-32.png",
       "48": "icons/icon-chomp-48.png",
       "128": "icons/icon-chomp-128.png",
     };
-    // 120, not 116, because of `alarms`. Chrome clamps an extension alarm to a
-    // minimum granularity, and that minimum was one minute until 120 dropped it
-    // to 30s for MV3 (`alarms_api_constants.h`: kMV2ReleaseDelayMinimum vs
-    // kMV3ReleaseDelayMinimum). The bridge's reconnect alarm is the 30s one, and
-    // an agent's first tool call waits BRIDGE_CONNECT_WAIT_MS (35s) for a
-    // browser — so on 116-119 a sleeping worker would be woken a minute later
-    // and the call would already have answered "no browser is connected".
-    // Unpacked builds never reproduce it: kDevDelayMinimum is 1s.
+    // 120, not 116: earlier versions clamp the bridge's 30s reconnect alarm to
+    // one minute, and unpacked builds never show it. docs/ENGINEERING.md §Chrome build.
     raw.minimum_chrome_version = "120";
-    // The source manifest declares `open_in_tab: false` so Firefox can render
-    // the settings inside about:addons — the one form an extension cannot open
-    // for itself, and the point of the `optionsInTab` setting. Chrome honours
-    // the same flag, but its embedded form is a narrow modal on
-    // chrome://extensions that this page does not fit, so the toggle is hidden
-    // on Chrome and the manifest opts back into a plain tab. Without this,
-    // Chrome's own "Extension options" button would open that modal.
+    // Chrome's embedded form is a narrow modal this page does not fit.
+    // docs/ENGINEERING.md §Options page.
     raw.options_ui = { page: "options/options.html", open_in_tab: true };
-    // `*://*/*` as a *required* permission is the single worst thing this
-    // extension could say at install time — Chrome renders it as "Read and
-    // change all your data on all websites" and routes the submission into
-    // manual review. Nothing needs it until someone clips (the Defuddle
-    // extractor is injected into arbitrary tabs), turns the bridge on (the
-    // loopback probe is a cross-origin fetch), or routes papers to Zotero (its
-    // local API is the same loopback origin), and all of those start from a
-    // click, so `src/permissions.ts` asks for them there instead. Dedup, the
-    // default flow, needs neither and is never interrupted.
-    //
-    // Firefox is left alone: MV3 already treats manifest `host_permissions` as
-    // optional-at-install and hands them to the user as a post-install
-    // doorhanger, so moving them here would only add a second prompt.
+    // Required, this is the "read and change all your data on all websites"
+    // install warning. `src/permissions.ts` asks at the click that needs it.
+    // Firefox already treats it as optional. docs/ENGINEERING.md §Host permissions.
     delete raw.host_permissions;
     raw.optional_host_permissions = ["*://*/*", "http://127.0.0.1/*"];
   }
@@ -320,7 +243,6 @@ function writeManifest(target: Target, dist: string): void {
 function injectPolyfillScript(htmlPath: string, prefix = ".."): void {
   const html = readFileSync(htmlPath, "utf8");
   const polyfillTag = `<script src="${prefix}/vendor/browser-polyfill.js"></script>`;
-  if (html.includes(polyfillTag)) return;
   const moduleScriptRegex = /(\s*)(<script type="module"[^>]*><\/script>)/;
   const updated = html.replace(moduleScriptRegex, (_match, indent, tag) => {
     return `${indent}${polyfillTag}${indent}${tag}`;

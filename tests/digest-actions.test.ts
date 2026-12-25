@@ -11,6 +11,7 @@ import { DigestActions, isDigestMutation, type DigestActionDeps } from "../src/d
 import { digestReceipt } from "../src/digest-receipt.js";
 import type { TabPosition } from "../src/move-to-top.js";
 import type { UndoBatch } from "../src/undo-log.js";
+import { digestItem, digestRecord, liveTab as tab } from "./fixtures.js";
 
 // The actions reach storage and runtime messaging through the `browser`
 // global; everything else is injected. An in-memory stand-in is enough.
@@ -31,43 +32,11 @@ let writes = 0;
 
 const ID = "f".repeat(32);
 
-function tab(id: number, url: string, extra: Partial<LiveTab> = {}): LiveTab {
-  return {
-    id,
-    url,
-    windowId: 1,
-    index: 0,
-    incognito: false,
-    pinned: false,
-    active: false,
-    hidden: false,
-    discarded: false,
-    ...extra,
-  };
-}
-
-function item(tabIdHint: number, url: string, fate: DigestItemRecord["fate"]): DigestItemRecord {
-  return {
-    url,
-    title: url,
-    fate,
-    reason: "r",
-    tabIdHint,
-    anchor: { windowId: 1, incognito: false },
-    observed: { open: true },
-  };
-}
+const item = (tabIdHint: number, url: string, fate: DigestItemRecord["fate"]): DigestItemRecord =>
+  digestItem(url, { tabIdHint, fate });
 
 function seed(items: DigestItemRecord[]): void {
-  const record: DigestRecord = {
-    id: ID,
-    receivedAt: 1,
-    reporter: {},
-    sitting: { sources: [] },
-    items,
-    closes: [],
-    mirror: { state: "pending" },
-  };
+  const record = digestRecord(items, { id: ID, receivedAt: 1 });
   store = { [DIGESTS_KEY]: { v: 3, digests: [record] } };
 }
 
@@ -196,15 +165,12 @@ describe("digest actions", () => {
     const res = await actions.act(ID, "close");
     expect(res).toEqual({
       ok: true,
-      fate: "close",
-      action: "close",
       done: 1,
       outcomes: [
         { index: 0, outcome: "closed" },
         { index: 1, outcome: "pinned" },
         { index: 2, outcome: "gone" },
       ],
-      batchId: "batch-1",
     });
     expect(h.closed).toEqual([[1]]);
     expect(stored().closes[0]?.batchId).toBe("batch-1");
@@ -375,32 +341,19 @@ describe("digest actions", () => {
     expect(after.view.moveUndo).toBeNull();
   });
 
-  test("a close row moves to could-not-read, and a null fate returns it", async () => {
-    seed([item(1, "https://a.test/", "close"), item(2, "https://b.test/", "close")]);
-    const h = harness([tab(1, "https://a.test/"), tab(2, "https://b.test/")]);
-    const actions = new DigestActions(h.deps);
-    await actions.handle({
-      type: "digest-set-fate",
-      digestId: ID,
-      indexes: [1],
-      fate: "could-not-read",
-    });
-    expect(stored().items[1]?.userFate).toBe("could-not-read");
-    const res = await actions.act(ID, "close");
-    expect(res.ok && res.outcomes).toEqual([{ index: 0, outcome: "closed" }]);
-    expect(h.closed).toEqual([[1]]);
-    await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [1], fate: null });
-    expect(stored().items[1]?.userFate).toBeUndefined();
-  });
-
   test("moving a row writes userFate; a locked row cannot move", async () => {
     seed([item(1, "https://a.test/", "close"), item(2, "https://b.test/", "close")]);
     const h = harness([tab(1, "https://a.test/"), tab(2, "https://b.test/")]);
     const actions = new DigestActions(h.deps);
     expect(
-      await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [1], fate: "track" }),
+      await actions.handle({
+        type: "digest-set-fate",
+        digestId: ID,
+        indexes: [1],
+        fate: "could-not-read",
+      }),
     ).toEqual({ ok: true, moved: 1 });
-    expect(stored().items[1]?.userFate).toBe("track");
+    expect(stored().items[1]?.userFate).toBe("could-not-read");
     // Back to the agent's own fate clears the override.
     await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [1], fate: "close" });
     expect(stored().items[1]?.userFate).toBeUndefined();

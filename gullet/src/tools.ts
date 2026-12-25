@@ -15,8 +15,8 @@ import {
   groupTabsByDomain,
   isBridgeMethod,
   parseTabClipParams,
+  type TabClipParams,
   parseTabsListParams,
-  parseVaultOverride,
   selectTabs,
   DIGEST_READ_CAPABILITY,
   fromReadwiseItem,
@@ -505,10 +505,8 @@ async function route(
   // should fail in milliseconds rather than after a 45s wait for a browser it
   // was never going to reach. The whole call is parsed first, so `collection`
   // beside `vault` is refused as such rather than as an unknown vault.
-  if (name === "tab_clip") {
-    parseTabClipParams(params);
-    await validateVaultOverride(ctx, params.vault);
-  }
+  const clip = name === "tab_clip" ? parseTabClipParams(params) : undefined;
+  if (clip) await validateVaultOverride(ctx, clip.vault);
   if (name === "digest_report" && ctx.trackerNote !== undefined) {
     const problem = trackerTopicProblem(params.items, ctx.trackerNote);
     if (problem) throw new BridgeRequestError("bad-request", problem);
@@ -520,11 +518,11 @@ async function route(
 
   // Everything else is tab-scoped: ids only mean something inside one browser.
   const conn = selectOne(summaries, target);
-  if (name === "tab_clip") requireCollectionSupport(conn, params.collection);
+  if (clip) requireCollectionSupport(conn, clip.collection);
   if (name === "digest_report") requireRoutesSupport(conn);
   const result =
-    name === "tab_clip"
-      ? await clipAndVerify(ctx, conn.connectionId, params)
+    clip !== undefined
+      ? await clipAndVerify(ctx, conn.connectionId, params, clip)
       : name === "digest_report"
         ? await reportDigest(ctx, conn, params)
         : name === "zotero_attach_pdf"
@@ -564,18 +562,12 @@ async function clipAndVerify(
   ctx: ToolContext,
   connectionId: string,
   params: Record<string, unknown>,
+  { tabId, close: wantsClose }: TabClipParams,
 ): Promise<unknown> {
   // Without a verifier there is nothing to add, and inventing a second round
   // trip would only widen the window in which the tab could change.
   const verify = ctx.verifyClip;
   if (!verify) return ctx.request(connectionId, "tab_clip", params);
-
-  // Parsed before `close` is overwritten, not after: the MCP transport does not
-  // enforce the advertised schema, so a non-boolean `close` would otherwise be
-  // replaced by `false` here and reach the extension as a well-formed clip-only
-  // call instead of the bad-request it is. The rest of the contract stays the
-  // extension's to enforce; this only re-checks what the rewrite would hide.
-  const { tabId, close: wantsClose } = parseTabClipParams(params);
 
   // Sampled before the clip so an already-filed note from an earlier run cannot
   // vouch for this one.
@@ -584,6 +576,10 @@ async function clipAndVerify(
   const result = asRecord(raw);
   if (!result) return raw;
   const file = typeof result.file === "string" ? result.file : "";
+  const leftOpen = (why: string): Record<string, unknown> => ({
+    ...result,
+    ...(wantsClose ? { closed: false, closeSkipped: why } : {}),
+  });
 
   // Only ever an upgrade of what the extension already reported. A file clip
   // arrives `confirmedBy: "browser"` and keeps it; an Obsidian clip arrives
@@ -607,18 +603,11 @@ async function clipAndVerify(
     // consistent with an interrupted write as a finished one — fail-open, so
     // not an error, and not a reason to take the tab either.
     if (result.confirmedBy !== "browser") {
-      return {
-        ...result,
-        ...(wantsClose
-          ? {
-              closed: false,
-              closeSkipped:
-                "The browser could not confirm the file was written — it had already erased the " +
-                "download's record — so the tab was left open. Check the download folder before " +
-                "re-clipping; the note may well be there.",
-            }
-          : {}),
-      };
+      return leftOpen(
+        "The browser could not confirm the file was written — it had already erased the " +
+          "download's record — so the tab was left open. Check the download folder before " +
+          "re-clipping; the note may well be there.",
+      );
     }
   } else if (result.destination !== "zotero") {
     const vault = typeof result.vault === "string" ? result.vault : "";
@@ -627,17 +616,10 @@ async function clipAndVerify(
     // caller who asked for one would otherwise get a result with nothing in it
     // that explains why the tab is still there.
     if (!vault || !file) {
-      return {
-        ...result,
-        ...(wantsClose
-          ? {
-              closed: false,
-              closeSkipped:
-                "The clip result named neither a vault nor a note path, so nothing could confirm " +
-                "it reached Obsidian and the tab was left open.",
-            }
-          : {}),
-      };
+      return leftOpen(
+        "The clip result named neither a vault nor a note path, so nothing could confirm " +
+          "it reached Obsidian and the tab was left open.",
+      );
     }
     upgrade = { confirmedBy: await verifyObsidianClip(verify, result, vault, file, startedAt) };
     if (upgrade.confirmedBy === "gullet") confirmClipMemory(ctx, connectionId, result);
@@ -760,20 +742,10 @@ async function reportDigest(
   const place: NotesPlace = where ? { vault: where } : files === true ? { files: true } : {};
 
   const state = asRecord(mirror)?.state;
-  let written:
-    | { state: "written"; file: string }
-    | { state: "failed"; reason: string }
-    | { state: "off" }
-    | undefined;
-  if (ctx.mirrorDigest && (state === "pending" || state === "failed")) {
-    const outcome = await ctx.mirrorDigest(note, place);
-    written =
-      outcome.state === "written"
-        ? { state: "written", file: outcome.file }
-        : outcome.state === "failed"
-          ? { state: "failed", reason: outcome.reason }
-          : { state: "off" };
-  }
+  const written =
+    ctx.mirrorDigest && (state === "pending" || state === "failed")
+      ? await ctx.mirrorDigest(note, place)
+      : undefined;
   const due = Array.isArray(routesDue)
     ? routesDue.filter((i): i is number => Number.isInteger(i))
     : [];
@@ -794,11 +766,8 @@ async function reportDigest(
 /**
  * Tell the extension the note is really there, so its clip memory can say so.
  *
- * This is the only moment the fact exists anywhere: the browser cannot see a
- * vault, and before this the verdict was spent on the close decision and
- * discarded — leaving the extension permanently unable to tell a launched
- * handoff from a landed one for the destination where that gap is the whole
- * problem.
+ * The verdict exists only here, because the browser cannot see a vault.
+ * docs/ENGINEERING.md §Clip memory.
  *
  * Sent but deliberately **not waited for**, and it never rejects. The note is
  * already on disk and the close that follows has its own evidence, so nothing
@@ -808,10 +777,6 @@ async function reportDigest(
  * hold a verified clip's tab open for another 45 seconds. The request still
  * goes out first, because `request` is called before the close is; only its
  * reply is unawaited.
- *
- * The commonest failure is an extension older than the method, which answers
- * `bad-request`. That costs precision — the page keeps the `launched` it already
- * has — and never correctness.
  */
 function confirmClipMemory(
   ctx: ToolContext,
@@ -970,21 +935,10 @@ function requireDomainSupport(targets: readonly ConnectionSummary[]): void {
 }
 
 /** Reject only when a registry we could read proves the requested name is absent. */
-async function validateVaultOverride(ctx: ToolContext, raw: unknown): Promise<void> {
-  // Shared with the extension so trimming, blank rejection, and the path-vs-name
-  // warning cannot drift between the two sides of the same call. Only the vault:
-  // the rest of tab_clip's contract stays the extension's to enforce.
-  const { vault } = parseVaultOverride(raw);
+async function validateVaultOverride(ctx: ToolContext, vault: string | undefined): Promise<void> {
   if (!vault || !ctx.knownObsidianVaults) return;
 
-  let known: readonly string[] | null;
-  try {
-    known = await ctx.knownObsidianVaults();
-  } catch {
-    // Embedders can supply their own lookup. It has the same soft contract as
-    // the built-in filesystem reader: inability to check is never a rejection.
-    return;
-  }
+  const known = await ctx.knownObsidianVaults();
   if (known === null || known.includes(vault)) return;
 
   throw new BridgeRequestError(
@@ -1029,9 +983,7 @@ async function tabsList(
         // `matched` is kept, not recomputed. A current extension truncates to
         // `limit` before sending, so the tabs that arrive are not the tabs that
         // matched, and its `matched` is the only place the real total survives.
-        // Recomputing it here reported the size of the page as the size of the
-        // result — the agent's one signal that it had not seen everything, lost
-        // exactly when there was more to see. An older extension sends no
+        // An older extension sends no
         // `matched`; that is what `undefined` means, and it is counted below.
         return {
           conn,
@@ -1143,15 +1095,8 @@ function ok(value: unknown): McpToolResult {
  * Name the split when "no browser is connected" is true here and false in the
  * browser, which is what two hubs with different tokens produce.
  *
- * The user sees Tabglutton's badge lit and reports the port it names, while
- * every tool call insists nothing is attached — a pair of facts that reads as a
- * broken bridge rather than as two sidecars that could not join each other. The
- * hub election already handles this correctly (a mismatched token must never be
- * handed a proof, so it binds elsewhere); all that was missing was saying so.
- *
- * Observed for real: an older agent session held 4589 with the token from before
- * a reinstall, this one bound 20317 with the new one, and the browser attached
- * to whichever it found first.
+ * Two sidecars on different tokens cannot join each other, so the browser may be
+ * attached to the other one. docs/BRIDGE.md, Status and diagnostics.
  *
  * Best-effort by construction — the probes are loopback and this is already the
  * failure path, so a throw here must not replace the real error with its own.

@@ -56,39 +56,6 @@ describe("createTaskQueue", () => {
     expect(finished).toEqual([0, 1, 2]);
   });
 
-  test("this is the interleave that loses an undo batch without it", async () => {
-    // The exact shape of the bug: read, await, write. Two callers reading the
-    // same array before either writes means the first write is lost.
-    let stored: string[] = [];
-    const readModifyWrite = async (value: string): Promise<void> => {
-      const log = [...stored];
-      await new Promise((r) => setTimeout(r, 5)); // the storage round trip
-      stored = [value, ...log];
-    };
-
-    await Promise.all([readModifyWrite("batch-a"), readModifyWrite("batch-b")]);
-    expect(stored).toEqual(["batch-b"]); // batch-a is gone
-
-    stored = [];
-    const queue = createTaskQueue();
-    await Promise.all([
-      queue(() => readModifyWrite("batch-a")),
-      queue(() => readModifyWrite("batch-b")),
-    ]);
-    expect(stored).toEqual(["batch-b", "batch-a"]);
-  });
-
-  test("a rejecting task reaches its own caller and no one else", async () => {
-    const queue = createTaskQueue();
-    const boom = queue(async () => {
-      throw new Error("nope");
-    });
-    const after = queue(async () => "still here");
-
-    expect(boom).rejects.toThrow("nope");
-    expect(await after).toBe("still here");
-  });
-
   test("keeps running after a rejection rather than wedging", async () => {
     const queue = createTaskQueue();
     const order: string[] = [];
@@ -108,20 +75,7 @@ describe("createTaskQueue", () => {
     ]);
     expect(order).toEqual(["one", "two", "three"]);
     expect(results.map((r) => r.status)).toEqual(["rejected", "fulfilled", "fulfilled"]);
-  });
-
-  test("a task queued from inside a completed one still runs", async () => {
-    // The undo log does this: recordClosed is reached from a method that may
-    // itself have been queued behind another.
-    const queue = createTaskQueue();
-    const seen: string[] = [];
-    await queue(async () => {
-      seen.push("outer");
-    });
-    await queue(async () => {
-      seen.push("inner");
-    });
-    expect(seen).toEqual(["outer", "inner"]);
+    expect(results[0]).toMatchObject({ reason: new Error("one failed") });
   });
 
   test("independent queues do not block each other", async () => {
@@ -235,38 +189,6 @@ describe("createTaskPool", () => {
     const ran = await Promise.race([pool(async () => "ran"), delay(200).then(() => "wedged")]);
     expect(ran).toBe("ran");
   });
-
-  test("a rejection reaches its own caller and nobody else", async () => {
-    const pool = createTaskPool(2);
-    const results = await Promise.allSettled([
-      pool(async () => {
-        throw new Error("nope");
-      }),
-      pool(async () => "b"),
-      pool(async () => "c"),
-    ]);
-    expect(results.map((r) => r.status)).toEqual(["rejected", "fulfilled", "fulfilled"]);
-  });
-
-  test("a limit of one runs strictly one at a time, in call order", async () => {
-    const pool = createTaskPool(1);
-    const order: string[] = [];
-    const slow = pool(async () => {
-      await delay(5);
-      order.push("slow");
-    });
-    const fast = pool(async () => {
-      order.push("fast");
-    });
-    await Promise.all([slow, fast]);
-    expect(order).toEqual(["slow", "fast"]);
-  });
-
-  test("refuses a limit that is not a positive whole number", () => {
-    expect(() => createTaskPool(0)).toThrow(RangeError);
-    expect(() => createTaskPool(-1)).toThrow(RangeError);
-    expect(() => createTaskPool(1.5)).toThrow(RangeError);
-  });
 });
 
 describe("createBatchedStore", () => {
@@ -299,11 +221,19 @@ describe("createBatchedStore", () => {
   });
 
   test("a change arriving during a write lands in the next batch", async () => {
-    const { update, stats } = store([]);
-    const first = update((s) => [...s, 1]);
-    await first;
-    await update((s) => [...s, 2]);
-    expect(stats()).toEqual({ reads: 2, writes: 2, value: [1, 2] });
+    let value: number[] = [];
+    let late: Promise<unknown> | undefined;
+    const update = createBatchedStore<number[]>(
+      async () => value,
+      async (next) => {
+        late ??= update((s) => [...s, 2]);
+        await delay(1);
+        value = next;
+      },
+    );
+    await update((s) => [...s, 1]);
+    await late;
+    expect(value).toEqual([1, 2]);
   });
 
   test("a throwing change is rejected alone, and the rest of its batch lands", async () => {

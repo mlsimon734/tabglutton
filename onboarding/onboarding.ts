@@ -2,6 +2,7 @@
 // webextension-polyfill global first (see writePolyfillGlobal in build.ts). A
 // bare "webextension-polyfill" import here would not set the global anyway.
 import { prettifyShortcut } from "../popup/lib.js";
+import { loadLogoMark } from "../src/logo-mark.js";
 import {
   landingStep,
   shortcutsFrom,
@@ -57,12 +58,7 @@ function showStep(requested: StepKey): void {
   const step = landingStep(requested, steps);
   currentStep = step;
   const index = steps.indexOf(step);
-  for (const panel of panels) {
-    const active = panel.dataset.step === step;
-    panel.hidden = !active;
-    if (active) panel.setAttribute("data-active", "");
-    else panel.removeAttribute("data-active");
-  }
+  for (const panel of panels) panel.hidden = panel.dataset.step !== step;
   for (const item of stepperItems) {
     const mark = stepMark(item.dataset.stepIndicator as StepKey, step, steps);
     item.hidden = mark === null;
@@ -102,7 +98,7 @@ function selectObsidian(): void {
  * The region is never `hidden`. A `role="status"` element that is hidden until
  * it has text is not in the accessibility tree when the text arrives, so a
  * screen-reader user would have their destination reverted with nothing spoken.
- * Empty, it collapses to no height — see the `:empty` rule in onboarding.css.
+ * Empty, it collapses to no height — see the `:empty` rule in controls.css.
  */
 function setDownloadsWarning(message: string): void {
   downloadsWarning.textContent = message;
@@ -208,7 +204,6 @@ async function renderShortcuts(): Promise<void> {
 vaultInput.addEventListener("input", () => {
   updateVaultWarning();
   updateNextEnabled();
-  refreshApproveLink();
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     void saveSettings({ obsidianVault: vaultInput.value.trim() });
@@ -269,23 +264,6 @@ function applyTargetCopy(): void {
   if (chromeStep3) chromeStep3.hidden = false;
 }
 
-/** Same inline-SVG fetch the popup, full view and Settings headers use. */
-async function loadLogoMark(): Promise<void> {
-  const logoMark = document.getElementById("logo-mark");
-  if (!logoMark) return;
-  try {
-    const res = await fetch(browser.runtime.getURL("icons/logo-mark.svg"));
-    if (!res.ok) return;
-    const doc = new DOMParser().parseFromString(await res.text(), "image/svg+xml");
-    const svg = doc.documentElement;
-    if (svg && svg.nodeName.toLowerCase() === "svg") {
-      logoMark.replaceChildren(document.importNode(svg, true));
-    }
-  } catch (err) {
-    console.warn("[tabglutton] logo load failed", err);
-  }
-}
-
 async function init(): Promise<void> {
   applyTargetCopy();
   void loadLogoMark();
@@ -312,7 +290,6 @@ async function init(): Promise<void> {
   applyDestination();
   updateVaultWarning();
   renderFolders();
-  refreshApproveLink();
   showStep("welcome");
 }
 

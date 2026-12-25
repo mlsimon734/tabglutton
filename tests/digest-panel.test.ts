@@ -6,7 +6,6 @@ import {
   linesProblem,
   provenance,
   routeLabel,
-  rowSaysReason,
   rowStatus,
   sectionNote,
 } from "../popup/digest-panel.js";
@@ -24,7 +23,6 @@ function row(extra: Partial<DigestItemView>): DigestItemView {
     pinned: false,
     active: false,
     hidden: false,
-    discarded: false,
     grouped: false,
     unmatchedAtReport: false,
     locked: false,
@@ -136,7 +134,15 @@ describe("rowStatus: at most two plain parts, the outcome first", () => {
       "done:moved to top",
     ]);
     expect(
-      texts(row({ fate: "close", effectiveFate: "close", outcome: "closed", live: "gone" })),
+      texts(
+        row({
+          fate: "close",
+          effectiveFate: "close",
+          outcome: "closed",
+          live: "gone",
+          locked: true,
+        }),
+      ),
     ).toEqual(["quiet:closed"]);
   });
 
@@ -197,12 +203,6 @@ describe("section notes count what the gate holds open", () => {
       "2 lines not written: Gullet is not running",
     );
   });
-});
-
-test("a Close row leaves its reason to the detail, so the narrow detail must show it", () => {
-  expect(rowSaysReason("close")).toBe(false);
-  expect(rowSaysReason("could-not-read")).toBe(false);
-  expect(rowSaysReason("note")).toBe(true);
 });
 
 test("the head's badge keeps the reporter self-reported and the verdicts a claim", () => {

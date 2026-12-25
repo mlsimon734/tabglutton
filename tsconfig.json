@@ -6,16 +6,12 @@
     "outDir": "./dist",
     "rootDir": ".",
     "strict": true,
-    "noImplicitAny": true,
     "noFallthroughCasesInSwitch": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "exactOptionalPropertyTypes": false,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["firefox-webext-browser"],
     "skipLibCheck": true,
-    "esModuleInterop": true,
-    "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": false,
     "sourceMap": true,
@@ -26,14 +22,9 @@
     "src/**/*.ts",
     "popup/popup.ts",
     "popup/devour.ts",
-    "popup/digest-panel.ts",
-    "popup/lib.ts",
-    "popup/recent-panel.ts",
-    "popup/toast.ts",
     "options/options.ts",
     "onboarding/onboarding.ts",
     "redirect/obsidian-redirect.ts",
     "notice/dup-notice.ts"
-  ],
-  "exclude": ["node_modules", "dist", "dist-firefox", "dist-chrome", "build.ts"]
+  ]
 }

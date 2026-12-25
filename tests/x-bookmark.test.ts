@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  outcomeFromPage,
-  readPageState,
-  xBookmarkFailureText,
-  xPostId,
-} from "../src/x-bookmark.js";
+import { outcomeFromPage, xBookmarkFailureText, xPostId } from "../src/x-bookmark.js";
 
 describe("xPostId", () => {
   test.each([
@@ -38,27 +33,19 @@ describe("xPostId", () => {
   });
 });
 
-describe("readPageState", () => {
-  test("accepts only the states the page script returns", () => {
-    expect(readPageState("bookmarked")).toBe("bookmarked");
-    expect(readPageState("already")).toBe("already");
-    expect(readPageState("yes")).toBeNull();
-    expect(readPageState({ state: "bookmarked" })).toBeNull();
-    expect(readPageState(undefined)).toBeNull();
-  });
-});
-
 describe("outcomeFromPage", () => {
   test("a click X confirmed and a post already bookmarked both succeed", () => {
-    expect(outcomeFromPage("bookmarked")).toEqual({ ok: true, already: false });
-    expect(outcomeFromPage("already")).toEqual({ ok: true, already: true });
+    expect(outcomeFromPage("bookmarked")).toEqual({ ok: true });
+    expect(outcomeFromPage("already")).toEqual({ ok: true });
   });
 
   test("anything X did not confirm is a failure, an unreadable answer included", () => {
     expect(outcomeFromPage("signed-out")).toEqual({ ok: false, reason: "signed-out" });
     expect(outcomeFromPage("no-button")).toEqual({ ok: false, reason: "no-button" });
     expect(outcomeFromPage("unconfirmed")).toEqual({ ok: false, reason: "unconfirmed" });
-    expect(outcomeFromPage(null)).toEqual({ ok: false, reason: "unconfirmed" });
+    for (const raw of ["yes", { state: "bookmarked" }, null, undefined]) {
+      expect(outcomeFromPage(raw)).toEqual({ ok: false, reason: "unconfirmed" });
+    }
   });
 });
 

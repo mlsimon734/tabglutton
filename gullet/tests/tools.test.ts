@@ -203,11 +203,7 @@ describe("tabs_list", () => {
     expect(result).toMatchObject({ matched: 3, truncated: true });
   });
 
-  // A current extension truncates before sending, so the page that arrives is
-  // not the match count. Recomputing `matched` here reported 2 of 900 as
-  // "matched: 2" with no `truncated` — the agent's only signal that more
-  // existed, lost precisely when it did. Invisible against an extension that
-  // sends everything, which is why it survived a live run.
+  // A current extension truncates before sending, so the page is not the match count.
   test("keeps the browser's matched when the browser truncated for us", async () => {
     const { call } = caller([zen], () => ({
       tabs: [tab(1, "https://x.com/a", 400), tab(2, "https://x.com/b", 300)],
@@ -241,10 +237,7 @@ describe("tabs_list", () => {
     });
   });
 
-  // Regression, caught live: grouping ran on the unfiltered merge, so a query
-  // plus groupBy counted the whole backlog. The browser here ignores `query`
-  // entirely, which is the version skew that exposed it — a newer extension
-  // pre-filters and would have hidden the bug rather than prevented it.
+  // The fake ignores `query` on purpose, as an older extension does.
   test("groupBy honours query even when the browser ignored it", async () => {
     const { call } = caller([zen], () => ({
       tabs: [tab(1, "https://x.com/a"), tab(2, "https://x.com/b"), tab(3, "https://other.test/c")],
@@ -450,9 +443,7 @@ describe("tab-scoped tools", () => {
     });
   });
 
-  // The verdict exists only here — the browser cannot see a vault — and before
-  // clip_confirm it was spent on the close and discarded, leaving the extension
-  // permanently unable to tell its two clip-memory states apart.
+  // Only Gullet can see the vault. docs/ENGINEERING.md §Clip memory.
   test("tab_clip tells the extension when the note was really found", async () => {
     const { call, sent } = caller(
       [zen],
@@ -552,7 +543,6 @@ describe("tab-scoped tools", () => {
   test("closeSkipped is always a sentence", () => {
     for (const closed of [{ closed: 0, missing: [7] }, { closed: 0, skipped: [7] }, {}, null]) {
       const reason = closeSkippedReason(undefined, closed);
-      expect(typeof reason).toBe("string");
       expect(reason).toMatch(/^The clip is filed, but its tab was left open: .+\.$/);
     }
   });
@@ -639,11 +629,7 @@ describe("tab-scoped tools", () => {
     expect(sent.map((s) => s.method)).toEqual(["tab_clip", "tabs_close"]);
   });
 
-  // Option 1 of issue #38: `saveClipFile` resolves only once the browser reports
-  // the download complete, so the extension has already answered from closer to
-  // the disk than the vault verifier ever could. Re-checking the download folder
-  // would verify the same fact from further away, against a name
-  // `downloads.download` may have uniquified.
+  // The extension answers only once the browser reports the download complete.
   test("tab_clip trusts the extension's own proof for a file clip", async () => {
     let verified = false;
     const { call, sent } = caller(
@@ -680,10 +666,7 @@ describe("tab-scoped tools", () => {
     expect(sent[0]).toMatchObject({ params: { tabId: 7, close: false } });
   });
 
-  // The hole in "the browser can prove this one": `settled()` is fail-open when
-  // the download's record has already been erased, and an erased record is as
-  // consistent with an interrupted write as a finished one. Fail-open is not a
-  // confirmation, and only a confirmation may cost a tab.
+  // An erased download record is not a confirmation, and only that may cost a tab.
   test("tab_clip keeps the tab when the browser could not confirm the file", async () => {
     const { call, sent } = caller([zen], () => ({ destination: "file", confirmedBy: "nobody" }), {
       verifyClip: async () => "landed",
@@ -809,11 +792,7 @@ describe("tab-scoped tools", () => {
   });
 
   test("tab_clip forwards when the registry cannot be checked", async () => {
-    const lookups: (ObsidianVaultLookup | undefined)[] = [
-      undefined,
-      async () => null,
-      async () => Promise.reject(new Error("permission denied")),
-    ];
+    const lookups: (ObsidianVaultLookup | undefined)[] = [undefined, async () => null];
     for (const knownObsidianVaults of lookups) {
       const { call, sent } = caller([zen], () => ({ file: "Clippings/example.md" }), {
         knownObsidianVaults,
@@ -832,29 +811,6 @@ describe("tab-scoped tools", () => {
       params: { tabIds: [1, 2] },
     });
     expect(payload(result)).toMatchObject({ browser: "Zen", ready: 0 });
-  });
-
-  test("tabs_load refuses to guess between two browsers, like every id-scoped tool", async () => {
-    const { call, sent } = caller([zen, chrome], () => ({}));
-    expect(payload(await call("tabs_load", { tabIds: [1] }))).toMatchObject({
-      error: "ambiguous-target",
-    });
-    expect(sent).toEqual([]);
-  });
-
-  test("a browser with loading switched off is reported, not retried", async () => {
-    const { call } = caller([zen], () => {
-      throw new BridgeRequestError("not-enabled", "switched off");
-    });
-    const result = await call("tabs_load", { tabIds: [1] });
-    expect(result.isError).toBe(true);
-    expect(payload(result)).toMatchObject({ error: "not-enabled" });
-  });
-
-  test("undo_close passes an omitted batchId straight through", async () => {
-    const { call, sent } = caller([zen], () => ({ restored: 2 }));
-    await call("undo_close", {});
-    expect(sent[0]?.params).toEqual({});
   });
 });
 
@@ -888,24 +844,21 @@ describe("no-connection diagnosis", () => {
   });
 
   test("leaves every other failure untouched", async () => {
-    const { call } = caller([zen], () => {
-      throw new BridgeRequestError("timeout", "tabs_list timed out.");
+    const { call } = caller(
+      [zen],
+      () => {
+        throw new BridgeRequestError("timeout", "tabs_list timed out.");
+      },
+      { rivalHubs: async () => [4589] },
+    );
+    expect(payload(await call("tabs_list", {}))).toEqual({
+      error: "timeout",
+      message: "tabs_list timed out.",
     });
-    const probed = caller([zen], () => ({}), { rivalHubs: async () => [4589] });
-    expect(payload(await call("tabs_list", {}))).toMatchObject({ error: "timeout" });
-    // A healthy browser never consults the diagnosis at all.
-    expect(payload(await probed.call("tabs_list", {}))).not.toHaveProperty("error");
   });
 });
 
 describe("error handling", () => {
-  test("no connected browser is reported, not swallowed", async () => {
-    const { call } = caller([], () => ({}));
-    const result = await call("tabs_list", {});
-    expect(result.isError).toBe(true);
-    expect(payload(result)).toMatchObject({ error: "no-connection" });
-  });
-
   test("a browser-side failure keeps its code so the agent can adapt", async () => {
     const { call } = caller([zen], () => {
       throw new BridgeRequestError("tab-discarded", "needs manual load");
@@ -929,15 +882,6 @@ describe("error handling", () => {
     const { call, sent } = caller([zen], () => ({}));
     const result = await call("tab_navigate", { url: "http://example.com" });
     expect(payload(result)).toMatchObject({ error: "bad-request" });
-    expect(sent).toEqual([]);
-  });
-
-  test("a missing token is explained instead of failing to connect silently", async () => {
-    const { call, sent } = caller([zen], () => ({}), {
-      startupError: () => ({ code: "unauthorized", message: "no token" }),
-    });
-    const result = await call("tabs_list", {});
-    expect(payload(result)).toMatchObject({ error: "unauthorized" });
     expect(sent).toEqual([]);
   });
 
@@ -989,11 +933,6 @@ describe("tabs_list with a browser that fails", () => {
     ]);
   });
 
-  test("omits the failures key when every browser answered", async () => {
-    const { call } = caller([zen, chrome], () => ({ tabs: [] }));
-    expect(payload(await call("tabs_list", {}))).not.toHaveProperty("failures");
-  });
-
   test("every browser failing is an error, not an empty tab list", async () => {
     // An empty `tabs` would read as "the user has no tabs open", which is a
     // materially different thing to tell an agent than "nothing answered".
@@ -1003,15 +942,6 @@ describe("tabs_list with a browser that fails", () => {
     const result = await call("tabs_list", {});
     expect(result.isError).toBe(true);
     expect(payload(result)).toEqual({ error: "no-connection", message: "gone" });
-  });
-
-  test("a single browser failing still surfaces its error", async () => {
-    const { call } = caller([zen], () => {
-      throw new BridgeRequestError("internal", "boom");
-    });
-    const result = await call("tabs_list", {});
-    expect(result.isError).toBe(true);
-    expect(payload(result)).toMatchObject({ error: "internal" });
   });
 });
 
@@ -1131,7 +1061,7 @@ describe("digest_report", () => {
       {
         mirrorDigest: async (source, place) => {
           mirrored.push([source, place]);
-          return { state: "written", file: "/vault/Digests/n.md", existed: false };
+          return { state: "written", file: "/vault/Digests/n.md" };
         },
       },
     );

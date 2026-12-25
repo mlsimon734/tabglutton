@@ -12,10 +12,8 @@
 //
 // Both shapes of each host are recognised, PDF and landing page, because a
 // library item's landing URL leads back to its PDF the same way. For the
-// landing-page hosts only the PDF shape changes routing: the background fetches
-// the abstract page, and a landing-shaped tab carries its own tags and is read
-// through the injection, as before. An ACM tab is read through its own page in
-// every shape, because ACM answers the background with a bot check.
+// landing-page hosts only the PDF shape changes routing. An ACM tab is read through
+// its own page in every shape. docs/ENGINEERING.md §Zotero.
 //
 // Pure, so the URL table and the sentences are unit-tested.
 
@@ -229,9 +227,7 @@ export function urlPaperSource(rawUrl: string | undefined): UrlPaperSource | nul
  * above match, PDF or forum, and the PDF is rebuilt from the paper's id, never
  * taken from the page.
  */
-function openReviewChallengeSource(
-  rawUrl: string | undefined,
-): (LandingPageSource & { pdfUrl: string }) | null {
+function openReviewChallengeSource(rawUrl: string | undefined): UrlPaperSource | null {
   let url: URL;
   try {
     url = new URL(rawUrl ?? "");
@@ -261,11 +257,9 @@ function openReviewChallengeSource(
 }
 
 /**
- * The ACM paper a tab shows, read through the tab's own page: ACM answered
- * every request from the extension background with a bot check (measured
- * 2026-12-02), and the same requests made from the tab's page with a 200. So,
- * unlike `urlPaperSource`, it needs a live document, and a discarded tab is
- * woken or refused like any other.
+ * The ACM paper a tab shows, read through the tab's own page, because ACM answers
+ * the background with a bot check. So, unlike `urlPaperSource`, it needs a live
+ * document, and a discarded tab is woken or refused like any other.
  */
 export function tabExportSource(rawUrl: string | undefined): CitationExportSource | null {
   const source = paperSource(rawUrl);
@@ -362,20 +356,17 @@ export function sourceFailedVerdict(source: PaperSource, failure: SourceFailure)
   };
 }
 
+const PAPER_HOST_NAMES: Record<PaperHost, string> = {
+  arxiv: "arXiv",
+  openreview: "OpenReview",
+  "acl-anthology": "ACL Anthology",
+  pmlr: "PMLR",
+  acm: "ACM Digital Library",
+};
+
 /** A user-facing name for the host, for the sentences that report a failure. */
 export function paperHostName(host: PaperHost): string {
-  switch (host) {
-    case "arxiv":
-      return "arXiv";
-    case "openreview":
-      return "OpenReview";
-    case "acl-anthology":
-      return "ACL Anthology";
-    case "pmlr":
-      return "PMLR";
-    case "acm":
-      return "ACM Digital Library";
-  }
+  return PAPER_HOST_NAMES[host];
 }
 
 function acmSource(url: URL): CitationExportSource | null {

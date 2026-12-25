@@ -1,13 +1,8 @@
 /**
  * Runtime host-permission grants.
  *
- * Chrome's build declares no `host_permissions` at all — `build.ts` moves them
- * to `optional_host_permissions` — so the install prompt says nothing about
- * reading websites and the two features that genuinely need site access ask for
- * it when they are first used. Firefox keeps them in `host_permissions`, where
- * MV3 already treats them as optional-at-install and grants them through the
- * post-install doorhanger; `request()` there resolves `true` without prompting,
- * which is why none of the call sites branch on the target.
+ * Site access is optional on both engines, so the features that need it ask when
+ * they are first used. docs/ENGINEERING.md §Host permissions.
  *
  * Dedup — the default flow — needs neither grant. Closing a tab and reading its
  * title and URL come from the `tabs` permission, so someone who only ever
@@ -182,13 +177,8 @@ export async function requestDownloads(): Promise<boolean> {
  * Prompt if needed, and report whether the access is now held.
  *
  * **Must be the first `await` inside a click handler.** Chrome gates
- * `permissions.request` on transient user activation, and awaiting any other
- * extension API first drops the activation off the callstack — the request then
- * rejects with "may only be called from a user gesture" even though a real
- * click is what got us here. That is also why there is no `hasOrigins` check in
- * front of it: `request()` already resolves `true` without showing anything when
- * the permission is held, so the pre-check would buy nothing and cost the
- * gesture.
+ * `permissions.request` on transient user activation, which awaiting any other
+ * extension API drops, so there is no `hasOrigins` check in front of it either.
  */
 export async function requestOrigins(origins: string[]): Promise<boolean> {
   let granted = false;
@@ -198,11 +188,7 @@ export async function requestOrigins(origins: string[]): Promise<boolean> {
     console.warn("[tabglutton] permission request failed", err);
   }
   if (granted) return true;
-  // A refusal and "that request was not legal here" are the same `false` from
-  // the caller's side, and they want opposite outcomes. Firefox declares these
-  // origins in `host_permissions` rather than `optional_host_permissions` — the
-  // engines disagree about whether those may be re-requested at runtime — so ask
-  // what we actually hold before reporting a denial. On Chrome a real refusal
-  // still answers false here, because nothing was granted.
+  // Do not remove: Firefox may refuse a request for an origin it already holds.
+  // docs/ENGINEERING.md §Host permissions.
   return await hasOrigins(origins);
 }

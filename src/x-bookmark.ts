@@ -36,82 +36,41 @@ export function xPostId(url: string | undefined): string | null {
   return match ? match[1] : null;
 }
 
-/** What the page reported, after the click or instead of one. */
-export type XBookmarkPageState =
-  | "bookmarked"
-  | "already"
-  | "signed-out"
-  | "no-button"
-  | "no-post"
-  | "unconfirmed";
-
+/** What the page can report short of a bookmark. */
+const PAGE_FAILURES = ["signed-out", "no-button", "no-post", "unconfirmed"] as const;
 export type XBookmarkFailure =
   | "not-a-post"
   | "tab-gone"
   | "not-loaded"
   | "no-access"
-  | "signed-out"
-  | "no-button"
-  | "no-post"
-  | "unconfirmed";
+  | (typeof PAGE_FAILURES)[number];
 
 export type XBookmarkOutcome =
-  | { ok: true; already: boolean }
+  | { ok: true }
   | { ok: false; reason: XBookmarkFailure; detail?: string };
 
 export type BookmarkXPostMessage = { type: "bookmark-x-post"; tabId: number };
 
-const PAGE_STATES: ReadonlySet<string> = new Set([
-  "bookmarked",
-  "already",
-  "signed-out",
-  "no-button",
-  "no-post",
-  "unconfirmed",
-]);
-
-/** The injected function's result is page-influenced, so it is shape-checked. */
-export function readPageState(raw: unknown): XBookmarkPageState | null {
-  return typeof raw === "string" && PAGE_STATES.has(raw) ? (raw as XBookmarkPageState) : null;
+/** The injected function's result is page-influenced, so anything unlisted is `unconfirmed`. */
+export function outcomeFromPage(raw: unknown): XBookmarkOutcome {
+  if (raw === "bookmarked" || raw === "already") return { ok: true };
+  return { ok: false, reason: PAGE_FAILURES.find((reason) => reason === raw) ?? "unconfirmed" };
 }
 
-export function outcomeFromPage(state: XBookmarkPageState | null): XBookmarkOutcome {
-  switch (state) {
-    case "bookmarked":
-      return { ok: true, already: false };
-    case "already":
-      return { ok: true, already: true };
-    case "signed-out":
-    case "no-button":
-    case "no-post":
-    case "unconfirmed":
-      return { ok: false, reason: state };
-    case null:
-      return { ok: false, reason: "unconfirmed" };
-  }
-}
+const FAILURE_TEXT: Record<XBookmarkFailure, string> = {
+  "not-a-post": "This tab is not an X post.",
+  "tab-gone": "That tab is gone.",
+  "not-loaded": "The post did not finish loading.",
+  "no-access": "Tabglutton could not reach this tab.",
+  "signed-out":
+    "This browser is not signed in to X, so X never showed the post. Sign in to X, then try again.",
+  "no-button": "X showed no bookmark button for this post.",
+  "no-post": "The post never appeared on the page. It may have been deleted.",
+  unconfirmed: "Clicked bookmark, but X did not confirm it. Check the tab.",
+};
 
 export function xBookmarkFailureText(outcome: XBookmarkOutcome & { ok: false }): string {
-  const base = ((): string => {
-    switch (outcome.reason) {
-      case "not-a-post":
-        return "This tab is not an X post.";
-      case "tab-gone":
-        return "That tab is gone.";
-      case "not-loaded":
-        return "The post did not finish loading.";
-      case "no-access":
-        return "Tabglutton could not reach this tab.";
-      case "signed-out":
-        return "This browser is not signed in to X, so X never showed the post. Sign in to X, then try again.";
-      case "no-button":
-        return "X showed no bookmark button for this post.";
-      case "no-post":
-        return "The post never appeared on the page. It may have been deleted.";
-      case "unconfirmed":
-        return "Clicked bookmark, but X did not confirm it. Check the tab.";
-    }
-  })();
+  const base = FAILURE_TEXT[outcome.reason];
   return outcome.detail ? `${base} (${outcome.detail})` : base;
 }
 

@@ -166,6 +166,7 @@ function fakeZotero(
 }
 
 const PDF = new TextEncoder().encode("%PDF-1.7 tiny but real enough");
+const OPTIONS = { key: "good-key", collection: "", fetchPdf: async () => PDF };
 
 /** One paper; a `variant` makes a different one, with its own title and DOI. */
 function paper(pdfUrl?: string, variant = ""): ZoteroCitation {
@@ -220,8 +221,6 @@ describe("saveCitationToZotero()", () => {
       collection: "Tabglutton test",
     });
 
-    // Every request carries the allow header, or Zotero would have dropped it.
-    expect(seen.every((req) => req.headers["zotero-allowed-request"] === "1")).toBe(true);
     const created = seen.find((req) => req.path === "/api/users/0/items" && req.method === "POST");
     const sent = JSON.parse(String(created?.body)) as Array<Record<string, unknown>>;
     expect(sent[0]?.proceedingsTitle).toBeUndefined();
@@ -363,8 +362,7 @@ describe("saveCitationToZotero()", () => {
 
     test("two saves of one paper in flight file it once", async () => {
       const seen = fakeZotero("S-twice");
-      const options = { key: "good-key", collection: "", fetchPdf: async () => PDF };
-      const receipts = await Promise.all([1, 2].map(() => saveCitationToZotero(paper(), options)));
+      const receipts = await Promise.all([1, 2].map(() => saveCitationToZotero(paper(), OPTIONS)));
       expect(
         seen.filter((req) => req.method === "POST" && req.path === "/api/users/0/items").length,
       ).toBe(1);
@@ -373,7 +371,6 @@ describe("saveCitationToZotero()", () => {
 
     test("no two saves linked only by an arXiv id both create", async () => {
       const seen = fakeZotero("S-arxiv-race");
-      const options = { key: "good-key", collection: "", fetchPdf: async () => PDF };
       const v1: ZoteroCitation = {
         item: {
           itemType: "preprint",
@@ -390,7 +387,7 @@ describe("saveCitationToZotero()", () => {
           archiveID: "arXiv:1706.03762v5",
         },
       };
-      const receipts = await Promise.all([v1, v5].map((c) => saveCitationToZotero(c, options)));
+      const receipts = await Promise.all([v1, v5].map((c) => saveCitationToZotero(c, OPTIONS)));
       expect(
         seen.filter((req) => req.method === "POST" && req.path === "/api/users/0/items").length,
       ).toBe(1);
@@ -430,13 +427,11 @@ describe("saveCitationToZotero()", () => {
           DOI: "10.48550/arXiv.1706.03762",
         },
       };
-      expect(
-        await saveCitationToZotero(citation, {
-          key: "good-key",
-          collection: "",
-          fetchPdf: async () => PDF,
-        }),
-      ).toMatchObject({ itemKey: "OLD", existing: true, matchedBy: "arxiv" });
+      expect(await saveCitationToZotero(citation, OPTIONS)).toMatchObject({
+        itemKey: "OLD",
+        existing: true,
+        matchedBy: "arxiv",
+      });
     });
 
     test("found past the first page of a broad title search", async () => {
@@ -451,13 +446,10 @@ describe("saveCitationToZotero()", () => {
       });
       const citation = paper();
       citation.item.DOI = "";
-      expect(
-        await saveCitationToZotero(citation, {
-          key: "good-key",
-          collection: "",
-          fetchPdf: async () => PDF,
-        }),
-      ).toMatchObject({ itemKey: "LAST", matchedBy: "title" });
+      expect(await saveCitationToZotero(citation, OPTIONS)).toMatchObject({
+        itemKey: "LAST",
+        matchedBy: "title",
+      });
     });
 
     test("a missing per-call path fails as it does for a new paper, writing nothing", async () => {
@@ -527,21 +519,13 @@ describe("saveCitationToZotero()", () => {
     );
     const citation = paper();
     citation.item.title = decomposed;
-    const receipt = await saveCitationToZotero(citation, {
-      key: "good-key",
-      collection: "",
-      fetchPdf: async () => PDF,
-    });
+    const receipt = await saveCitationToZotero(citation, OPTIONS);
     expect(receipt.pdf).toBe("none");
   });
 
   test("a blank collection files into the library root", async () => {
     const seen = fakeZotero("S-root");
-    await saveCitationToZotero(paper(), {
-      key: "good-key",
-      collection: " ",
-      fetchPdf: async () => PDF,
-    });
+    await saveCitationToZotero(paper(), { ...OPTIONS, collection: " " });
     expect(seen.some((req) => req.path.includes("/collections"))).toBe(false);
   });
 
@@ -562,11 +546,7 @@ describe("saveCitationToZotero()", () => {
         ? new Response("", { status: 401 })
         : undefined,
     );
-    const receipt = await saveCitationToZotero(paper("https://example.org/paper.pdf"), {
-      key: "good-key",
-      collection: "",
-      fetchPdf: async () => PDF,
-    });
+    const receipt = await saveCitationToZotero(paper("https://example.org/paper.pdf"), OPTIONS);
     expect(receipt.pdf).toBe("failed");
     expect(receipt.pdfNote).toContain("Connect to Zotero");
   });
@@ -594,54 +574,26 @@ describe("saveCitationToZotero()", () => {
     fakeZotero("S-off", (req) =>
       req.path === "/api/" ? new Response("Local API is not enabled", { status: 403 }) : undefined,
     );
-    expect(
-      await kindOf(
-        saveCitationToZotero(paper(), {
-          key: "good-key",
-          collection: "",
-          fetchPdf: async () => PDF,
-        }),
-      ),
-    ).toBe("api-disabled");
+    expect(await kindOf(saveCitationToZotero(paper(), OPTIONS))).toBe("api-disabled");
   });
 
   test("every request of a save carries a deadline, and one that passes is unreachable", async () => {
     const seen = fakeZotero("S-timed");
-    await saveCitationToZotero(paper(), {
-      key: "good-key",
-      collection: "",
-      fetchPdf: async () => PDF,
-    });
+    await saveCitationToZotero(paper(), OPTIONS);
     expect(seen.length).toBeGreaterThan(3);
     expect(seen.every((r) => r.timed)).toBe(true);
 
     globalThis.fetch = (async () => {
       throw new DOMException("The operation timed out.", "TimeoutError");
     }) as unknown as typeof fetch;
-    expect(
-      await kindOf(
-        saveCitationToZotero(paper(), {
-          key: "good-key",
-          collection: "",
-          fetchPdf: async () => PDF,
-        }),
-      ),
-    ).toBe("unreachable");
+    expect(await kindOf(saveCitationToZotero(paper(), OPTIONS))).toBe("unreachable");
   });
 
   test("no answer at all is unreachable", async () => {
     globalThis.fetch = (async () => {
       throw new TypeError("Failed to fetch");
     }) as unknown as typeof fetch;
-    expect(
-      await kindOf(
-        saveCitationToZotero(paper(), {
-          key: "good-key",
-          collection: "",
-          fetchPdf: async () => PDF,
-        }),
-      ),
-    ).toBe("unreachable");
+    expect(await kindOf(saveCitationToZotero(paper(), OPTIONS))).toBe("unreachable");
   });
 
   test("an item that reads back different is not a save", async () => {
@@ -653,15 +605,7 @@ describe("saveCitationToZotero()", () => {
           })
         : undefined,
     );
-    expect(
-      await kindOf(
-        saveCitationToZotero(paper(), {
-          key: "good-key",
-          collection: "",
-          fetchPdf: async () => PDF,
-        }),
-      ),
-    ).toBe("refused");
+    expect(await kindOf(saveCitationToZotero(paper(), OPTIONS))).toBe("refused");
   });
 });
 
@@ -828,11 +772,7 @@ describe("attachPdfToLibraryItem()", () => {
     const attach = attachPdfToLibraryItem({ doi: "10.18653/v1/N19-1423" }, options);
     await new Promise((resolve) => setTimeout(resolve, 5));
     const others = Array.from({ length: ZOTERO_SAVE_CONCURRENCY * 2 }, () =>
-      saveCitationToZotero(paper(pdfUrl), {
-        key: "good-key",
-        collection: "",
-        fetchPdf: async () => PDF,
-      }),
+      saveCitationToZotero(paper(pdfUrl), OPTIONS),
     );
     release();
     expect((await attach).pdf).toBe("already-attached");

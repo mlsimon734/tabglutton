@@ -1,22 +1,12 @@
-// The extension half of the clip's content fingerprint. Gullet's half is
-// `gullet/src/clip-verify.ts`'s `clipContentHash`, and the two are pinned
-// together by `tests/clip-source.test.ts` — which imports *this* module, not a
-// copy of it, because a divergence here reports every clip as unconfirmed and
-// nothing else in the suite would notice.
-//
-// Kept out of `bridge-methods.ts` purely so it is reachable from `bun test`:
-// that module's import graph reaches `browser`, this one is pure.
+// The content fingerprint of a clip. The extension takes it of the text it hands
+// Obsidian and Gullet (`gullet/src/clip-verify.ts`) of the note on disk, so this
+// module stays pure: one import that reaches `browser` would shut Gullet out.
 
 /**
  * Line endings are transport, not content.
  *
- * In the default clipboard clip mode the note's text goes to Obsidian through
- * the OS clipboard, and Windows carries plain text as CF_UNICODETEXT with CRLF
- * endings — so the LF the extension composed and hashed is not what Obsidian
- * writes to disk. Hashing the normalized form on both sides costs the ability
- * to tell two clips apart by their line endings alone (there is no such pair)
- * and buys back the whole Windows clipboard path, which would otherwise report
- * every successful clip as `mismatched` and leave every requested close undone.
+ * Windows puts CRLF endings on clipboard text, so an unfolded hash would report
+ * every clip there as `mismatched`. docs/ENGINEERING.md §Clip verification.
  */
 function normalizeLineEndings(text: string): string {
   return text.replaceAll("\r\n", "\n");

@@ -11,13 +11,11 @@ import {
 
 /**
  * A duplicate set (several tabs sharing one canonical URL) or a domain bucket.
- * Duplicates are their own groups and are *removed* from the domain buckets, so
- * every tab still renders exactly once — which is what lets selection, the
- * keyboard queue, and every bulk action keep working off the group list
- * unchanged. They sort ahead of everything else because they are the cheapest
+ * Duplicates are *removed* from the domain buckets, so every tab renders exactly
+ * once (docs/ENGINEERING.md §Popup list model). They sort first as the cheapest
  * decision on the list: nothing is lost by closing a copy of a tab you kept.
  */
-export type TabGroupKind = "duplicate" | "domain";
+type TabGroupKind = "duplicate" | "domain";
 
 export interface TabGroup {
   kind: TabGroupKind;
@@ -49,19 +47,13 @@ export function hostInitial(host: string): string {
   return (cleaned[0] ?? "·").toUpperCase();
 }
 
-export function tokens(s: string): string[] {
+function tokens(s: string): string[] {
   return s.toLowerCase().trim().split(/\s+/).filter(Boolean);
 }
 
-export function matchTokens(haystack: string, ts: string[]): boolean {
-  if (ts.length === 0) return true;
-  const lower = haystack.toLowerCase();
-  return ts.every((t) => lower.includes(t));
-}
-
-export function tabMatches(tab: PopupTab, ts: string[]): boolean {
-  if (ts.length === 0) return true;
-  return matchTokens(`${tab.url ?? ""}\n${tab.title ?? ""}`, ts);
+function tabMatches(tab: PopupTab, ts: string[]): boolean {
+  const haystack = `${tab.url ?? ""}\n${tab.title ?? ""}`.toLowerCase();
+  return ts.every((t) => haystack.includes(t));
 }
 
 function byPosition(a: PopupTab, b: PopupTab): number {
@@ -91,7 +83,7 @@ function sortSection(groups: TabGroup[], rank: Map<string, number> | null): void
  * `pickKeeper` itself, not a copy of its rule: the pill this puts on a row is a
  * claim about what the Dedup button will do, and it has to stay true.
  */
-export function duplicateGroups(
+function duplicateGroups(
   tabs: PopupTab[],
   settings: Settings | null,
   syncedWindows?: readonly SyncedTab[],
@@ -114,14 +106,9 @@ export function duplicateGroups(
 
 /** The copies Dedup would close — every tab in a duplicate set but its keeper. */
 export function extraTabIds(groups: TabGroup[]): number[] {
-  const ids: number[] = [];
-  for (const g of groups) {
-    if (g.kind !== "duplicate") continue;
-    for (const t of g.tabs) {
-      if (t.id !== g.keeperId) ids.push(t.id);
-    }
-  }
-  return ids;
+  return groups
+    .filter((g) => g.kind === "duplicate")
+    .flatMap((g) => g.tabs.filter((t) => t.id !== g.keeperId).map((t) => t.id));
 }
 
 /**
@@ -222,16 +209,11 @@ export function visibleGroups(
   );
 
   // Duplicate sets are found across the whole scope and shown *whole* as soon as
-  // one copy matches the filter. Detecting them among the matching tabs instead
-  // would let a filter split a set and pin `keep` on a copy Dedup is about to
-  // close — the button has never been filtered, and the pill is a claim about it.
+  // one copy matches the filter, because Dedup itself is never filtered.
   const dups = duplicateGroups(scopedTabs, settings, syncedWindows).filter((g) =>
     g.tabs.some((t) => matching.has(t.id)),
   );
-  const claimed = new Set<number>();
-  for (const g of dups) {
-    for (const t of g.tabs) claimed.add(t.id);
-  }
+  const claimed = new Set(visibleTabIds(dups));
 
   const byHost = new Map<string, PopupTab[]>();
   for (const tab of scopedTabs) {
@@ -258,11 +240,7 @@ export function visibleGroups(
 }
 
 export function visibleTabIds(groups: TabGroup[]): number[] {
-  const ids: number[] = [];
-  for (const g of groups) {
-    for (const t of g.tabs) ids.push(t.id);
-  }
-  return ids;
+  return groups.flatMap((g) => g.tabs.map((t) => t.id));
 }
 
 /**
@@ -274,7 +252,7 @@ export function breakableSegments(text: string): string[] {
   return text.match(/[^/?&=._+-]*(?:[/?&=._+-]+|$)/g)?.filter(Boolean) ?? [];
 }
 
-export function escapeMarkdownText(text: string): string {
+function escapeMarkdownText(text: string): string {
   return text.replace(/([\\[\]])/g, "\\$1");
 }
 
@@ -332,8 +310,7 @@ export function reasonLabel(reason: ClipFailureReason): string {
 }
 
 /**
- * Devour's tooltip, from where clips actually go. It used to say "into
- * Obsidian" whatever the destination was set to.
+ * Devour's tooltip, from where clips actually go.
  */
 export function devourTitle(settings: Settings | null): string {
   if (!hasClipDestination(settings)) return "Set a vault in Settings to Devour";
@@ -472,10 +449,6 @@ export function clipSummary(res: ClipSelectedTabsResponse): string {
   return out;
 }
 
-/**
- * What an Undo did, for the toast that follows it. Nothing at all means the
- * batch had already gone — undone elsewhere, or aged out of the log.
- */
 /** A time of day as people write it: "9:16 PM", never "09:16 PM". */
 export function clockTime(ms: number, locale?: string): string {
   return new Date(ms).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
@@ -498,6 +471,10 @@ export function dayAndClock(ms: number, locale?: string): string {
   return `${day}, ${clockTime(ms, locale)}`;
 }
 
+/**
+ * What an Undo did, for the toast that follows it. Nothing at all means the
+ * batch had already gone — undone elsewhere, or aged out of the log.
+ */
 export function reopenedText(res: { restored: number; failed: number }): string {
   if (res.restored === 0 && res.failed === 0) return "Nothing to reopen — already undone";
   if (res.failed === 0) return `Reopened ${res.restored}`;
@@ -505,13 +482,7 @@ export function reopenedText(res: { restored: number; failed: number }): string 
 }
 
 export function selectedTabsInUiOrder(groups: TabGroup[], selected: Set<number>): PopupTab[] {
-  const out: PopupTab[] = [];
-  for (const g of groups) {
-    for (const t of g.tabs) {
-      if (selected.has(t.id)) out.push(t);
-    }
-  }
-  return out;
+  return groups.flatMap((g) => g.tabs).filter((t) => selected.has(t.id));
 }
 
 /** Apply a checkbox's state across a visible range; retain its anchor for Shift-clicks. */
@@ -553,10 +524,8 @@ export type PressGate = {
 
 /**
  * Holds list rewrites that arrive from async work while a pointer is pressed.
- * A click fires only when press and release land on the same element, so a
- * rebuild in between replaces the button under the cursor and the click is lost
- * without a trace — measured as the row × needing a second click once a list
- * rebuild takes longer than the gap between clicks. Held work runs on
+ * A rebuild between press and release replaces the button under the cursor and
+ * the click is lost without a trace. Held work runs on
  * `schedule`, a task after the release, so the release's own click is
  * dispatched first. §Row close.
  */
@@ -782,13 +751,6 @@ export function trackScrollLift(root: HTMLElement, scrollers: (HTMLElement | nul
 
 /* ---------- scroll rail ---------- */
 
-/**
- * Geometry of the scroll thumb, given the band it travels in.
- *
- * Pure so the arithmetic is testable; `mountScrollRail` supplies the live
- * numbers. `null` means there is nothing to scroll and the rail should be
- * absent rather than showing a full-length thumb, which reads as a stuck one.
- */
 export interface RailMetrics {
   /** Height of the band the thumb travels in, in px — not the scrollport's. */
   track: number;
@@ -809,6 +771,13 @@ export interface RailThumb {
  */
 export const RAIL_MIN_THUMB = 28;
 
+/**
+ * Geometry of the scroll thumb, given the band it travels in.
+ *
+ * Pure so the arithmetic is testable; `mountScrollRail` supplies the live
+ * numbers. `null` means there is nothing to scroll and the rail should be
+ * absent rather than showing a full-length thumb, which reads as a stuck one.
+ */
 export function railThumb(m: RailMetrics): RailThumb | null {
   const range = m.scrollHeight - m.clientHeight;
   if (range <= 1 || m.track <= 0) return null;
@@ -819,12 +788,6 @@ export function railThumb(m: RailMetrics): RailThumb | null {
   return { height, offset: Math.round(travel * progress) };
 }
 
-/**
- * The `scrollTop` a thumb of `thumbHeight` dragged to `offset` px down the
- * track corresponds to. The inverse of {@link railThumb}, and not derivable
- * from it: the clamp to `RAIL_MIN_THUMB` makes the mapping non-proportional,
- * so a drag has to divide by the thumb's real travel rather than by the track.
- */
 /**
  * A wheel event's travel in pixels.
  *
@@ -841,6 +804,12 @@ export function wheelPixels(deltaY: number, deltaMode: number, pageHeight: numbe
 /** Gecko's own default for a wheel line when it has no better answer. */
 export const WHEEL_LINE_HEIGHT = 16;
 
+/**
+ * The `scrollTop` a thumb of `thumbHeight` dragged to `offset` px down the
+ * track corresponds to. The inverse of {@link railThumb}, and not derivable
+ * from it: the clamp to `RAIL_MIN_THUMB` makes the mapping non-proportional,
+ * so a drag has to divide by the thumb's real travel rather than by the track.
+ */
 export function railScrollTop(m: RailMetrics, thumbHeight: number, offset: number): number {
   const travel = m.track - thumbHeight;
   const range = m.scrollHeight - m.clientHeight;
@@ -852,27 +821,11 @@ export function railScrollTop(m: RailMetrics, thumbHeight: number, offset: numbe
  * Draw the list's scroll affordance over the band between the floating chrome
  * stacks, instead of over the whole window.
  *
- * The popup's list and the cockpit's queue are full-viewport-height scroll
- * containers that pad themselves clear of the fixed chrome, so rows pass *under*
- * the glass — that passage is the only thing the material is describing. A
- * native scrollbar always spans its scrollport, so it ran from the top of the
- * window to the bottom, level with bars the list never reaches; in full screen,
- * with no browser chrome above it, that is unmissable ([#67]).
- *
- * Neither engine can inset a native track — Blink takes a margin on
- * `::-webkit-scrollbar-track`, Gecko's entire vocabulary is `scrollbar-width`
- * and `scrollbar-color` — so the native bar is hidden on both (`.u-rail-host`)
- * and the thumb is drawn here. The rail is **decorative**: the scroller stays
- * natively scrollable, so the wheel, the keyboard, and `scroll-padding-block`
- * are untouched, and it is `aria-hidden` because it duplicates no state a
- * screen reader is missing. It only ever reads and sets `scrollTop`, and the
- * track is `pointer-events: none` so the strip it lies over keeps scrolling on
- * a wheel the way the native bar did.
- *
- * `scrollers` takes the same pair `trackScrollLift` does, for the same reason:
- * the cockpit moves its scroll from `.queue` out to `.cockpit-main` below
- * 980px, so which element is live is a question of layout, re-asked on every
- * draw rather than answered once at mount.
+ * The rail stays inside the band the fixed chrome leaves, which no native track
+ * can, so the native bar is hidden (`.u-rail-host`). It is decorative and
+ * `aria-hidden`: the scroller stays natively scrollable, and this only reads and
+ * sets `scrollTop`. Which of `scrollers` is live is a question of layout, so it is
+ * re-asked on every draw. docs/ENGINEERING.md §Scroll rail.
  */
 export function mountScrollRail(rail: HTMLElement | null, scrollers: (HTMLElement | null)[]): void {
   if (!rail) return;
@@ -898,10 +851,8 @@ export function mountScrollRail(rail: HTMLElement | null, scrollers: (HTMLElemen
       rail.hidden = true;
       return;
     }
-    // Unhidden *before* the track is measured, not after: `hidden` is
-    // `display: none`, whose `clientHeight` is 0, which `railThumb` reads as
-    // nothing to scroll — so a rail that starts hidden could never show
-    // itself again. Re-hiding below happens in the same frame, so nothing
+    // Unhidden *before* the track is measured: a hidden track measures 0 and
+    // could never show itself again. Re-hiding is in the same frame, so nothing
     // paints in between.
     rail.hidden = false;
     const geometry = railThumb(metrics(el));
@@ -910,11 +861,8 @@ export function mountScrollRail(rail: HTMLElement | null, scrollers: (HTMLElemen
       return;
     }
     // Hung off the scroller's *content* edge, not the window's and not its
-    // border box: the queue is a centred measure on a wide display, so the
-    // window edge can be several hundred px away from the list, and the two
-    // scrollers carry very different padding — matching the border box put the
-    // rail flush against the frame in the narrow layout while every other
-    // element held the `--edge` inset. CSS pulls it back out into its gutter.
+    // border box, whose padding differs between layouts. CSS pulls it back out
+    // into its gutter.
     const box = el.getBoundingClientRect();
     const padding = Number.parseFloat(getComputedStyle(el).paddingRight) || 0;
     rail.style.right = `${Math.max(0, Math.round(window.innerWidth - box.right + padding))}px`;

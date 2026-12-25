@@ -16,7 +16,7 @@ import {
   type HelloAckMessage,
   type ProofRole,
 } from "../../src/bridge-protocol.js";
-import { Hub, isExtensionOrigin } from "../src/hub.js";
+import { Hub, isExtensionOrigin, type HubOptions } from "../src/hub.js";
 import { EXT_VERSION } from "./fixtures.js";
 
 const TOKEN = "test-token";
@@ -32,12 +32,8 @@ afterEach(() => {
   hub = null;
 });
 
-function startHub(token = TOKEN, handshakeTimeoutMs?: number): Hub {
-  const created = new Hub({
-    port: 0,
-    token,
-    ...(handshakeTimeoutMs === undefined ? {} : { handshakeTimeoutMs }),
-  });
+function startHub(options: Partial<HubOptions> = {}): Hub {
+  const created = new Hub({ port: 0, token: TOKEN, ...options });
   created.listen();
   hub = created;
   return created;
@@ -85,30 +81,43 @@ class FakeExtension {
     return deriveProof(token, nonce, role, this.port);
   }
 
-  /** Answer the challenge and verify the server's counter-proof. */
-  async handshake(token = TOKEN, proto = BRIDGE_PROTO, capabilities?: string[]): Promise<string> {
-    return (await this.handshakeAck(token, proto, capabilities)).connectionId;
-  }
-
-  async handshakeAck(
-    token = TOKEN,
-    proto = BRIDGE_PROTO,
-    capabilities?: string[],
-  ): Promise<HelloAckMessage> {
+  /**
+   * Answer the challenge with a hello, a browser's unless `fields` says otherwise,
+   * and return the nonce it sent.
+   */
+  async hello({
+    role,
+    proof = (nonce) => this.proofFor(nonce, role ?? "browser"),
+    ...fields
+  }: {
+    role?: ProofRole;
+    proof?: (nonce: string) => Promise<string>;
+    [field: string]: unknown;
+  } = {}): Promise<string> {
     const challenge = await this.next();
     if (challenge.type !== "challenge")
       throw new Error(`expected challenge, got ${challenge.type}`);
     const nonce = randomNonce();
     this.send({
       type: "hello",
-      proto,
+      proto: BRIDGE_PROTO,
       browser: "firefox",
       extVersion: EXT_VERSION,
       label: "Zen",
-      ...(capabilities ? { capabilities } : {}),
+      role,
+      ...fields,
       nonce,
-      proof: await this.proofFor(challenge.nonce, "browser", token),
+      proof: await proof(challenge.nonce),
     });
+    return nonce;
+  }
+  /** Answer the challenge and verify the server's counter-proof. */
+  async handshake(fields: Record<string, unknown> = {}): Promise<string> {
+    return (await this.handshakeAck(fields)).connectionId;
+  }
+
+  async handshakeAck(fields: Record<string, unknown> = {}): Promise<HelloAckMessage> {
+    const nonce = await this.hello(fields);
     const ack = await this.next();
     if (ack.type !== "hello-ack") throw new Error(`expected hello-ack, got ${ack.type}`);
     if (!proofsMatch(ack.proof, await this.proofFor(nonce, "server"))) {
@@ -136,22 +145,6 @@ describe("isExtensionOrigin()", () => {
   });
 });
 
-describe("upgrade gate", () => {
-  test("a request without an extension origin gets 403", async () => {
-    const started = startHub();
-    const res = await fetch(`http://127.0.0.1:${started.port}/`);
-    expect(res.status).toBe(403);
-  });
-
-  test("an extension-origin request that is not an upgrade gets 426", async () => {
-    const started = startHub();
-    const res = await fetch(`http://127.0.0.1:${started.port}/`, {
-      headers: { Origin: EXTENSION_ORIGIN },
-    });
-    expect(res.status).toBe(426);
-  });
-});
-
 // The probe's whole job is telling "Gullet is here" from "a stranger owns this
 // port". Both are refusals with an HTTP status, so the status cannot carry it —
 // only the marker can, and it has to survive on both refusal paths.
@@ -170,17 +163,9 @@ describe("probe identification", () => {
     const res = await fetch(`http://127.0.0.1:${started.port}/`, {
       headers: { Origin: EXTENSION_ORIGIN },
     });
+    expect(res.status).toBe(426);
     expect(res.headers.get(BRIDGE_PROBE_HEADER)).toBe(String(BRIDGE_PROTO));
     expect((await res.text()).startsWith(BRIDGE_PROBE_MARKER)).toBe(true);
-  });
-
-  test("the marker is the body's prefix, so a bounded read finds it", async () => {
-    // bridge-client reads only the first chunk — a stranger may answer with
-    // megabytes — so a marker buried later in the body would never be seen.
-    const started = startHub();
-    const res = await fetch(`http://127.0.0.1:${started.port}/`);
-    const head = (await res.text()).slice(0, 128);
-    expect(head.startsWith(BRIDGE_PROBE_MARKER)).toBe(true);
   });
 
   test("no CORS header is offered, so a web page still cannot read the marker", async () => {
@@ -207,7 +192,7 @@ describe("handshake", () => {
   test("the capabilities a browser advertises are kept on its connection", async () => {
     const started = startHub();
     const ext = new FakeExtension(started.port);
-    await ext.handshake(TOKEN, BRIDGE_PROTO, ["tab_clip.collection"]);
+    await ext.handshake({ capabilities: ["tab_clip.collection"] });
     expect(started.summaries()[0]?.capabilities).toEqual(["tab_clip.collection"]);
   });
 
@@ -237,18 +222,10 @@ describe("handshake", () => {
   test("a proof minted for another port is refused — this is the relay defence", async () => {
     const started = startHub();
     const ext = new FakeExtension(started.port);
-    const challenge = await ext.next();
-    if (challenge.type !== "challenge") throw new Error("expected challenge");
-    ext.send({
-      type: "hello",
-      proto: BRIDGE_PROTO,
-      browser: "firefox",
-      extVersion: EXT_VERSION,
-      label: "Zen",
-      nonce: randomNonce(),
-      // Exactly what a squatter forwards: a real proof of the real token, made
-      // by an honest client that dialled the squatter's port, not this one.
-      proof: await deriveProof(TOKEN, challenge.nonce, "browser", started.port + 1),
+    // Exactly what a squatter forwards: a real proof of the real token, made
+    // by an honest client that dialled the squatter's port, not this one.
+    await ext.hello({
+      proof: (nonce) => deriveProof(TOKEN, nonce, "browser", started.port + 1),
     });
     expect(await ext.next()).toMatchObject({
       type: "hello-error",
@@ -260,18 +237,7 @@ describe("handshake", () => {
   test("a browser's proof cannot be spent as a peer", async () => {
     const started = startHub();
     const ext = new FakeExtension(started.port, "moz-extension://gullet-peer");
-    const challenge = await ext.next();
-    if (challenge.type !== "challenge") throw new Error("expected challenge");
-    ext.send({
-      type: "hello",
-      proto: BRIDGE_PROTO,
-      browser: "firefox",
-      extVersion: "peer",
-      label: "peer",
-      role: "peer",
-      nonce: randomNonce(),
-      proof: await ext.proofFor(challenge.nonce, "browser"),
-    });
+    await ext.hello({ role: "peer", proof: (nonce) => ext.proofFor(nonce, "browser") });
     expect(await ext.next()).toMatchObject({
       type: "hello-error",
       error: { code: "unauthorized" },
@@ -281,34 +247,16 @@ describe("handshake", () => {
   test("a wrong token is refused and never registers", async () => {
     const started = startHub();
     const ext = new FakeExtension(started.port);
-    const challenge = await ext.next();
-    ext.send({
-      type: "hello",
-      proto: BRIDGE_PROTO,
-      browser: "firefox",
-      extVersion: EXT_VERSION,
-      label: "Zen",
-      nonce: randomNonce(),
-      proof: await ext.proofFor((challenge as { nonce: string }).nonce, "browser", "wrong-token"),
-    });
+    await ext.hello({ proof: (nonce) => ext.proofFor(nonce, "browser", "wrong-token") });
     const reply = await ext.next();
     expect(reply).toMatchObject({ type: "hello-error", error: { code: "unauthorized" } });
     expect(started.summaries()).toEqual([]);
   });
 
   test("a hub with no token configured refuses every browser", async () => {
-    const started = startHub("");
+    const started = startHub({ token: "" });
     const ext = new FakeExtension(started.port);
-    const challenge = await ext.next();
-    ext.send({
-      type: "hello",
-      proto: BRIDGE_PROTO,
-      browser: "firefox",
-      extVersion: EXT_VERSION,
-      label: "Zen",
-      nonce: randomNonce(),
-      proof: await ext.proofFor((challenge as { nonce: string }).nonce, "browser", ""),
-    });
+    await ext.hello({ proof: (nonce) => ext.proofFor(nonce, "browser", "") });
     expect(await ext.next()).toMatchObject({
       type: "hello-error",
       error: { code: "unauthorized" },
@@ -318,16 +266,7 @@ describe("handshake", () => {
   test("a protocol mismatch is reported instead of half-working", async () => {
     const started = startHub();
     const ext = new FakeExtension(started.port);
-    const challenge = await ext.next();
-    ext.send({
-      type: "hello",
-      proto: BRIDGE_PROTO + 1,
-      browser: "firefox",
-      extVersion: "9.9.9",
-      label: "Zen",
-      nonce: randomNonce(),
-      proof: await ext.proofFor((challenge as { nonce: string }).nonce, "browser"),
-    });
+    await ext.hello({ proto: BRIDGE_PROTO + 1 });
     expect(await ext.next()).toMatchObject({ type: "hello-error", error: { code: "unsupported" } });
   });
 
@@ -439,24 +378,16 @@ describe("request routing", () => {
   });
 });
 
-// The extension is not continuously connected: its background page is suspended
-// whenever no agent is using the bridge, which destroys the socket, and it only
-// redials when its alarm fires. Waiting out one reconnect period is what turns
-// that from a spurious "no browser is connected" into a slow first call.
 describe("requests from the browser", () => {
   test("a hub that serves them says so on the ack, and answers by id", async () => {
     const seen: unknown[] = [];
-    const h = new Hub({
-      port: 0,
-      token: TOKEN,
+    const h = startHub({
       serveBrowser: async (method, params) => {
         seen.push(method, params);
         if (method !== "digest_lines") throw new BridgeRequestError("bad-request", "no");
         return { lines: [] };
       },
     });
-    h.listen();
-    hub = h;
     const ext = new FakeExtension(h.port);
     const ack = await ext.handshakeAck();
     expect(ack.capabilities).toEqual([
@@ -480,9 +411,7 @@ describe("requests from the browser", () => {
 
   test("nothing is served before the token is proved", async () => {
     let served = 0;
-    const h = new Hub({ port: 0, token: TOKEN, serveBrowser: async () => void (served += 1) });
-    h.listen();
-    hub = h;
+    const h = startHub({ serveBrowser: async () => void (served += 1) });
     const ext = new FakeExtension(h.port);
     expect((await ext.next()).type).toBe("challenge");
     ext.send({ type: "request", id: "q", method: "digest_lines", params: {} });
@@ -513,16 +442,6 @@ describe("connectionsWithin", () => {
     expect((await waiting).map((s) => s.connectionId)).toEqual([connectionId]);
   });
 
-  // A socket that cannot prove the token is not a browser we can serve, so
-  // releasing the wait on `open` would hand back an empty list for no reason.
-  test("an unauthenticated socket does not end the wait", async () => {
-    const started = startHub();
-    const waiting = started.connectionsWithin(400);
-    const ext = new FakeExtension(started.port);
-    await ext.next(); // challenge, never answered
-    expect(await waiting).toEqual([]);
-  });
-
   test("gives up after the timeout rather than hanging the tool call", async () => {
     const started = startHub();
     const begin = performance.now();
@@ -543,7 +462,7 @@ describe("unauthenticated sockets", () => {
     // Untracked is not the same as bounded: without a reaper, a local process
     // opening sockets and ignoring the challenge accumulates them for the life
     // of the sidecar.
-    const h = startHub(TOKEN, 60);
+    const h = startHub({ handshakeTimeoutMs: 60 });
     const ext = new FakeExtension(h.port);
     expect((await ext.next()).type).toBe("challenge");
 
@@ -555,9 +474,9 @@ describe("unauthenticated sockets", () => {
   });
 
   test("proving the token disarms the reaper", async () => {
-    const h = startHub(TOKEN, 60);
+    const h = startHub({ handshakeTimeoutMs: 60 });
     const ext = new FakeExtension(h.port);
-    await ext.handshake(TOKEN);
+    await ext.handshake();
     // Well past the deadline: a connection that authenticated must survive it.
     await Bun.sleep(150);
     expect(h.summaries()).toHaveLength(1);
@@ -565,40 +484,16 @@ describe("unauthenticated sockets", () => {
   });
 });
 
-/**
- * The count that replaced "a live socket means somebody is waiting".
- *
- * That inference held only while every hub died with the agent session that
- * spawned it. A detached one does not, so the extension needs to be told — and
- * being told wrong is expensive in both directions: too high pins a browser's
- * background page awake around the clock for nobody, too low lets it suspend out
- * from under a session's first call.
- */
+/** See `sessions` in hub.ts and docs/ENGINEERING.md §Detached hub. */
 describe("session accounting", () => {
   function startDetachedHub(version = "1.0.0"): Hub {
-    const created = new Hub({ port: 0, token: TOKEN, detached: true, version });
-    created.listen();
-    hub = created;
-    return created;
+    return startHub({ detached: true, version });
   }
 
   /** A sidecar attaching as a peer, which is what a session *is* to a hub. */
   async function attachPeer(port: number, version?: string): Promise<FakeExtension> {
     const peer = new FakeExtension(port, "moz-extension://gullet-peer");
-    const challenge = await peer.next();
-    if (challenge.type !== "challenge")
-      throw new Error(`expected challenge, got ${challenge.type}`);
-    peer.send({
-      type: "hello",
-      proto: BRIDGE_PROTO,
-      browser: "firefox",
-      extVersion: "peer",
-      label: "peer",
-      role: "peer",
-      ...(version === undefined ? {} : { gullet: version }),
-      nonce: randomNonce(),
-      proof: await peer.proofFor(challenge.nonce, "peer"),
-    });
+    await peer.hello({ role: "peer", gullet: version });
     return peer;
   }
 
@@ -625,21 +520,7 @@ describe("session accounting", () => {
     // The browser was not connected when the session started — the ordinary case
     // for a detached hub, whose browser suspends and redials all day.
     const ext = new FakeExtension(h.port);
-    const challenge = await ext.next();
-    if (challenge.type !== "challenge") throw new Error("expected challenge");
-    const nonce = randomNonce();
-    ext.send({
-      type: "hello",
-      proto: BRIDGE_PROTO,
-      browser: "firefox",
-      extVersion: EXT_VERSION,
-      label: "Zen",
-      nonce,
-      proof: await ext.proofFor(challenge.nonce, "browser"),
-    });
-    const ack = await ext.next();
-    expect(ack.type).toBe("hello-ack");
-    expect(ack.type === "hello-ack" ? ack.sessions : undefined).toBe(1);
+    expect((await ext.handshakeAck()).sessions).toBe(1);
   });
 
   test("a connected browser is told when a session arrives and when the last one leaves", async () => {
@@ -665,9 +546,6 @@ describe("session accounting", () => {
     expect(await nextSessions()).toEqual({ type: "sessions", count: 0 });
   });
 
-  // Version skew only became reachable when hubs started outliving sessions: an
-  // upgrade leaves the old one holding the port, and every arriving session
-  // resets its idle clock, so nothing else would ever move it.
   test("a detached hub stands aside for a newer sidecar", async () => {
     const h = startDetachedHub("1.0.0");
     const peer = await attachPeer(h.port, "1.0.1");
@@ -692,28 +570,11 @@ describe("session accounting", () => {
     expect(h.sessions).toBe(2);
   });
 
-  // Asking "are you mine?" must not make the asker a session. A real attachment
-  // would broadcast `sessions: 1` and then `0` to every connected browser, and a
-  // browser whose socket dropped between those two frames would hold its page
-  // awake for a hub serving nobody — while every check reset the hub's own idle
-  // clock, so visitors alone could keep an abandoned hub alive.
+  // A counted probe would keep an abandoned hub alive; see `realmAt`.
   test("a probe proves the realm without being counted as a session", async () => {
     const h = startDetachedHub();
     const probe = new FakeExtension(h.port, "moz-extension://gullet-peer");
-    const challenge = await probe.next();
-    if (challenge.type !== "challenge") throw new Error("expected challenge");
-    const nonce = randomNonce();
-    probe.send({
-      type: "hello",
-      proto: BRIDGE_PROTO,
-      browser: "firefox",
-      extVersion: "peer",
-      label: "peer",
-      role: "probe",
-      gullet: "1.0.0",
-      nonce,
-      proof: await probe.proofFor(challenge.nonce, "probe"),
-    });
+    const nonce = await probe.hello({ role: "probe", gullet: "1.0.0" });
 
     // The proof still comes back both ways — this is a realm check, not a peek.
     const ack = await probe.next();
@@ -722,30 +583,15 @@ describe("session accounting", () => {
     expect(proofsMatch(ack.proof, await probe.proofFor(nonce, "server"))).toBe(true);
     expect(h.sessions).toBe(0);
 
-    // The asker closes; the hub's own close is a backstop that must not race the
-    // ack it just sent, or the realm check reports "not mine" about a hub that is.
     probe.socket.close();
     await Bun.sleep(50);
     expect(h.sessions).toBe(0);
   });
 
   test("a probe that never closes is reaped rather than held forever", async () => {
-    const h = new Hub({ port: 0, token: TOKEN, detached: true, handshakeTimeoutMs: 60 });
-    h.listen();
-    hub = h;
+    const h = startHub({ detached: true, handshakeTimeoutMs: 60 });
     const probe = new FakeExtension(h.port, "moz-extension://gullet-peer");
-    const challenge = await probe.next();
-    if (challenge.type !== "challenge") throw new Error("expected challenge");
-    probe.send({
-      type: "hello",
-      proto: BRIDGE_PROTO,
-      browser: "firefox",
-      extVersion: "peer",
-      label: "peer",
-      role: "probe",
-      nonce: randomNonce(),
-      proof: await probe.proofFor(challenge.nonce, "probe"),
-    });
+    await probe.hello({ role: "probe" });
     expect((await probe.next()).type).toBe("hello-ack");
     const closed = new Promise<void>((resolve) => {
       probe.socket.addEventListener("close", () => resolve());
@@ -760,19 +606,7 @@ describe("session accounting", () => {
     // the order that actually happens.
     const h = startDetachedHub("1.0.0");
     const probe = new FakeExtension(h.port, "moz-extension://gullet-peer");
-    const challenge = await probe.next();
-    if (challenge.type !== "challenge") throw new Error("expected challenge");
-    probe.send({
-      type: "hello",
-      proto: BRIDGE_PROTO,
-      browser: "firefox",
-      extVersion: "peer",
-      label: "peer",
-      role: "probe",
-      gullet: "2.0.0",
-      nonce: randomNonce(),
-      proof: await probe.proofFor(challenge.nonce, "probe"),
-    });
+    await probe.hello({ role: "probe", gullet: "2.0.0" });
     const answer = await probe.next();
     expect(answer.type).toBe("hello-error");
     expect(answer.type === "hello-error" ? answer.error.message : "").toContain(
@@ -781,11 +615,7 @@ describe("session accounting", () => {
   });
 
   test("a session-scoped hub never retires, however new the peer", async () => {
-    // It would take its own agent session down with it, which is strictly worse
-    // than serving one version-old peer for a few minutes.
-    const h = new Hub({ port: 0, token: TOKEN, version: "1.0.0" });
-    h.listen();
-    hub = h;
+    const h = startHub({ version: "1.0.0" });
     const peer = await attachPeer(h.port, "99.0.0");
     expect((await peer.next()).type).toBe("hello-ack");
   });

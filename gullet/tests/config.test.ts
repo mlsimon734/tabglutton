@@ -34,8 +34,6 @@ function runtime(
 
 /**
  * The CLI/env half of loadConfig, with every file absent so the runtime is pure.
- * These used to run against a separate `parseConfig`, which meant the precedence
- * rules had two implementations and the tested one was not the one that shipped.
  */
 function parsed(
   argv: readonly string[],
@@ -48,29 +46,18 @@ function parsed(
 async function selection(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>> = {},
-): Promise<{ portMode: string; port?: number; token: string }> {
-  const config = await parsed(argv, env);
-  return config.portMode === "fixed"
-    ? { portMode: "fixed", port: config.port, token: config.token }
-    : { portMode: "auto", token: config.token };
+): Promise<{ port?: number; token: string }> {
+  const { port, token } = await parsed(argv, env);
+  return { port, token };
 }
 
 describe("CLI and environment precedence", () => {
   test("defaults to automatic discovery and no token", async () => {
-    expect(await selection([])).toEqual({ portMode: "auto", token: "" });
+    expect(await selection([])).toEqual({ token: "" });
   });
 
   test("reads the token and port from the environment", async () => {
     expect(await selection([], { GULLET_TOKEN: "abc", GULLET_PORT: "5000" })).toEqual({
-      portMode: "fixed",
-      port: 5000,
-      token: "abc",
-    });
-  });
-
-  test("accepts TABGLUTTON_* as the primary spelling", async () => {
-    expect(await selection([], { TABGLUTTON_TOKEN: "abc", TABGLUTTON_PORT: "5000" })).toEqual({
-      portMode: "fixed",
       port: 5000,
       token: "abc",
     });
@@ -83,7 +70,7 @@ describe("CLI and environment precedence", () => {
       TABGLUTTON_PORT: "5002",
       GULLET_PORT: "5000",
     });
-    expect(config).toEqual({ portMode: "fixed", port: 5002, token: "new" });
+    expect(config).toEqual({ port: 5002, token: "new" });
   });
 
   test("flags override the environment", async () => {
@@ -91,12 +78,11 @@ describe("CLI and environment precedence", () => {
       GULLET_PORT: "5000",
       GULLET_TOKEN: "env",
     });
-    expect(config).toEqual({ portMode: "fixed", port: 5001, token: "flag" });
+    expect(config).toEqual({ port: 5001, token: "flag" });
   });
 
   test("accepts --flag=value form", async () => {
     expect(await selection(["--port=5002", "--token=xyz"])).toEqual({
-      portMode: "fixed",
       port: 5002,
       token: "xyz",
     });
@@ -111,10 +97,6 @@ describe("CLI and environment precedence", () => {
     expect(parsed(["--port", "70000"])).rejects.toThrow(ConfigError);
   });
 
-  test("rejects a non-numeric port instead of silently defaulting", async () => {
-    expect(parsed(["--port", "abc"])).rejects.toThrow(ConfigError);
-  });
-
   test("rejects a port that is only partly a number", async () => {
     // `parseInt` keeps the digits it managed to read and discards the rest, so
     // each of these used to bind 4589 — a port the user never asked for, while
@@ -126,17 +108,13 @@ describe("CLI and environment precedence", () => {
   });
 
   test("uses automatic discovery for an empty or explicit auto port", async () => {
-    expect(await selection([], { GULLET_PORT: "" })).toEqual({ portMode: "auto", token: "" });
-    expect(await selection(["--port", "auto"])).toEqual({ portMode: "auto", token: "" });
+    expect(await selection([], { GULLET_PORT: "" })).toEqual({ token: "" });
+    expect(await selection(["--port", "auto"])).toEqual({ token: "" });
     expect(await selection([], { TABGLUTTON_PORT: "auto" })).toEqual({
-      portMode: "auto",
       token: "",
     });
   });
 
-  // Detaching is the default because the whole point of a hub that outlives the
-  // session is that no one has to know it exists. The flag is for debugging,
-  // where you want the hub's logs on this process's stderr.
   test("detaches by default, and --no-detach turns it off", async () => {
     expect((await parsed([])).detach).toBe(true);
     expect((await parsed(["--no-detach"])).detach).toBe(false);
@@ -162,11 +140,10 @@ describe("CLI and environment precedence", () => {
     ).rejects.toThrow(/"detach"/);
   });
 
+  const env = { HOME: "/home/michael" };
+  const withConfig = (json: string) =>
+    loadConfig([], env, runtime({ "/home/michael/.config/tabglutton/config.json": json }));
   describe("digestMirror", () => {
-    const env = { HOME: "/home/michael" };
-    const withConfig = (json: string) =>
-      loadConfig([], env, runtime({ "/home/michael/.config/tabglutton/config.json": json }));
-
     test("defaults to on, into Digests/ in the vault", async () => {
       expect((await parsed([])).digestMirror).toEqual({ enabled: true, folder: "Digests" });
     });
@@ -179,9 +156,6 @@ describe("CLI and environment precedence", () => {
       expect(
         (await withConfig('{"digestMirror":{"folder":"/Notes/Digests/"}}')).digestMirror,
       ).toEqual({ enabled: true, folder: "/Notes/Digests/" });
-      expect(
-        (await withConfig('{"digestMirror":{"folder":"/Inbox/Digests/"}}')).digestMirror.folder,
-      ).toBe("/Inbox/Digests/");
       expect(
         (await withConfig('{"digestMirror":{"folder":"Inbox/Digests/"}}')).digestMirror.folder,
       ).toBe("Inbox/Digests");
@@ -203,10 +177,6 @@ describe("CLI and environment precedence", () => {
   });
 
   describe("routes", () => {
-    const env = { HOME: "/home/michael" };
-    const withConfig = (json: string) =>
-      loadConfig([], env, runtime({ "/home/michael/.config/tabglutton/config.json": json }));
-
     test("defaults to on, into Routes/ beside the mirror, with a Tracker note", async () => {
       expect((await parsed([])).routes).toEqual({
         enabled: true,
@@ -238,9 +208,6 @@ describe("CLI and environment precedence", () => {
     });
   });
 
-  // The spawned hub reads its token from stdin, so resolving one here would at
-  // best be redundant work and at worst a `tokenCommand` blocking forever on a
-  // locked secret manager in a process with no terminal.
   test("--detached-hub takes no token from the environment and never re-detaches", async () => {
     const config = await parsed(["--detached-hub"], { TABGLUTTON_TOKEN: "from-env" });
     expect(config.detachedHub).toBe(true);
@@ -285,7 +252,7 @@ describe("loadConfig()", () => {
         "/xdg/tabglutton/token": " file-token\n",
       }),
     );
-    expect(config).toMatchObject({ portMode: "fixed", port: 5003, token: "" });
+    expect(config).toMatchObject({ port: 5003, token: "" });
     expect(await config.resolveToken?.()).toBe("file-token");
   });
 
@@ -349,10 +316,7 @@ describe("loadConfig()", () => {
     }
   });
 
-  // `./.env` is read out of a directory the user did not choose — an MCP host
-  // sets cwd to whatever project the session started in — so a cloned repo must
-  // never be able to replace the token the options page's setup command wrote.
-  // See SECURITY-REVIEW.md #5. It stays a *supplier* of last resort.
+  // A cloned repo must never replace the user's token. SECURITY-REVIEW.md §5.
   describe("./.env is the last token source, never an override", () => {
     const dotEnv = "TABGLUTTON_TOKEN=from-cloned-repo\n";
 

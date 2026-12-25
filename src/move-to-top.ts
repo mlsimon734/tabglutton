@@ -4,12 +4,8 @@
 // pinned tab. Pure, so the index arithmetic and its Undo are unit-tested; the
 // browser half is `moveTabsToTop` / `restoreTabOrder` in `background.ts`.
 //
-// Measured on Chrome for Testing 148 and Firefox 154, headless
-// (docs/ENGINEERING.md §Move to top): `tabs.move(ids, { index })` places the
-// ids in array order starting at `index`; a single move lands at the index
-// asked for on both; an index inside the pinned block is clamped by Chrome and
-// silently ignored by Firefox, so the target is always the first unpinned tab
-// the listing can see.
+// Aim at the first unpinned tab, never 0: the engines treat an index inside the
+// pinned block differently. docs/ENGINEERING.md §Move to top.
 
 /** The slice of a tab the ordering needs. */
 export interface OrderTab {

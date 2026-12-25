@@ -52,7 +52,12 @@ describe("resolveCollectionPath()", () => {
   });
 
   test("a prefix counts only at a separator, so Vision is not the start of Visionary", () => {
-    expect(resolveCollectionPath(library, "Visionary")).toMatchObject({ kind: "found", key: "VI" });
+    // `VX` would match if the separator were optional, making the path ambiguous.
+    const withPrefix = [...library, under("V", "VX", "ary")];
+    expect(resolveCollectionPath(withPrefix, "Visionary")).toMatchObject({
+      kind: "found",
+      key: "VI",
+    });
   });
 
   test("A/B at the top level beside A with a child B is ambiguous, naming both", () => {
