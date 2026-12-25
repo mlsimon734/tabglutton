@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { jawsFor, TAB, type LetterBox } from "../src/wordmark.js";
+import { fangsFor, SEAM, STROKES, TAB, type LetterBox } from "../src/wordmark.js";
 
 const LETTERS: LetterBox[] = [
   { char: "T", left: 0, right: 66 },
@@ -7,30 +7,34 @@ const LETTERS: LetterBox[] = [
   { char: "l", left: 123, right: 154 },
 ];
 
-const xs = (shape: string): number[] => shape.split(" ").map((p) => Number(p.split(",")[0]));
+const corners = (fang: string): number[][] => fang.split(" ").map((p) => p.split(",").map(Number));
 
 describe("wordmark jaws", () => {
-  const jaws = jawsFor(LETTERS);
+  test("every letter of the name has a stroke for a fang to stand on", () => {
+    for (const char of "Tabglutton") expect(STROKES[char]?.length).toBeGreaterThan(0);
+  });
 
-  test("every tooth stays inside one letter, so the gaps between letters survive", () => {
-    for (const shape of [...jaws.upperTeeth, ...jaws.lowerTeeth.map((t) => t.points)]) {
-      const lo = Math.min(...xs(shape));
-      const hi = Math.max(...xs(shape));
-      expect(LETTERS.some((l) => lo > l.left && hi < l.right)).toBe(true);
+  test("a fang is as wide as its stroke and sits where the letter does", () => {
+    const upper = fangsFor(LETTERS, "upper").map(corners);
+    expect(upper.map(([from, to]) => [from![0], to![0]])).toEqual([
+      [30.8, 46.8],
+      [69.1, 82],
+      [105.3, 119.4],
+      [133.4, 147.2],
+    ]);
+  });
+
+  test("the jaws bite towards each other from the same seam", () => {
+    const upper = fangsFor(LETTERS, "upper").map(corners);
+    const lower = fangsFor(LETTERS, "lower").map(corners);
+    for (const [from, to, tip] of upper) {
+      expect([from![1], to![1]]).toEqual([SEAM - 1, SEAM - 1]);
+      expect(tip![1]).toBeGreaterThan(SEAM);
     }
-  });
-
-  test("the two jaws are cut along the same seam, so they close without a gap", () => {
-    const seam = (clip: string): string[] => clip.split(" ").slice(2);
-    expect(seam(jaws.upperClip)).toEqual(seam(jaws.lowerClip));
-  });
-
-  test("a narrow letter still gets a tooth, and the T only under its stem", () => {
-    const within = ({ left, right }: LetterBox): string[] =>
-      jaws.upperTeeth.filter((t) => Math.min(...xs(t)) > left && Math.max(...xs(t)) < right);
-    expect(within(LETTERS[2]!)).toHaveLength(1);
-    expect(within(LETTERS[0]!)).toHaveLength(1);
-    expect(within(LETTERS[1]!)).toHaveLength(2);
+    for (const [from, to, tip] of lower) {
+      expect([from![1], to![1]]).toEqual([SEAM + 1, SEAM + 1]);
+      expect(tip![1]).toBeLessThan(SEAM);
+    }
   });
 
   test("the tab it eats is the logo's own", async () => {

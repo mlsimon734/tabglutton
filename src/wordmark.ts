@@ -14,75 +14,59 @@ export interface LetterBox {
   right: number;
 }
 
-export interface Jaws {
-  upperClip: string;
-  lowerClip: string;
-  upperTeeth: string[];
-  /** `edge` says which side of the letter a half tooth stands on; whole teeth have none. */
-  lowerTeeth: { points: string; edge?: "left" | "right" }[];
-}
-
 type Point = readonly [number, number];
 
-/** The seam the jaws part along, through the middle of the x-height. Up is negative. */
-const SEAM_TOP = -38;
-const SEAM_BOTTOM = -16;
-const TOOTH_WIDTH = 25;
-/** Side bearings: a tooth belongs to its letter's ink, so the gaps between letters stay. */
-const BEARING = 2;
-/** The T meets the seam only at its stem, which is this far in from either side. */
-const T_STEM_INSET = 22;
+/** Where the jaws part: the middle of the x-height. Up is negative. */
+export const SEAM = -27;
+const FANG = 18;
 
-const points = (list: readonly Point[]): string =>
-  list.map(([x, y]) => `${Math.round(x * 10) / 10},${y}`).join(" ");
+/**
+ * The strokes each letter of Young Serif has at the seam, as left and right edges from the
+ * letter's own origin. Every fang stands on one of these, which is what lines it up with the
+ * text: a tooth anywhere else hangs in a gap. Re-measure if the font or the seam changes.
+ */
+export const STROKES: Record<string, readonly Point[]> = {
+  T: [[30.8, 46.8]],
+  a: [
+    [3.1, 16],
+    [39.3, 53.4],
+  ],
+  b: [
+    [7.6, 21.6],
+    [44.7, 57.9],
+  ],
+  g: [
+    [3.9, 16.1],
+    [33.8, 46.6],
+  ],
+  l: [[10.4, 24.2]],
+  u: [
+    [10.3, 24.4],
+    [43.7, 57.9],
+  ],
+  t: [[10.6, 24.7]],
+  o: [
+    [3.1, 15.5],
+    [40.8, 54.3],
+  ],
+  n: [
+    [10.5, 24.6],
+    [43.9, 58],
+  ],
+};
 
-/** The zigzag cut and the teeth that fill each letter out to it. */
-export function jawsFor(letters: readonly LetterBox[]): Jaws {
-  const seam: Point[] = [[-30, SEAM_TOP]];
-  const upperTeeth: string[] = [];
-  const lowerTeeth: Jaws["lowerTeeth"] = [];
-
-  for (const letter of letters) {
-    const inset = letter.char === "T" ? T_STEM_INSET : BEARING;
-    const left = letter.left + inset;
-    const right = letter.right - inset;
-    const count = Math.max(1, Math.round((right - left) / TOOTH_WIDTH));
-    const width = (right - left) / count;
-
-    seam.push([left, SEAM_TOP]);
-    for (let i = 0; i < count; i++) {
-      const start = left + i * width;
-      const tip: Point = [start + width / 2, SEAM_BOTTOM];
-      seam.push(tip, [start + width, SEAM_TOP]);
-      upperTeeth.push(points([[start, SEAM_TOP], [start + width, SEAM_TOP], tip]));
-    }
-
-    const base = (x: number): Point => [x, SEAM_BOTTOM];
-    lowerTeeth.push({
-      points: points([[left, SEAM_TOP], base(left + width / 2), base(left)]),
-      edge: "left",
-    });
-    for (let i = 1; i < count; i++) {
-      const x = left + i * width;
-      lowerTeeth.push({
-        points: points([[x, SEAM_TOP], base(x - width / 2), base(x + width / 2)]),
-      });
-    }
-    lowerTeeth.push({
-      points: points([[right, SEAM_TOP], base(right - width / 2), base(right)]),
-      edge: "right",
-    });
-  }
-
-  const end = (letters.at(-1)?.right ?? 0) + 30;
-  seam.push([end, SEAM_TOP]);
-  const back = [...seam].reverse();
-  return {
-    upperClip: points([[-30, -120], [end, -120], ...back]),
-    lowerClip: points([[-30, 50], [end, 50], ...back]),
-    upperTeeth,
-    lowerTeeth,
-  };
+/** The strokes of a whole word, sharpened: down for the upper jaw, up for the lower. */
+export function fangsFor(letters: readonly LetterBox[], jaw: "upper" | "lower"): string[] {
+  const down = jaw === "upper" ? 1 : -1;
+  const tip = SEAM + down * FANG;
+  // One unit up into the letter, so no hairline shows where the two shapes meet.
+  const base = SEAM - down;
+  return letters.flatMap(({ char, left }) =>
+    (STROKES[char] ?? []).map(([from, to]) => {
+      const at = (x: number): string => (left + x).toFixed(1);
+      return `${at(from)},${base} ${at(to)},${base} ${at((from + to) / 2)},${tip}`;
+    }),
+  );
 }
 
 /** The tab from icons/logo-mark.svg, before anyone bit it; tests pin it to that file. */
@@ -111,40 +95,31 @@ function measure(text: Text, fontSize: number): LetterBox[] {
 }
 
 function draw(letters: readonly LetterBox[]): SVGElement {
-  const jaws = jawsFor(letters);
-  const word = (clip: string): SVGElement => {
+  const end = letters.at(-1)?.right ?? 0;
+  const jaw = (side: "upper" | "lower"): SVGElement => {
     const text = svgEl("text", { x: letters.map((l) => l.left.toFixed(2)).join(" "), y: "0" });
     text.textContent = letters.map((l) => l.char).join("");
-    return svgEl("g", { "clip-path": `url(#${clip})` }, text);
+    const half = { x: "-30", width: `${end + 60}`, height: "100" };
+    const y = side === "upper" ? SEAM - 100 : SEAM;
+    return svgEl(
+      "g",
+      { class: `jaw jaw-${side}` },
+      svgEl("clipPath", { id: `jaw-${side}` }, svgEl("rect", { ...half, y: `${y}` })),
+      svgEl("g", { "clip-path": `url(#jaw-${side})` }, text),
+      ...fangsFor(letters, side).map((points) => svgEl("polygon", { points, class: "fang" })),
+    );
   };
-  const clip = (id: string, shape: string): SVGElement =>
-    svgEl("clipPath", { id }, svgEl("polygon", { points: shape }));
-  const end = letters.at(-1)?.right ?? 0;
 
   return svgEl(
     "svg",
     { class: "jaws", viewBox: "0 -100 100 100", "aria-hidden": "true" },
-    clip("jaws-upper", jaws.upperClip),
-    clip("jaws-lower", jaws.lowerClip),
     svgEl(
       "g",
       { class: "jaws-tab" },
-      svgEl("path", { d: TAB, transform: `translate(${end - 32} -61)` }),
+      svgEl("path", { d: TAB, transform: `translate(${end - 32} -67)` }),
     ),
-    svgEl(
-      "g",
-      { class: "jaw jaw-lower" },
-      word("jaws-lower"),
-      ...jaws.lowerTeeth.map(({ points: shape, edge }) =>
-        svgEl("polygon", { points: shape, class: edge ? `tooth tooth-${edge}` : "tooth" }),
-      ),
-    ),
-    svgEl(
-      "g",
-      { class: "jaw jaw-upper" },
-      word("jaws-upper"),
-      ...jaws.upperTeeth.map((shape) => svgEl("polygon", { points: shape, class: "tooth" })),
-    ),
+    jaw("lower"),
+    jaw("upper"),
   );
 }
 

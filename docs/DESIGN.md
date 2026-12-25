@@ -334,10 +334,11 @@ takes the fill; in the full view Dedup is never filled.
   hover/selection background transitions; devour progress via a `::before` width fill;
   toast slide-up. No bounce, no decorative motion, with one exception, the wordmark.
 - **The wordmark may play.** When the pointer reaches it or the mark beside it, the word opens
-  into toothed jaws and snaps shut on a tab, once, in 1.7s (`src/wordmark.ts`, styles in
-  `controls.css`). At rest it is plain text. The teeth grow out of the letters in step with the
-  opening and never bridge the gaps between them, so it stays a word that bites rather than a
-  bar of teeth drawn over one. It starts only on hover, blocks nothing, and does not play under
+  into toothed jaws and snaps shut on a tab, once, in 1.35s (`src/wordmark.ts`, styles in
+  `controls.css`). At rest it is plain text. Each tooth is one of the letters' own strokes,
+  sharpened as the mouth opens: teeth anywhere else hang in the gaps between strokes and look
+  pasted on. The tab is already moving when the mouth starts to open, so the jaws never hold
+  open waiting for it. It starts only on hover, blocks nothing, and does not play under
   reduced motion.
 - A row must not change size on hover. The cockpit used to unclamp a truncated `.tab-title`
   to a full wrap on `:hover`, which grew the row and shoved every row below it out from under

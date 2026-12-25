@@ -1098,7 +1098,7 @@ button.info-badge:is(:hover, :focus-visible) > .info-tip {
 }
 
 .jaws {
-  --jaws-time: 1.7s;
+  --jaws-time: 1.35s;
   position: absolute;
   left: 0;
   bottom: 0;
@@ -1127,23 +1127,10 @@ button.info-badge:is(:hover, :focus-visible) > .info-tip {
   animation: jaw-lower var(--jaws-time) both;
 }
 
-/* Each tooth grows from the letter it belongs to, in step with the opening. */
-.tooth {
-  transform-box: fill-box;
-  transform-origin: 50% 0;
-  animation: jaws-tooth var(--jaws-time) both;
-}
-
-.jaw-lower .tooth {
-  transform-origin: 50% 100%;
-}
-
-.jaw-lower .tooth-left {
-  transform-origin: 0 100%;
-}
-
-.jaw-lower .tooth-right {
-  transform-origin: 100% 100%;
+/* Each fang is a letter's own stroke, sharpened as the mouth opens. */
+.fang {
+  transform-origin: 0 -27px;
+  animation: jaws-fang var(--jaws-time) both;
 }
 
 .jaws-tab {
@@ -1160,96 +1147,94 @@ button.info-badge:is(:hover, :focus-visible) > .info-tip {
   }
 }
 
+/* The mouth is still opening as the tab flies in, and shuts the moment it is
+   inside: held open, it looks like it is waiting. */
 @keyframes jaw-upper {
   0%,
-  50%,
-  71%,
-  88%,
+  46%,
+  73%,
+  94%,
   100% {
     transform: none;
   }
-  20%,
-  38% {
+  33% {
     transform: rotate(-8deg);
+    animation-timing-function: ease-in;
   }
-  46% {
+  41% {
     transform: rotate(0.6deg);
   }
-  60% {
+  59% {
     transform: rotate(-4deg);
   }
-  67% {
+  68% {
     transform: rotate(0.5deg);
   }
-  80% {
+  84% {
     transform: rotate(-2.6deg);
   }
 }
 
 @keyframes jaw-lower {
   0%,
+  41%,
   46%,
-  50%,
-  67%,
-  71%,
-  88%,
+  68%,
+  73%,
+  94%,
   100% {
     transform: none;
   }
-  20%,
-  38% {
+  33% {
     transform: rotate(5deg);
+    animation-timing-function: ease-in;
   }
-  60% {
+  59% {
     transform: rotate(3deg);
   }
-  80% {
+  84% {
     transform: rotate(1.8deg);
   }
 }
 
-@keyframes jaws-tooth {
+@keyframes jaws-fang {
   0%,
+  41%,
   46%,
-  50%,
-  67%,
-  71%,
-  88%,
+  68%,
+  73%,
+  94%,
   100% {
-    transform: scale(0);
+    transform: scaleY(0);
   }
-  22%,
-  38% {
+  33% {
     transform: none;
+    animation-timing-function: ease-in;
   }
-  60% {
-    transform: scale(0.8);
+  59% {
+    transform: scaleY(0.8);
   }
-  80% {
-    transform: scale(0.55);
+  84% {
+    transform: scaleY(0.55);
   }
 }
 
 @keyframes jaws-tab {
   0% {
     opacity: 0;
-    transform: translateX(120px) rotate(14deg);
+    transform: translateX(90px) rotate(14deg);
+    animation-timing-function: linear;
   }
-  8% {
+  7% {
     opacity: 1;
   }
-  16% {
+  36% {
     opacity: 1;
-    transform: translateX(60px) rotate(9deg);
-    animation-timing-function: ease-in-out;
+    transform: translateX(-190px) scale(0.7) rotate(-10deg);
   }
-  37% {
-    opacity: 1;
-    transform: translateX(-170px) scale(0.7) rotate(-10deg);
-  }
-  45%,
+  41%,
   100% {
     opacity: 0;
-    transform: translateX(-215px) scale(0.5) rotate(-10deg);
+    transform: translateX(-215px) scale(0.6) rotate(-10deg);
   }
 }
