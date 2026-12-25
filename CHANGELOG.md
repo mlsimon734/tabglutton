@@ -19,10 +19,6 @@ bridge protocol and the manifest's permissions are unchanged.
   - Gullet keeps the token in `~/.config/tabglutton/services/readwise`, readable only by you. It
     is not stored in the browser, and Disconnect deletes it.
 
-- **The Tabglutton name bites.** Hover over it in the popup, the full view, Settings or the
-  walkthrough and it opens its teeth and eats a tab. It stays still if your system asks for
-  reduced motion.
-
 ### Changes
 
 - `tabs_list` tells the agent `readingList: { direct: "Readwise" }` when Tabglutton does the
@@ -48,6 +44,10 @@ note yet. The bridge protocol and the manifest's permissions are unchanged.
   digests and their lines to `~/Tabglutton`. Before, it wrote neither unless you gave
   it a folder in `config.json`. A folder you set there is still used, and a vault that cannot be
   found is still reported rather than replaced.
+
+- **The Tabglutton name bites.** Hover over it in the popup, the full view, Settings or the
+  walkthrough and it opens its teeth and eats a tab. It stays still if your system asks for
+  reduced motion.
 
 ### Changes
 
