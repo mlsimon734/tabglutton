@@ -1071,3 +1071,185 @@ button.info-badge:is(:hover, :focus-visible) > .info-tip {
     top: 100%;
   }
 }
+
+/* ---------- wordmark ---------- */
+
+/* The hover animation src/wordmark.ts draws over the header's title. The one
+   place motion decorates (docs/DESIGN.md, Motion). */
+.wordmark {
+  position: relative;
+  white-space: nowrap;
+}
+
+/* An empty inline-block stands on the text's baseline, so the drawing's origin
+   is where the first letter starts, whatever the font's metrics round to. */
+.wordmark-stage {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Still there for a screen reader, which visibility would take away. */
+.wordmark-stage + .wordmark-text {
+  opacity: 0;
+}
+
+.jaws {
+  --jaws-time: 1.7s;
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1em;
+  height: 1em;
+  overflow: visible;
+  fill: currentColor;
+  animation: jaws-hold var(--jaws-time);
+}
+
+.jaws text {
+  font-size: 100px;
+  letter-spacing: 0;
+}
+
+/* Hinged on the left, at the height of the seam. */
+.jaw {
+  transform-origin: 0 -27px;
+}
+
+.jaw-upper {
+  animation: jaw-upper var(--jaws-time) both;
+}
+
+.jaw-lower {
+  animation: jaw-lower var(--jaws-time) both;
+}
+
+/* Each tooth grows from the letter it belongs to, in step with the opening. */
+.tooth {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: jaws-tooth var(--jaws-time) both;
+}
+
+.jaw-lower .tooth {
+  transform-origin: 50% 100%;
+}
+
+.jaw-lower .tooth-left {
+  transform-origin: 0 100%;
+}
+
+.jaw-lower .tooth-right {
+  transform-origin: 100% 100%;
+}
+
+.jaws-tab {
+  color: var(--accent);
+  fill: currentColor;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: jaws-tab var(--jaws-time) both;
+}
+
+@keyframes jaws-hold {
+  to {
+    visibility: visible;
+  }
+}
+
+@keyframes jaw-upper {
+  0%,
+  50%,
+  71%,
+  88%,
+  100% {
+    transform: none;
+  }
+  20%,
+  38% {
+    transform: rotate(-8deg);
+  }
+  46% {
+    transform: rotate(0.6deg);
+  }
+  60% {
+    transform: rotate(-4deg);
+  }
+  67% {
+    transform: rotate(0.5deg);
+  }
+  80% {
+    transform: rotate(-2.6deg);
+  }
+}
+
+@keyframes jaw-lower {
+  0%,
+  46%,
+  50%,
+  67%,
+  71%,
+  88%,
+  100% {
+    transform: none;
+  }
+  20%,
+  38% {
+    transform: rotate(5deg);
+  }
+  60% {
+    transform: rotate(3deg);
+  }
+  80% {
+    transform: rotate(1.8deg);
+  }
+}
+
+@keyframes jaws-tooth {
+  0%,
+  46%,
+  50%,
+  67%,
+  71%,
+  88%,
+  100% {
+    transform: scale(0);
+  }
+  22%,
+  38% {
+    transform: none;
+  }
+  60% {
+    transform: scale(0.8);
+  }
+  80% {
+    transform: scale(0.55);
+  }
+}
+
+@keyframes jaws-tab {
+  0% {
+    opacity: 0;
+    transform: translateX(120px) rotate(14deg);
+  }
+  8% {
+    opacity: 1;
+  }
+  16% {
+    opacity: 1;
+    transform: translateX(60px) rotate(9deg);
+    animation-timing-function: ease-in-out;
+  }
+  37% {
+    opacity: 1;
+    transform: translateX(-170px) scale(0.7) rotate(-10deg);
+  }
+  45%,
+  100% {
+    opacity: 0;
+    transform: translateX(-215px) scale(0.5) rotate(-10deg);
+  }
+}
