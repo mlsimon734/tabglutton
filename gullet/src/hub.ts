@@ -423,13 +423,6 @@ export class Hub {
     this.logUnauthenticated("origin", `[gullet] refused upgrade from origin ${shown}`);
   }
 
-  /** Disarm the reaper — the socket has either proved the token or gone away. */
-  private clearHandshakeTimer(ws: Bun.ServerWebSocket<SocketData>): void {
-    if (ws.data.handshakeTimer === undefined) return;
-    clearTimeout(ws.data.handshakeTimer);
-    ws.data.handshakeTimer = undefined;
-  }
-
   private async onMessage(
     ws: Bun.ServerWebSocket<SocketData>,
     raw: string | Buffer,
@@ -540,8 +533,8 @@ export class Hub {
       this.rejectHandshake(ws, "unauthorized", "Token mismatch.");
       return;
     }
-
-    this.clearHandshakeTimer(ws);
+    // Disarm the reaper: the socket has proved the token.
+    clearTimeout(ws.data.handshakeTimer);
 
     // Only another sidecar can retire this hub, and either kind of attachment
     // does it: an upgrade replaces a stale hub whether the newer Gullet arrives
@@ -654,7 +647,7 @@ export class Hub {
   }
 
   private onClose(ws: Bun.ServerWebSocket<SocketData>): void {
-    this.clearHandshakeTimer(ws);
+    clearTimeout(ws.data.handshakeTimer);
     if (this.peers.delete(ws.data.connectionId)) {
       console.error(`[gullet] peer sidecar detached (${ws.data.connectionId})`);
       this.publishSessions();
@@ -700,7 +693,6 @@ export class Hub {
    * The frame often arrives anyway, so this would fail only under load.
    */
   private retire(): void {
-    if (this.retiring) return;
     this.retiring = true;
     console.error("[gullet] retiring: a newer Gullet asked for the port");
     setTimeout(() => {

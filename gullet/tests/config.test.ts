@@ -46,21 +46,18 @@ function parsed(
 async function selection(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>> = {},
-): Promise<{ portMode: string; port?: number; token: string }> {
-  const config = await parsed(argv, env);
-  return config.portMode === "fixed"
-    ? { portMode: "fixed", port: config.port, token: config.token }
-    : { portMode: "auto", token: config.token };
+): Promise<{ port?: number; token: string }> {
+  const { port, token } = await parsed(argv, env);
+  return { port, token };
 }
 
 describe("CLI and environment precedence", () => {
   test("defaults to automatic discovery and no token", async () => {
-    expect(await selection([])).toEqual({ portMode: "auto", token: "" });
+    expect(await selection([])).toEqual({ token: "" });
   });
 
   test("reads the token and port from the environment", async () => {
     expect(await selection([], { GULLET_TOKEN: "abc", GULLET_PORT: "5000" })).toEqual({
-      portMode: "fixed",
       port: 5000,
       token: "abc",
     });
@@ -73,7 +70,7 @@ describe("CLI and environment precedence", () => {
       TABGLUTTON_PORT: "5002",
       GULLET_PORT: "5000",
     });
-    expect(config).toEqual({ portMode: "fixed", port: 5002, token: "new" });
+    expect(config).toEqual({ port: 5002, token: "new" });
   });
 
   test("flags override the environment", async () => {
@@ -81,12 +78,11 @@ describe("CLI and environment precedence", () => {
       GULLET_PORT: "5000",
       GULLET_TOKEN: "env",
     });
-    expect(config).toEqual({ portMode: "fixed", port: 5001, token: "flag" });
+    expect(config).toEqual({ port: 5001, token: "flag" });
   });
 
   test("accepts --flag=value form", async () => {
     expect(await selection(["--port=5002", "--token=xyz"])).toEqual({
-      portMode: "fixed",
       port: 5002,
       token: "xyz",
     });
@@ -112,10 +108,9 @@ describe("CLI and environment precedence", () => {
   });
 
   test("uses automatic discovery for an empty or explicit auto port", async () => {
-    expect(await selection([], { GULLET_PORT: "" })).toEqual({ portMode: "auto", token: "" });
-    expect(await selection(["--port", "auto"])).toEqual({ portMode: "auto", token: "" });
+    expect(await selection([], { GULLET_PORT: "" })).toEqual({ token: "" });
+    expect(await selection(["--port", "auto"])).toEqual({ token: "" });
     expect(await selection([], { TABGLUTTON_PORT: "auto" })).toEqual({
-      portMode: "auto",
       token: "",
     });
   });
@@ -257,7 +252,7 @@ describe("loadConfig()", () => {
         "/xdg/tabglutton/token": " file-token\n",
       }),
     );
-    expect(config).toMatchObject({ portMode: "fixed", port: 5003, token: "" });
+    expect(config).toMatchObject({ port: 5003, token: "" });
     expect(await config.resolveToken?.()).toBe("file-token");
   });
 

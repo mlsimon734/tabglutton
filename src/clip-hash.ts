@@ -1,11 +1,6 @@
-// The extension half of the clip's content fingerprint. Gullet's half is
-// `gullet/src/clip-verify.ts`'s `clipContentHash`, and the two are pinned
-// together by `tests/clip-source.test.ts` — which imports *this* module, not a
-// copy of it, because a divergence here reports every clip as unconfirmed and
-// nothing else in the suite would notice.
-//
-// Kept out of `bridge-methods.ts` purely so it is reachable from `bun test`:
-// that module's import graph reaches `browser`, this one is pure.
+// The content fingerprint of a clip. The extension takes it of the text it hands
+// Obsidian and Gullet (`gullet/src/clip-verify.ts`) of the note on disk, so this
+// module stays pure: one import that reaches `browser` would shut Gullet out.
 
 /**
  * Line endings are transport, not content.

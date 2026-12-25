@@ -32,35 +32,27 @@ import {
   routeNoteName,
   sameNoteName,
   type DigestRoutesConfig,
-  type DigestRoutesFs,
 } from "./digest-routes.js";
 import type { BrowserServer } from "./hub.js";
 import type { ObsidianVaultPaths } from "./obsidian-vaults.js";
 import type { SaveServices } from "./save-services.js";
 
-export interface DigestLinesFs extends DigestRoutesFs {
-  /** Replace the file's content with `next` in one step, or answer false when it no longer holds `was`. */
-  swap: (path: string, was: string, next: string) => Promise<boolean>;
+/** Replace the file's content with `next` in one step, or answer false when it no longer holds `was`. */
+async function swap(path: string, was: string, next: string): Promise<boolean> {
+  // Through a symlink, so a linked note stays a link.
+  const real = await realpath(path);
+  const temp = join(dirname(real), `.${basename(real)}.${randomBytes(6).toString("hex")}.tmp`);
+  const { mode } = await stat(real);
+  try {
+    await writeFile(temp, next, { encoding: "utf8", flag: "wx", mode });
+    // The last look: Obsidian may have saved while the copy was written.
+    if ((await readFile(real, "utf8")) !== was) return false;
+    await rename(temp, real);
+    return true;
+  } finally {
+    await unlink(temp).catch(() => {});
+  }
 }
-
-const nodeLinesFs: DigestLinesFs = {
-  ...nodeRoutesFs,
-  swap: async (path, was, next) => {
-    // Through a symlink, so a linked note stays a link.
-    const real = await realpath(path);
-    const temp = join(dirname(real), `.${basename(real)}.${randomBytes(6).toString("hex")}.tmp`);
-    const { mode } = await stat(real);
-    try {
-      await writeFile(temp, next, { encoding: "utf8", flag: "wx", mode });
-      // The last look: Obsidian may have saved while the copy was written.
-      if ((await readFile(real, "utf8")) !== was) return false;
-      await rename(temp, real);
-      return true;
-    } finally {
-      await unlink(temp).catch(() => {});
-    }
-  },
-};
 
 /** One line of one note: what it should read, and what it may read now. */
 export interface LineEdit {
@@ -112,16 +104,15 @@ async function editNote(
   dir: string,
   file: string,
   edits: readonly LineEdit[],
-  fs: DigestLinesFs,
 ): Promise<{ verdicts: LineVerdict[]; created: boolean }> {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const content = await fs.read(file);
+    const content = await nodeRoutesFs.read(file);
     const { next, verdicts } = editLines(content ?? "", edits);
     if (next === (content ?? "")) return { verdicts, created: false };
     if (content === null) {
-      await fs.mkdir(dir);
+      await nodeRoutesFs.mkdir(dir);
       try {
-        await createExclusive(dir, file, next, fs);
+        await createExclusive(dir, file, next, nodeRoutesFs);
         return { verdicts, created: true };
       } catch (err) {
         if ((err as { code?: unknown }).code !== "EEXIST") throw err;
@@ -130,10 +121,10 @@ async function editNote(
     }
     // A plain append touches nothing already there, so it needs no swap.
     if (next.startsWith(content)) {
-      await fs.append(file, next.slice(content.length));
+      await nodeRoutesFs.append(file, next.slice(content.length));
       return { verdicts, created: false };
     }
-    if (await fs.swap(file, content, next)) return { verdicts, created: false };
+    if (await swap(file, content, next)) return { verdicts, created: false };
   }
   throw Object.assign(new Error("note kept changing"), { code: "EAGAIN" });
 }
@@ -148,7 +139,6 @@ export async function applyDigestLines(
   { digestId, vault, files, lines }: DigestLinesParams,
   config: DigestRoutesConfig,
   vaultPaths: ObsidianVaultPaths,
-  fs: DigestLinesFs = nodeLinesFs,
 ): Promise<DigestLineResult[]> {
   const results = new Map<number, DigestLineResult>();
   const fail = (index: number, reason: DigestRouteFailure): void => {
@@ -192,7 +182,6 @@ export async function applyDigestLines(
           dir,
           file,
           list.map((j) => j.edit),
-          fs,
         );
         list.forEach((j, i) => done(j.index, verdicts[i] ?? "edited", file, created));
       } catch {
@@ -269,12 +258,11 @@ export async function applyApproved(
   config: DigestRoutesConfig,
   vaultPaths: ObsidianVaultPaths,
   services: Pick<SaveServices, "save">,
-  fs: DigestLinesFs = nodeLinesFs,
 ): Promise<DigestLineResult[]> {
   const { reading, ...rest } = params;
   const toApp = reading ? params.lines.filter((l) => l.want?.fate === "read") : [];
   if (!reading || toApp.length === 0) {
-    return applyDigestLines(rest, config, vaultPaths, fs);
+    return applyDigestLines(rest, config, vaultPaths);
   }
   const saving = new Set(toApp.map((l) => l.index));
   const saved = await services.save(
@@ -290,7 +278,7 @@ export async function applyApproved(
         : [],
   );
   const written =
-    lines.length > 0 ? await applyDigestLines({ ...rest, lines }, config, vaultPaths, fs) : [];
+    lines.length > 0 ? await applyDigestLines({ ...rest, lines }, config, vaultPaths) : [];
   return [...written.filter((r) => !saving.has(r.index)), ...saved];
 }
 
@@ -299,7 +287,6 @@ export function createLineServer(
   routes: () => Promise<DigestRoutesConfig>,
   vaultPaths: ObsidianVaultPaths,
   services: SaveServices,
-  fs: DigestLinesFs = nodeLinesFs,
 ): BrowserServer {
   const queue = createTaskQueue();
   return async (method, params) => {
@@ -307,7 +294,7 @@ export function createLineServer(
       case "digest_lines": {
         const parsed = parseDigestLinesParams(params);
         return queue(async () => ({
-          lines: await applyApproved(parsed, await routes(), vaultPaths, services, fs),
+          lines: await applyApproved(parsed, await routes(), vaultPaths, services),
         }));
       }
       case "save_service":

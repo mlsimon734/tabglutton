@@ -77,8 +77,6 @@ export interface SpawnDetachedHubOptions {
   logPath?: string;
   /** Candidates to watch for the child coming up. Injected by tests. */
   candidates?: readonly number[];
-  /** Overrides SPAWN_WAIT_MS. Exists so the give-up path is testable. */
-  waitMs?: number;
 }
 
 /**
@@ -113,7 +111,6 @@ export function detachedHubArgv(execPath: string, entry: string, port?: number):
  */
 export async function spawnDetachedHub(options: SpawnDetachedHubOptions): Promise<number | null> {
   const candidates = bridgePortCandidates(options.port, options.candidates);
-  if (candidates.length === 0) return null;
 
   // Losing the log must not lose the hub, so an unwritable directory downgrades
   // to discarding diagnostics rather than failing the spawn.
@@ -150,7 +147,7 @@ export async function spawnDetachedHub(options: SpawnDetachedHubOptions): Promis
     return null;
   }
 
-  return waitForHub(candidates, options.token, options.version, options.waitMs ?? SPAWN_WAIT_MS);
+  return waitForHub(candidates, options.token, options.version);
 }
 
 /**
@@ -170,9 +167,8 @@ async function waitForHub(
   candidates: readonly number[],
   token: string,
   version: string,
-  waitMs: number,
 ): Promise<number | null> {
-  const deadline = Date.now() + waitMs;
+  const deadline = Date.now() + SPAWN_WAIT_MS;
   const foreign = new Set<number>();
   do {
     for (const port of candidates) {
@@ -236,13 +232,6 @@ async function realmAt(port: number, token: string, version: string): Promise<Re
   }
 }
 
-/** The idle window as the log should say it, at production and test scales alike. */
-function humanMs(ms: number): string {
-  if (ms >= 60 * 60_000) return `${+(ms / (60 * 60_000)).toFixed(1)} hours`;
-  if (ms >= 60_000) return `${Math.round(ms / 60_000)} minutes`;
-  return `${ms}ms`;
-}
-
 export interface DetachedHubOptions {
   token: string;
   port?: number;
@@ -271,10 +260,6 @@ export interface DetachedHubOptions {
  */
 export async function runDetachedHub(options: DetachedHubOptions): Promise<number> {
   const candidates = bridgePortCandidates(options.port, options.candidates);
-  if (candidates.length === 0) {
-    console.error("[gullet] detached hub has no valid port candidate.");
-    return 1;
-  }
 
   // Discovery before binding, same rule and same reason as the Supervisor's: an
   // earlier candidate coming free must not split this token realm away from a
@@ -313,7 +298,7 @@ export async function runDetachedHub(options: DetachedHubOptions): Promise<numbe
     idleTimer = null;
     if (sessions > 0) return;
     idleTimer = setTimeout(
-      () => shutdown(`no agent session for ${humanMs(idleExitMs)}`, 0),
+      () => shutdown(`no agent session for ${idleExitMs / 3_600_000} hours`, 0),
       idleExitMs,
     );
   };

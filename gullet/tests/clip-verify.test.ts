@@ -163,16 +163,6 @@ describe("createClipVerifier", () => {
     expect(await verify("test", "Clippings/Note", { since: SINCE })).toBe("unknown");
   });
 
-  test("unknown when the registry throws", async () => {
-    const verify = createClipVerifier(
-      async () => {
-        throw new Error("permission denied");
-      },
-      { ...fakeClock(), ...vaultWith({}) },
-    );
-    expect(await verify("test", "Clippings/Note", { since: SINCE })).toBe("unknown");
-  });
-
   test("unknown when the registry does not name that vault", async () => {
     const verify = createClipVerifier(vaults, { ...fakeClock(), ...vaultWith({}) });
     expect(await verify("Some Other Vault", "Clippings/Note", { since: SINCE })).toBe("unknown");

@@ -6,10 +6,13 @@ import { readFile, stat } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import { asRecord } from "../../src/bridge-protocol.js";
 
-/** Vault names exactly as `obsidian://new?vault=` accepts them, or null for "cannot check". */
+/**
+ * Vault names exactly as `obsidian://new?vault=` accepts them, or null for
+ * "cannot check". Never rejects: inability to look is an answer.
+ */
 export type ObsidianVaultLookup = () => Promise<readonly string[] | null>;
 
-/** Vault name → absolute vault directory, or null for "cannot check". */
+/** Vault name → absolute vault directory, or null for "cannot check". Never rejects. */
 export type ObsidianVaultPaths = () => Promise<ReadonlyMap<string, string> | null>;
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -40,17 +43,8 @@ export function obsidianRegistryPath(
  * so uncertainty must never become a false rejection. A registry that lists no
  * vaults at all is the same "cannot check" — it proves nothing about a name the
  * user just read off their own vault switcher.
- */
-export function parseObsidianVaultRegistry(
-  raw: string,
-  platform: NodeJS.Platform = process.platform,
-): string[] | null {
-  const entries = parseObsidianVaultEntries(raw, platform);
-  return entries === null ? null : [...entries.keys()].sort((a, b) => a.localeCompare(b));
-}
-
-/**
- * The same registry read, keeping each vault's directory so a clip can be
+ *
+ * Keeps each vault's directory so a clip can be
  * confirmed on disk. Two vaults with the same basename are indistinguishable to
  * `obsidian://new?vault=` as well, so collapsing them loses nothing the URL
  * could have expressed.
@@ -96,7 +90,7 @@ export function parseObsidianVaultEntries(
 export function createObsidianVaultLookup(
   path: string | null = obsidianRegistryPath(),
 ): ObsidianVaultLookup {
-  const entries = createObsidianVaultEntryLookup(path);
+  const entries = createObsidianVaultPathLookup(path);
   return async () => {
     const vaults = await entries();
     return vaults === null ? null : [...vaults.keys()].sort((a, b) => a.localeCompare(b));
@@ -107,10 +101,6 @@ export function createObsidianVaultLookup(
 export function createObsidianVaultPathLookup(
   path: string | null = obsidianRegistryPath(),
 ): ObsidianVaultPaths {
-  return createObsidianVaultEntryLookup(path);
-}
-
-function createObsidianVaultEntryLookup(path: string | null): ObsidianVaultPaths {
   let cached: { signature: string; vaults: Map<string, string> | null } | undefined;
 
   return async () => {

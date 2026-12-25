@@ -198,6 +198,7 @@ kbd {
 }
 
 .search-hint,
+.shortcut-hint,
 .keycap {
   font-family: var(--font-mono);
   font-size: var(--fs-tiny);
@@ -460,7 +461,9 @@ select.field {
 /* An inline link in running text: the text's own colour, an accent hover. */
 .text-link,
 .setting-text a,
-.section-intro a {
+.section-intro a,
+.credits a,
+.save-service a {
   color: inherit;
   text-decoration: underline;
   text-decoration-color: var(--hairline-strong);
@@ -472,7 +475,9 @@ select.field {
 
 .text-link:hover,
 .setting-text a:hover,
-.section-intro a:hover {
+.section-intro a:hover,
+.credits a:hover,
+.save-service a:hover {
   color: var(--accent);
   text-decoration-color: var(--accent-ring);
 }

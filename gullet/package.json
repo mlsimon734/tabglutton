@@ -31,7 +31,6 @@
   },
   "scripts": {
     "build": "bun build ./gullet.ts --target=bun --outfile=dist/gullet.js",
-    "prepack": "bun run build",
-    "typecheck": "bunx tsc --noEmit -p tsconfig.json"
+    "prepack": "bun run build"
   }
 }

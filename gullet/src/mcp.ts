@@ -215,8 +215,6 @@ export async function serveStdio(
   // Safe to iterate live: tasks remove themselves in a microtask, and
   // `allSettled` collects the set synchronously.
   await Promise.allSettled(inFlight);
-  // An empty task resolves only after every write queued before it settled.
-  await writeQueue(async () => {}).catch(() => {});
 }
 
 function stdioTransport(): McpTransport {

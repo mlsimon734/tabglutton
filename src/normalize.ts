@@ -36,6 +36,14 @@ function shouldStripParam(key: string, extras: Set<string>): boolean {
 }
 
 /**
+ * The URL a clip records as its `source`. Obsidian Web Clipper drops a
+ * scroll-to-text fragment, because it addresses a position in the page rather
+ * than the page, and Gullet strips it too before comparing two sources.
+ */
+export function sourceUrl(url: string): string {
+  return url.replace(/#:~:text=[^&]+(&|$)/, "");
+}
+/**
  * Whether `normalizeUrl` would drop any of this URL's query params under
  * `opts`: the copy of a page that carries a click's `utm_source`, as against
  * the clean one. Dedup keeps the clean copy (`pickKeeper`).

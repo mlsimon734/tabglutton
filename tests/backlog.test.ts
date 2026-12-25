@@ -77,13 +77,13 @@ describe("lastCloseFrom", () => {
   test("picks the newest close across days and skips other events", () => {
     const days: RecentDay[] = [
       {
-        start: 0,
+        start: 1,
         events: [
-          { kind: "close", at: 10, batchId: "old", by: "you", pages: [] },
           { kind: "close", at: 30, batchId: "new", by: "agent", pages: [] },
+          { kind: "close", at: 20, batchId: "mid", by: "you", pages: [] },
         ],
       },
-      { start: 1, events: [{ kind: "close", at: 20, batchId: "mid", by: "you", pages: [] }] },
+      { start: 0, events: [{ kind: "close", at: 10, batchId: "old", by: "you", pages: [] }] },
     ];
     expect(lastCloseFrom(days)).toEqual({ batchId: "new", at: 30, closed: 0, by: "agent" });
   });

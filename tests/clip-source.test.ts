@@ -10,11 +10,8 @@
 
 import { describe, expect, test } from "bun:test";
 import { markdownForClip, type ClipPayload } from "../src/clip-format.js";
-// The production extension-side helper, imported rather than re-implemented: a
-// local copy would only prove Bun agrees with the test, leaving the suite green
-// through exactly the drift it exists to catch.
-import { clipContentHash as extensionClipHash } from "../src/clip-hash.js";
-import { clipContentHash, noteSourceUrl } from "../gullet/src/clip-verify.js";
+import { clipContentHash } from "../src/clip-hash.js";
+import { noteSourceUrl } from "../gullet/src/clip-verify.js";
 
 function payload(overrides: Partial<ClipPayload> = {}): ClipPayload {
   return {
@@ -55,25 +52,15 @@ describe("frontmatter source, as Gullet reads it", () => {
 });
 
 /**
- * The other cross-boundary coupling: the extension hashes with WebCrypto in the
- * browser, Gullet with Bun's hasher on the filesystem side, and a clip is
- * attributed by those two agreeing. Nothing else would catch them diverging —
- * over an encoding, a digest, or a hex-vs-base64 change — and the symptom would
- * be every clip reported as unconfirmed.
+ * An installed extension and Gullet can be different versions, so the digest
+ * itself is the contract. A changed encoding, algorithm or format would report
+ * every clip as unconfirmed.
  */
 describe("content hash, across the extension/sidecar boundary", () => {
-  test("the browser's digest of a clip matches the one Gullet takes of the file", async () => {
-    const note = markdownForClip(payload());
-    expect(await clipContentHash(note)).toBe(await extensionClipHash(note));
-  });
-
-  // Non-ASCII is where an encoding mismatch would surface — a real clip is full
-  // of it (em dashes, smart quotes, emoji).
-  test("agrees on text well outside ASCII", async () => {
-    const note = markdownForClip(
-      payload({ title: "Ünïcödé — 🐊 “smart” quotes", markdown: "Ünïcödé body 🐊" }),
+  test("is the hex SHA-256 of the text as UTF-8", async () => {
+    expect(await clipContentHash("Ünïcödé — 🐊 “smart” quotes\n")).toBe(
+      "2d7c8baec1cf2a242d1ed6c94639f31e6d1eabefff3fde7a21c48d6c52ad84d0",
     );
-    expect(await clipContentHash(note)).toBe(await extensionClipHash(note));
   });
 
   // The Windows clipboard route: the extension hashes the LF text it composed,
@@ -84,13 +71,13 @@ describe("content hash, across the extension/sidecar boundary", () => {
     const note = markdownForClip(payload({ markdown: "First line.\n\nSecond line." }));
     const asWindowsWroteIt = note.replaceAll("\n", "\r\n");
     expect(asWindowsWroteIt).not.toBe(note);
-    expect(await clipContentHash(asWindowsWroteIt)).toBe(await extensionClipHash(note));
+    expect(await clipContentHash(asWindowsWroteIt)).toBe(await clipContentHash(note));
   });
 
   // The weakening stops there: line endings are transport, anything else is not.
   test("still tells two clips apart by their text", async () => {
     const a = markdownForClip(payload({ markdown: "Body." }));
     const b = markdownForClip(payload({ markdown: "Body!" }));
-    expect(await clipContentHash(a)).not.toBe(await extensionClipHash(b));
+    expect(await clipContentHash(a)).not.toBe(await clipContentHash(b));
   });
 });

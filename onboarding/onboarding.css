@@ -8,7 +8,6 @@
 
 body {
   min-height: 100vh;
-  background: var(--bone);
 }
 
 .surface {
@@ -221,12 +220,8 @@ body {
 
 .fates dt,
 .places dt {
-  padding-right: var(--space-6);
-}
-
-.fates dt,
-.places dt {
   font-weight: 600;
+  padding-right: var(--space-6);
   color: var(--ink);
 }
 

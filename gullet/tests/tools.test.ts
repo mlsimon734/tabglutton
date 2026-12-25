@@ -792,11 +792,7 @@ describe("tab-scoped tools", () => {
   });
 
   test("tab_clip forwards when the registry cannot be checked", async () => {
-    const lookups: (ObsidianVaultLookup | undefined)[] = [
-      undefined,
-      async () => null,
-      async () => Promise.reject(new Error("permission denied")),
-    ];
+    const lookups: (ObsidianVaultLookup | undefined)[] = [undefined, async () => null];
     for (const knownObsidianVaults of lookups) {
       const { call, sent } = caller([zen], () => ({ file: "Clippings/example.md" }), {
         knownObsidianVaults,
@@ -1065,7 +1061,7 @@ describe("digest_report", () => {
       {
         mirrorDigest: async (source, place) => {
           mirrored.push([source, place]);
-          return { state: "written", file: "/vault/Digests/n.md", existed: false };
+          return { state: "written", file: "/vault/Digests/n.md" };
         },
       },
     );

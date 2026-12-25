@@ -10,6 +10,9 @@
 
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { clipContentHash } from "../../src/clip-hash.js";
+import { sourceUrl as recordedSource } from "../../src/normalize.js";
+import { isNotFound } from "./config.js";
 import type { ObsidianVaultPaths } from "./obsidian-vaults.js";
 
 /**
@@ -96,10 +99,6 @@ export interface ClipVerifierOptions {
   now?: () => number;
 }
 
-function isNotFound(err: unknown): boolean {
-  return (err as { code?: unknown } | null)?.code === "ENOENT";
-}
-
 async function defaultModifiedAt(path: string): Promise<FileTime> {
   try {
     return (await stat(path)).mtimeMs;
@@ -146,32 +145,6 @@ export function noteSourceUrl(content: string): string | null {
 }
 
 /**
- * SHA-256 of a note's text, hex — the same digest `src/clip-hash.ts` takes of
- * what the extension handed Obsidian. Injectable only so tests need not hash
- * real strings.
- *
- * CRLF is folded to LF for the same reason it is on the extension side, and it
- * has to be folded on *both*: in clipboard clip mode the note's text reaches
- * Obsidian through the OS clipboard, and Windows carries plain text as
- * CF_UNICODETEXT with CRLF endings, so the bytes on disk are not the bytes that
- * were hashed. Normalizing here is what keeps that path from reporting every
- * landed clip as `mismatched`. `tests/clip-source.test.ts` pins the two halves.
- */
-export async function clipContentHash(content: string): Promise<string> {
-  return new Bun.CryptoHasher("sha256").update(content.replaceAll("\r\n", "\n")).digest("hex");
-}
-
-/**
- * Obsidian Web Clipper — and so `clip-format.ts` — drops a scroll-to-text
- * fragment from the recorded source, because it addresses a position in the
- * page rather than the page. Both sides are stripped so the comparison is
- * against the same page identity the note recorded.
- */
-function clipSourceIdentity(url: string): string {
-  return url.replace(/#:~:text=[^&]+(&|$)/, "");
-}
-
-/**
  * Whether a note that is otherwise a candidate belongs to *this* clip.
  *
  * Only a `source` we could read and that names a different page is a refusal.
@@ -183,7 +156,7 @@ function clipSourceIdentity(url: string): string {
 function noteOwnership(content: string, sourceUrl: string): "mine" | "other" {
   const recorded = noteSourceUrl(content);
   if (recorded === null) return "mine";
-  return clipSourceIdentity(recorded) === clipSourceIdentity(sourceUrl) ? "mine" : "other";
+  return recordedSource(recorded) === recordedSource(sourceUrl) ? "mine" : "other";
 }
 
 /**
@@ -272,13 +245,7 @@ export function createClipVerifier(
   const claimed = new Map<string, number>();
 
   return async (vault, file, { since, sourceUrl, contentHash }) => {
-    let paths: ReadonlyMap<string, string> | null;
-    try {
-      paths = await vaultPaths();
-    } catch {
-      return "unknown";
-    }
-    const vaultPath = paths?.get(vault);
+    const vaultPath = (await vaultPaths())?.get(vault);
     // A vault absent from the registry is "cannot check", not "did not land":
     // the registry is undocumented and Obsidian owns it.
     if (!vaultPath) return "unknown";

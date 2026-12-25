@@ -60,7 +60,7 @@ export async function main(
       token,
       version: GULLET_VERSION,
       serveBrowser,
-      ...(config.portMode === "fixed" ? { port: config.port } : {}),
+      port: config.port,
     });
   }
 
@@ -69,7 +69,7 @@ export async function main(
   // the session before `initialize`, and every client reports that the same
   // unhelpful way — "connection closed".
   const backend = new Supervisor({
-    ...(config.portMode === "fixed" ? { port: config.port } : {}),
+    port: config.port,
     token: config.token,
     resolveToken: config.resolveToken,
     detach: config.detach,

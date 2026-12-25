@@ -289,10 +289,6 @@ describe("writing", () => {
     const escape = await at("../out", "test");
     expect(escape).toMatchObject({ failure: "outside-folder" });
     expect("reason" in escape && escape.reason).toContain("outside the vault");
-    const broken = await vaultFolder("D", "x", { vault: "test" }, async () => {
-      throw new Error("no registry");
-    });
-    expect(broken).toMatchObject({ failure: "no-vault" });
   });
 
   test("createDigestMirror: off, written, and written-again", async () => {
@@ -302,15 +298,12 @@ describe("writing", () => {
     ).toEqual({ state: "off" });
     const mirror = createDigestMirror({ enabled: true, folder: "Digests" }, vaults);
     const first = await mirror(note(), { vault: "test" });
-    expect(first).toEqual({
-      state: "written",
+    const written = {
+      state: "written" as const,
       file: join(dir, "Digests", "2026-09-25 x.com reddit.com.md"),
-      existed: false,
-    });
-    expect(await mirror(note(), { vault: "test" })).toMatchObject({
-      state: "written",
-      existed: true,
-    });
+    };
+    expect(first).toEqual(written);
+    expect(await mirror(note(), { vault: "test" })).toEqual(written);
   });
 
   test("a write failure is reported by code, not by message", async () => {

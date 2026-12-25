@@ -63,14 +63,8 @@ export interface LastClose {
 
 /** The newest close in Recent's days, or null when there is none. */
 export function lastCloseFrom(days: readonly RecentDay[]): LastClose | null {
-  let best: LastClose | null = null;
-  for (const day of days) {
-    for (const ev of day.events) {
-      if (ev.kind !== "close" || (best && best.at >= ev.at)) continue;
-      best = { batchId: ev.batchId, at: ev.at, closed: ev.pages.length, by: ev.by };
-    }
-  }
-  return best;
+  const ev = days.flatMap((d) => d.events).find((e) => e.kind === "close");
+  return ev ? { batchId: ev.batchId, at: ev.at, closed: ev.pages.length, by: ev.by } : null;
 }
 
 /**
