@@ -39,7 +39,7 @@ import {
   type DigestRecord,
   type LiveTab,
 } from "../src/digest.js";
-import type { DigestReportParams } from "../src/bridge-protocol.js";
+import type { DigestLineResult, DigestReportParams } from "../src/bridge-protocol.js";
 import type { UndoBatch } from "../src/undo-log.js";
 
 const opts = {};
@@ -893,6 +893,33 @@ describe("where reading goes", () => {
     expect(view(read(), "").line?.pending).toBe(true);
     expect(routeGate(read({ savedTo: "Bear" }), "Bear")).toBeNull();
     expect(routeGate(rec(1, "https://a.test/", { userFate: "read" }), "Bear")).toBe("not-saved");
+  });
+
+  test("to an app Gullet saves to: the row holds until the app confirms, then needs nothing", () => {
+    const save = (result: DigestLineResult) =>
+      withLineResults(record([read()]), [lineToWrite(read(), 0)!], [result], 9).items[0]!;
+    const saved = save({ index: 0, state: "saved", service: "readwise", noted: false });
+    const view = (item: DigestItemRecord) =>
+      buildDigestView(record([item]), [tab(1, "https://a.test/")], [], opts, {
+        readingService: "readwise",
+      }).items[0]!;
+    expect(view(read())).toMatchObject({
+      gate: "no-line",
+      line: { service: "readwise", pending: true },
+    });
+    expect(view(save({ index: 0, state: "failed", reason: "app-busy" })).gate).toBe("line-failed");
+
+    expect(saved.route).toEqual({ state: "saved", service: "readwise", noted: false, at: 9 });
+    expect(view(saved).gate).toBeUndefined();
+    expect(view(saved).line).toBeUndefined();
+    // Whatever the setting says later, the page is there.
+    expect(routeGate(saved, "Bear")).toBeNull();
+    // Nothing is on disk to take out, and a Note still gets its own line.
+    const moved = { ...saved, userFate: "note" as const };
+    expect(lineToRemove({ ...saved, userFate: "close" }, 0)).toBeNull();
+    expect(lineToWrite(moved, 0)).toMatchObject({ want: { fate: "note" }, was: [] });
+    const store = { v: 3, digests: [record([saved])] };
+    expect(parseDigestStore(store).digests).toHaveLength(1);
   });
 
   test("a saved page gets no second copy, and a written line outlives the setting", () => {

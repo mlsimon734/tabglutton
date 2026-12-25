@@ -2,6 +2,28 @@
 
 All notable changes to Tabglutton are documented here.
 
+## [0.6.2](https://github.com/mlsimon734/tabglutton/compare/v0.6.1...v0.6.2) (unreleased)
+
+Digests can save your reading straight to Readwise. Update both the extension and Gullet. The
+bridge protocol and the manifest's permissions are unchanged.
+
+### Features
+
+- **Connect Readwise.** Settings → Agent bridge → Reading list has a Readwise choice: paste your
+  Readwise token once. The Read section's button then saves each page to Readwise, with the line
+  you approved as its note, and closes the tab once Readwise confirms it. Nothing is saved before
+  you press the button, and a page Readwise does not take stays open and says why.
+  - If you already save to Readwise through your agent, that still works as it did. Pick the new
+    choice to switch.
+  - A page that was already in Readwise is not changed, so its note there is left alone.
+  - Gullet keeps the token in `~/.config/tabglutton/services/readwise`, readable only by you. It
+    is not stored in the browser, and Disconnect deletes it.
+
+### Changes
+
+- `tabs_list` tells the agent `readingList: { direct: "Readwise" }` when Tabglutton does the
+  saving, so the agent leaves those pages alone.
+
 ## [0.6.1](https://github.com/mlsimon734/tabglutton/compare/v0.6.0...v0.6.1) (unreleased)
 
 Digests no longer assume you use Readwise or Obsidian. Update both the extension and Gullet to

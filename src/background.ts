@@ -18,10 +18,15 @@ import {
 import {
   DIGEST_READ_LINES_CAPABILITY,
   digestCounts,
+  isSaveServiceId,
   parseDigestLineResults,
+  parseSaveServiceResult,
+  saveServiceCapability,
   type ClipMark,
   type ZoteroAttachPdfParams,
   type ZoteroAttachPdfResult,
+  type SaveServiceParams,
+  type SaveServiceResult,
 } from "./bridge-protocol.js";
 import { browserVersionLabel, getBrowserInfoOnce, isZen } from "./browser-info.js";
 import { clipDownloadPath, saveClipFile, type SavedClipFile } from "./clip-file.js";
@@ -183,6 +188,8 @@ export type OpenCockpitMessage = { type: "open-cockpit"; view?: "digest" };
 export type GetBridgeStatusMessage = { type: "get-bridge-status" };
 export type GetDiagnosticsMessage = { type: "get-diagnostics" };
 export type ApplyGroupingMessage = { type: "apply-grouping"; groups: PlannedGroup[] };
+/** Settings connects, forgets or asks after an app Gullet saves to. Answers `SaveServiceResult`. */
+export type SaveServiceMessage = { type: "save-service" } & SaveServiceParams;
 export type IncomingMessage =
   | GetScopedTabsMessage
   | ClipSelectedTabsMessage
@@ -196,6 +203,7 @@ export type IncomingMessage =
   | OpenCockpitMessage
   | GetBridgeStatusMessage
   | GetDiagnosticsMessage
+  | SaveServiceMessage
   | ApplyGroupingMessage
   | BookmarkXPostMessage
   | DigestMessage;
@@ -2226,14 +2234,19 @@ const digestActions = new DigestActions({
     const reads = request.lines.some(({ want, was }) =>
       [want, ...was].some((line) => line?.fate === "read"),
     );
+    // Named only for a page to save, so moving a row out never needs the app.
+    const reading = request.lines.some(({ want }) => want?.fate === "read")
+      ? settings.readingService
+      : "";
     const answer = await bridge.request(
       "digest_lines",
-      { ...request, ...notesPlace(settings) },
-      reads ? DIGEST_READ_LINES_CAPABILITY : undefined,
+      { ...request, ...notesPlace(settings), ...(reading ? { reading } : {}) },
+      reading ? saveServiceCapability(reading) : reads ? DIGEST_READ_LINES_CAPABILITY : undefined,
     );
     return answer.ok ? { ok: true, lines: parseDigestLineResults(answer.result) } : answer;
   },
   readingApp: () => settings.readingApp,
+  readingService: () => settings.readingService,
   pageFacts: readPageFacts,
   focusTab,
   openUrl: async (url) => {
@@ -2407,6 +2420,7 @@ async function restoreTabOrder(
 }
 
 const POPUP_URL = browser.runtime.getURL("popup/popup.html");
+const OPTIONS_URL = browser.runtime.getURL("options/options.html");
 
 /**
  * Undo and Recent answer the popup and the full view, and no other page:
@@ -2535,6 +2549,26 @@ browser.runtime.onMessage.addListener(
         const tabId = msg.tabId;
         if (!Number.isInteger(tabId)) return undefined;
         return xBookmarkPool(() => bookmarkXPost(tabId));
+      }
+      case "save-service": {
+        // It can replace the user's key, so only Settings may ask.
+        if (sender.id !== browser.runtime.id || !isSenderPage(sender.url, OPTIONS_URL)) {
+          return undefined;
+        }
+        if (!isSaveServiceId(msg.service)) return undefined;
+        const params: SaveServiceParams = {
+          service: msg.service,
+          ...(msg.key === undefined ? {} : { key: msg.key }),
+        };
+        const answer = await bridge.request(
+          "save_service",
+          params,
+          saveServiceCapability(msg.service),
+        );
+        const result: SaveServiceResult = answer.ok
+          ? parseSaveServiceResult(answer.result)
+          : { connected: false, reason: answer.reason };
+        return result;
       }
       case "focus-tab":
         await focusTab(msg.tabId);
@@ -2716,7 +2750,9 @@ async function collectDiagnostics(): Promise<GetDiagnosticsResponse> {
       receivedAt: record.receivedAt,
       fates: digestCounts(record.items),
       lines: {
-        written: record.items.filter((i) => i.route?.state === "written").length,
+        written: record.items.filter(
+          (i) => i.route?.state === "written" || i.route?.state === "saved",
+        ).length,
         failed: record.items.filter((i) => i.route?.state === "failed").length,
       },
       ...(receipt ? { receipt } : {}),

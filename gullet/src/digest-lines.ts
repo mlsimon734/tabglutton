@@ -1,6 +1,7 @@
 // The user's side of a digest's lines: write, replace or take out exactly the
 // ones the full view asks for, once the user has approved them there
-// (`digest_lines`, the one request that starts in the browser).
+// (`digest_lines`). A page that goes to an app instead is saved by
+// `save-services.ts`; `createLineServer` is where both start.
 //
 // A line is found by its `^tg-` marker (`digest-routes.ts`) and changed only
 // while it still reads as Tabglutton wrote it. One the user has edited, ticked
@@ -10,10 +11,12 @@ import { randomBytes } from "node:crypto";
 import { readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import {
-  BRIDGE_HUB_METHODS,
   BridgeRequestError,
   digestTopicProblem,
   parseDigestLinesParams,
+  parseSaveServiceParams,
+  type BridgeHubMethod,
+  type DigestLineChange,
   type DigestLineItem,
   type DigestLineResult,
   type DigestLinesParams,
@@ -33,6 +36,7 @@ import {
 } from "./digest-routes.js";
 import type { BrowserServer } from "./hub.js";
 import type { ObsidianVaultPaths } from "./obsidian-vaults.js";
+import type { SaveServices } from "./save-services.js";
 
 export interface DigestLinesFs extends DigestRoutesFs {
   /** Replace the file's content with `next` in one step, or answer false when it no longer holds `was`. */
@@ -250,20 +254,57 @@ export async function applyDigestLines(
   return answer();
 }
 
-/** The hub's answer to a browser: `digest_lines`, one request at a time. */
+/**
+ * Save the pages that go to an app, and bring the other lines to their notes.
+ * A saved page's older line leaves its note first, so the page is not queued
+ * twice; one that cannot leave (edited, or its vault is gone) does not stop the
+ * save, as it would not stop a line moving to another note.
+ */
+export async function applyApproved(
+  params: DigestLinesParams,
+  config: DigestRoutesConfig,
+  vaultPaths: ObsidianVaultPaths,
+  services: Pick<SaveServices, "save">,
+  fs: DigestLinesFs = nodeLinesFs,
+): Promise<DigestLineResult[]> {
+  const { reading, ...rest } = params;
+  const toApp = reading ? params.lines.filter((l) => l.want?.fate === "read") : [];
+  if (!reading || toApp.length === 0) {
+    return applyDigestLines(rest, config, vaultPaths, fs);
+  }
+  const saving = new Set(toApp.map((l) => l.index));
+  const lines = params.lines.flatMap((l): DigestLineChange[] =>
+    !saving.has(l.index) ? [l] : l.was.length > 0 ? [{ ...l, want: null }] : [],
+  );
+  const written =
+    lines.length > 0 ? await applyDigestLines({ ...rest, lines }, config, vaultPaths, fs) : [];
+  const saved = await services.save(
+    reading,
+    toApp.flatMap(({ index, want }) => (want ? [{ index, page: want }] : [])),
+  );
+  return [...written.filter((r) => !saving.has(r.index)), ...saved];
+}
+
+/** The hub's answers to a browser. `digest_lines` runs one request at a time. */
 export function createLineServer(
   routes: () => Promise<DigestRoutesConfig>,
   vaultPaths: ObsidianVaultPaths,
+  services: SaveServices,
   fs: DigestLinesFs = nodeLinesFs,
 ): BrowserServer {
   const queue = createTaskQueue();
   return async (method, params) => {
-    if (!(BRIDGE_HUB_METHODS as readonly unknown[]).includes(method)) {
-      throw new BridgeRequestError("bad-request", "Unknown method.");
+    switch (method as BridgeHubMethod) {
+      case "digest_lines": {
+        const parsed = parseDigestLinesParams(params);
+        return queue(async () => ({
+          lines: await applyApproved(parsed, await routes(), vaultPaths, services, fs),
+        }));
+      }
+      case "save_service":
+        return services.manage(parseSaveServiceParams(params));
+      default:
+        throw new BridgeRequestError("bad-request", "Unknown method.");
     }
-    const parsed = parseDigestLinesParams(params);
-    return queue(async () => ({
-      lines: await applyDigestLines(parsed, await routes(), vaultPaths, fs),
-    }));
   };
 }

@@ -380,7 +380,7 @@ One JSON object per WebSocket frame (the frame is the delimiter), versioned:
   none.
 - Sidecar → extension: `{ type: "hello-ack", proto, connectionId, proof, sessions?,
   capabilities? }` (`capabilities` is what the hub serves when the extension asks, today
-  `digest_lines`; absent means none), or
+  `digest_lines`, `digest_lines.read` and `save_service.readwise`; absent means none), or
   `{ type: "hello-error", error }`.
 - Sidecar → extension requests: `{ type: "request", id, method, params }`; responses
   `{ type: "response", id, result }` or `{ type: "response", id, error: { code, message } }`.
@@ -390,7 +390,7 @@ One JSON object per WebSocket frame (the frame is the delimiter), versioned:
   `BRIDGE_METHODS` doubles as Gullet's MCP routing table, and an agent able to call
   `clip_confirm` could assert a page was verified without anything having looked.
 - Extension → sidecar requests: the same two frames the other way, for `BRIDGE_HUB_METHODS`
-  only, which is just `digest_lines`. The extension sends one only to a hub whose hello-ack
+  only: `digest_lines` and `save_service`. The extension sends one only to a hub whose hello-ack
   named it, because an older hub drops the frame without answering. The hub answers it itself;
   no agent session sees it, and no agent can send one.
 - Sidecar → extension: `{ type: "sessions", count }` whenever the number of agent sessions
@@ -474,6 +474,36 @@ in the hello-ack says the hub can write a `read` line; without it the extension 
 those rows say to update Gullet. `files: true` beside an absent `vault` means clips are Markdown
 files, so Gullet may use its own notes folder. The browser never names a path: an older Gullet
 ignores the field and answers `no-vault`, as it always did.
+
+### Save services
+
+An app Gullet saves pages to itself (0.6.2, Readwise first). Every app goes through one shape, so
+that adding the next one is not a new integration:
+
+| Piece                                                                               | Where                                            | Per app       |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------ | ------------- |
+| Name and where the user gets a key                                                  | `SAVE_SERVICES`, `src/bridge-protocol.ts`        | one line      |
+| `check(key)` and `save(page, key)`                                                  | a `SaveService` in `gullet/src/save-services.ts` | two functions |
+| Settings card, connecting, key storage, limits, failures, panel wording, capability | shared, driven by the id                         | nothing       |
+
+`save` gets the page's address, title and approved line. It resolves only when the app has
+confirmed the page, must be safe to repeat, and must not change anything the user put on a page
+already there. It says what went wrong as one of five reasons (`not-connected`, `key-rejected`,
+`app-busy`, `app-unreachable`, `app-refused`). It lives in Gullet, not the extension, for three
+reasons: the key stays out of browser storage, the manifest needs nothing new, and an app reached
+by a command-line tool instead of HTTP (Bear) fits the same two functions. An app with no key, or
+one that takes Note lines, would need the shared half extended first; neither is built.
+
+- **`save_service`** `{ service, key? }` comes from Settings: a string connects (checked with the
+  app before it replaces a stored key), `null` forgets, no `key` asks whether the stored one
+  works. The answer is `{ connected: true }` or `{ connected: false, reason }`, never the key.
+- **`digest_lines`** takes `reading: "<service>"`: its `read` items are saved there and answer
+  `{ index, state: "saved", service, noted }`. `noted` says whether the line is on the page there.
+- A hub advertises `save_service.<id>` for each app, and the extension sends neither without it,
+  so an older Gullet reads as "update Gullet first". No `BRIDGE_PROTO` bump.
+- `tabs_list` answers `readingList: { direct: "Readwise" }`. An older Gullet drops that shape, so
+  its agent is told nothing. A `savedTo` in a report is not kept in this mode: only the app's
+  confirmation closes the row.
 
 ▸ **The token is not sent.** The sketch had the extension put its token in the hello and
 the sidecar echo it back, which proves nothing in the return direction. Instead each side
@@ -972,8 +1002,10 @@ Strategy, in order:
   token cannot keep serving requests on a connection that is already open.
 - **Opt-in**: the bridge is off by default and no socket is opened until the user enables
   it and generates a token, so a user who never wants this never dials anything.
-- The sidecar holds no credentials and stores no content; tab text flows through it to the
-  MCP client and is not persisted.
+- The sidecar stores no content; tab text flows through it to the MCP client and is not
+  persisted. The credentials it holds are the bridge token and the key of each app the user
+  connected (§Save services). Such a key crosses the authenticated loopback socket once, when
+  the user connects, and is not sent back.
 - Prompt-injection posture: page content is attacker-controlled input to the agent, and the
   narrow tool surface is the mitigation. State what that buys at its real strength, because
   the earlier wording here — "the worst a poisoned page can trick the agent into is closing

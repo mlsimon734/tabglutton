@@ -3,9 +3,11 @@ import {
   DEFAULT_BRIDGE_PORT,
   DIGEST_LIMITS,
   isBridgePort,
+  isSaveServiceId,
   sanitizeDigestText,
   type ClipDestination,
   type NotesPlace,
+  type SaveServiceId,
 } from "./bridge-protocol.js";
 import { DEFAULT_DUP_NOTICE_THRESHOLD, isDupNoticeThreshold } from "./dup-notice.js";
 import type { NormalizeOpts } from "./normalize.js";
@@ -46,6 +48,12 @@ export interface Settings {
    * with its own tools, or empty for the reading note Gullet writes.
    */
   readingApp: string;
+  /**
+   * The app Gullet saves Read rows to itself, or empty. It outranks
+   * `readingApp`, which `loadSettings` then answers empty. The app's key is
+   * Gullet's and never stored here.
+   */
+  readingService: SaveServiceId | "";
   /**
    * User-editable site rules, first match wins (see `pickRule`). Seeded from
    * `BUILT_IN_RULES` when nothing is stored; an empty stored list is a user
@@ -107,6 +115,7 @@ const DEFAULTS: Readonly<Settings> = Object.freeze({
   clippingsBaseFolder: "Clippings",
   clipMode: "clipboard",
   readingApp: "",
+  readingService: "",
   siteRules: seedRules(),
   groupingSkipList: [],
   zoteroRoutingEnabled: false,
@@ -201,10 +210,12 @@ export async function loadSettings(): Promise<Settings> {
   const dupNoticeThreshold = isDupNoticeThreshold(stored.dupNoticeThreshold)
     ? stored.dupNoticeThreshold
     : DEFAULT_DUP_NOTICE_THRESHOLD;
+  const readingService = isSaveServiceId(stored.readingService) ? stored.readingService : "";
   return {
     ...defaults(),
     ...stored,
-    readingApp: readingAppName(stored.readingApp),
+    readingApp: readingService ? "" : readingAppName(stored.readingApp),
+    readingService,
     bridgePortMode,
     bridgePort,
     siteRules,

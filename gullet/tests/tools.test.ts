@@ -1118,6 +1118,7 @@ describe("digest_report", () => {
     const now = [DIGEST_ROUTES_CAPABILITY, DIGEST_READ_CAPABILITY];
     expect(await told(now, { app: "Bear" })).toEqual({ app: "Bear" });
     expect(await told(now, { note: "Reading" })).toEqual({ note: "Reading" });
+    expect(await told(now, { direct: "Readwise" })).toEqual({ direct: "Readwise" });
     expect(await told([DIGEST_ROUTES_CAPABILITY])).toEqual({ app: "Readwise" });
     expect(await told(undefined)).toBeUndefined();
   });

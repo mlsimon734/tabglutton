@@ -155,8 +155,8 @@ you can simply ask for.
 Or the agent can hand you a digest instead of closing anything: every tab gets one of five
 fates (Track, Read, Note, Close, Leave open), and you review them in the full view
 before anything closes. Track, Read and Note each add a line to a Markdown note, which you can
-edit first and which is written only when you approve it. If you keep your reading list in an
-app such as Readwise, your agent saves it there instead.
+edit first and which is written only when you approve it. If you keep your reading list in
+Readwise, connect it and Read saves there instead; for another app, your agent does the saving.
 
 It is deliberately hard to make dangerous. The bridge is off until you enable it. It binds
 to loopback only, authenticates with a token you generate that never crosses the wire, and
@@ -169,7 +169,8 @@ PRIVACY
 No analytics, no telemetry, no remote server, no account. Page content is extracted in
 your browser and goes only to places on your own machine: where you file it (your Obsidian
 vault, your download folder, or Zotero), and — only if you turn the bridge on — a local MCP
-server. The developer receives
+server. If you connect Readwise, that server sends it the address, title and note of each page
+you approve. The developer receives
 nothing.
 
 The full source is public: https://github.com/mlsimon734/tabglutton
@@ -529,8 +530,13 @@ Two categories still want a reasoned no, because they are the ones a reviewer pr
 **The one edge worth having an answer ready for.** With the bridge enabled, page content
 reaches a local MCP server, and the agent behind it may transmit that text to a model API —
 genuinely off-device. That is the agent's transmission, not the extension's, and
-`PRIVACY.md` already states it (§The agent bridge, last paragraph). Answer from there
+`PRIVACY.md` already states it (§The agent bridge). Answer from there
 rather than improvising.
+
+**Readwise, since 0.6.2, is the same edge.** The request to readwise.io is made by Gullet, a
+separate program the user installs, with the user's own token and only for pages the user
+approved; the extension still talks to loopback alone. That is the reasoning for leaving both
+declarations at "none". A reviewer may disagree, so look at this again before submitting.
 
 This matches what Mozilla was told: `data_collection_permissions: { "required": ["none"] }`
 sits under `browser_specific_settings.gecko`, so `build.ts` drops it for Chrome along with

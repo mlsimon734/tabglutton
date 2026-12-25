@@ -136,8 +136,9 @@ none is written until you approve it.
 - **Track** — a deadline, or something in progress. It stays open, and once you
   approve it Gullet adds a line to a tracker note, with the due date when there is one.
 - **Read** — something to read or watch start to finish. It goes to your reading list: a
-  checklist note, or an app your agent can save to, such as Readwise. Tabglutton can't check a
-  save to an app, so there the tab closes only if the agent says it made one.
+  checklist note, Readwise, or another app your agent can save to. For Readwise, Gullet saves
+  the page once you approve it, and the tab closes when Readwise confirms. Tabglutton can't
+  check a save your agent makes, so there the tab closes only if the agent says it made one.
 - **Note** — something you might need again. Once you approve it, Gullet appends one
   line to a running note for its topic, and the tab closes only when that line is written.
 - **Close** — nothing worth keeping.
@@ -222,7 +223,8 @@ in-page and goes exactly two places: where you file it (your Obsidian vault, you
 folder, or Zotero), and — only if you turn the bridge
 on — a loopback socket to an MCP server running on your own machine. Anything an agent
 reads over that socket goes wherever _that_ agent sends it, typically its model provider;
-the bridge is how you hand pages to a tool you already trust, not a channel of ours. The
+the bridge is how you hand pages to a tool you already trust, not a channel of ours. If you
+connect Readwise, Gullet sends it the address, title and note of each page you approve. The
 extension requests no permissions beyond what dedup and clipping need.
 
 ## Settings
@@ -237,7 +239,7 @@ Right-click the toolbar icon → Manage Extension → Preferences.
 - **Agent bridge** — off by default. Switching it on makes a token if there is none, then
   walks through saving it, adding Gullet to your agent, and checking it connected.
   Optionally lets an agent load unloaded tabs. Also where a digest puts your reading: a note,
-  or an app your agent can save to.
+  Readwise, or another app your agent can save to.
 - **Duplicates** — ignore the part after `#` (default on), extra query params to ignore,
   which tabs count (this workspace or this window), and the optional duplicate notice.
 

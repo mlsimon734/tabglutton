@@ -29,6 +29,7 @@ import {
   DIGEST_LIMITS,
   fateHasLine,
   READING_NOTE,
+  SAVE_SERVICES,
   type DigestFate,
   type DigestRouteFailure,
 } from "../src/bridge-protocol.js";
@@ -80,7 +81,12 @@ export interface DigestPanelHost {
 }
 
 /** What each verdict section's button does and what stays open, behind the badge in its head. */
-function sectionInfo(fate: DigestFate, readingApp: string): string {
+function sectionInfo(fate: DigestFate, view: DigestView | null): string {
+  if (fate === "read" && view?.readingService) {
+    const { name } = SAVE_SERVICES[view.readingService];
+    return `Saves each page to ${name} with its line as the note, then closes the tab. Nothing is saved before you press the button. A tab stays open unless ${name} confirms the save.`;
+  }
+  const readingApp = view?.readingApp;
   if (fate !== "read" || !readingApp) return SECTION_INFO[fate];
   return `Closes the tabs the agent says it saved to ${readingApp}. Tabglutton has not checked. The others stay open.`;
 }
@@ -109,6 +115,11 @@ const ROUTE_FAILURE: Record<DigestRouteFailure, string> = {
   "write-error": "could not write the file",
   edited: "you changed it in the note",
   "tracker-topic": "that is the tracker note’s name",
+  "not-connected": "connect it in Settings",
+  "key-rejected": "it refused your token, so connect it again in Settings",
+  "app-busy": "it can’t take more right now, so press again in a minute",
+  "app-unreachable": "it did not answer",
+  "app-refused": "it did not accept the page",
   "bridge-off": "the agent bridge is off",
   offline: "Gullet is not running",
   outdated: "update Gullet first",
@@ -149,6 +160,16 @@ export function routeLabel(row: DigestItemView): StatusPart | null {
     };
   }
   const fate = row.effectiveFate;
+  if (row.route?.state === "saved") {
+    const { name } = SAVE_SERVICES[row.route.service];
+    return {
+      text: `saved to ${name}`,
+      tone: "quiet",
+      title: row.route.noted
+        ? `${name} confirmed the save. The line is its note there.`
+        : `${name} confirmed it has the page. The line was not added: the page was already there, or ${name} did not take the note.`,
+    };
+  }
   if (row.gate === "not-saved") {
     return {
       text: "not saved",
@@ -166,6 +187,14 @@ export function routeLabel(row: DigestItemView): StatusPart | null {
     };
   }
   const problem = route?.state === "failed" ? route.reason : route?.problem;
+  if (problem && row.line?.service) {
+    const { name } = SAVE_SERVICES[row.line.service];
+    return {
+      text: `not saved to ${name}: ${ROUTE_FAILURE[problem]}`,
+      tone: "failed",
+      title: `Not saved to ${name}: ${ROUTE_FAILURE[problem]}. Its tab stays open.`,
+    };
+  }
   if (problem) {
     return {
       text: `line failed: ${ROUTE_FAILURE[problem]}`,
@@ -337,8 +366,9 @@ export function actionSummary(action: DigestAction, record: DigestActionRecord):
   const n = (o: DigestItemOutcome): number => counts.get(o) ?? 0;
   const parts: string[] = [];
   if (record.wrote) parts.push(`Wrote ${plural(record.wrote, "line")}`);
+  if (record.saved) parts.push(`Saved ${plural(record.saved, "page")}`);
   const did = n(action === "top" ? "moved" : "closed");
-  if (did > 0 || !record.wrote) {
+  if (did > 0 || !(record.wrote || record.saved)) {
     parts.push(action === "top" ? `Moved ${did} to the top` : `Closed ${did}`);
   }
   if (n("pinned")) parts.push(`${n("pinned")} pinned, left in place`);
@@ -358,7 +388,10 @@ export function actionSummary(action: DigestAction, record: DigestActionRecord):
 /** What a press could not write, for its toast, or null. */
 export function linesProblem(lines: DigestLinesDone | undefined): string | null {
   if (!lines || lines.failed === 0) return null;
-  return `${plural(lines.failed, "line")} not written: ${ROUTE_FAILURE[lines.reason ?? "no-answer"]}`;
+  const why = ROUTE_FAILURE[lines.reason ?? "no-answer"];
+  return lines.service
+    ? `${plural(lines.failed, "page")} not saved to ${SAVE_SERVICES[lines.service].name}: ${why}`
+    : `${plural(lines.failed, "line")} not written: ${why}`;
 }
 
 /**
@@ -377,10 +410,16 @@ function writable(items: DigestItemView[]): DigestItemView[] {
 }
 
 /** What the section's button says: the lines first, when there are any to write. */
-export function actLabel(action: DigestAction, writes: number, acts: number): string {
+export function actLabel(
+  action: DigestAction,
+  writes: number,
+  acts: number,
+  saves = false,
+): string {
   const act = action === "top" ? "Move to top" : "Close";
   if (writes === 0) return act;
-  return acts === 0 ? "Write" : `Write and ${act.toLowerCase()}`;
+  const verb = saves ? "Save" : "Write";
+  return acts === 0 ? verb : `${verb} and ${act.toLowerCase()}`;
 }
 
 /**
@@ -895,15 +934,13 @@ export class DigestPanel {
     const targets = action ? actionable(rows, action) : [];
     const writes = action ? writable(rows) : [];
     const pressed = new Set([...targets, ...writes]).size;
+    const saves = writes.some((r) => r.line?.service);
     let note: string;
     if (action && record) note = actionSummary(action, record);
     else if (action && pressed === 0 && rows.every((r) => r.live !== "open")) {
       note = "none open in this workspace";
     } else note = sectionNote(rows);
-    head.append(
-      infoBadge(sectionInfo(fate, this.view?.readingApp ?? ""), fate),
-      el("span", "section-note", note),
-    );
+    head.append(infoBadge(sectionInfo(fate, view), fate), el("span", "section-note", note));
     if (!action) return;
 
     const acts = el("span", "section-acts");
@@ -936,9 +973,9 @@ export class DigestPanel {
           : "Close these tabs as one batch — Undo brings them back";
       const act = button(
         action === "top" ? "primary digest-act" : "danger digest-act",
-        actLabel(action, writes.length, targets.length),
+        actLabel(action, writes.length, targets.length, saves),
         writes.length > 0
-          ? `Write ${plural(writes.length, "line")} to your vault as they read here${targets.length > 0 ? `, then: ${does}` : "."}`
+          ? `${saves ? `Save ${plural(writes.length, "page")}` : `Write ${plural(writes.length, "line")} to your vault`} as they read here${targets.length > 0 ? `, then: ${does}` : "."}`
           : does,
       );
       act.append(el("span", "count-badge", String(pressed)));
@@ -1156,8 +1193,10 @@ export class DigestPanel {
     const foot = el("div", "dk-note-foot");
     let topic: HTMLInputElement | undefined;
     if (line.topic === undefined) {
-      const note = row.effectiveFate === "read" ? READING_NOTE : "tracker";
-      foot.append(el("span", undefined, `Goes to your ${note} note`));
+      const goes = line.service
+        ? `Goes to ${SAVE_SERVICES[line.service].name}, as the page’s note`
+        : `Goes to your ${row.effectiveFate === "read" ? READING_NOTE : "tracker"} note`;
+      foot.append(el("span", undefined, goes));
     } else {
       const label = el("label", undefined, "Goes to");
       topic = el("input", "field");
@@ -1423,7 +1462,9 @@ export class DigestPanel {
       actionSummary(action, {
         startedAt: 0,
         outcomes: res.outcomes,
-        ...(res.lines?.written ? { wrote: res.lines.written } : {}),
+        ...(res.lines?.written
+          ? { [res.lines.service ? "saved" : "wrote"]: res.lines.written }
+          : {}),
       }),
       linesProblem(res.lines),
     ]
