@@ -388,9 +388,7 @@ async function bookmarkRow(tabId: number): Promise<void> {
   // Marked before the await, so a double press cannot send two clicks into the
   // tab, which on X could toggle the bookmark back off.
   state.xBookmarks.set(tabId, "pending");
-  // The first await, deliberately: Chrome asks for x.com access only on the
-  // click's own activation (src/permissions.ts `requestOrigins`). Held already,
-  // and always on Firefox, it resolves without showing anything.
+  // The first await, deliberately: see `requestOrigins` in src/permissions.ts.
   if (!(await requestOrigins(X_ORIGINS))) {
     state.xBookmarks.delete(tabId);
     toast.show("Bookmarking needs access to x.com.");
@@ -613,10 +611,7 @@ function renderInspector(): void {
     ? "Downloads"
     : (state.settings?.obsidianVault.trim() ?? "");
 
-  // The pane only exists when it has something to say. With a destination set and
-  // no tab focused it held nothing but a restatement of the footer's keyboard
-  // legend, and reserved ~40% of the window to do it — the queue takes that
-  // width instead.
+  // The pane only exists when it has something to say: docs/DESIGN.md.
   document.body.classList.toggle("inspecting", !root || tab !== null);
 
   if (!root) {

@@ -50,19 +50,13 @@ const IDLE_CONNECTION_GRACE_MS = 2_000;
  * How long a line that an *unproved* caller can cause stays quiet after one is
  * written, and how much of an offending header such a line may carry.
  *
- * A detached hub's stderr is a file (`hub.log`) that the README calls "small by
- * construction". That is only true if every line reachable before the token is
- * proved is bounded in both size and rate. Measured on Bun 1.3.14: a 15 KB
- * `Origin` reached the refused-upgrade line verbatim and one loopback client
- * sustained ~480 MB/s of it.
- *
- * There are two such lines, not one, and missing the second is how this nearly
- * shipped half-fixed: the refused-upgrade line, and every `hello-error` before
- * authentication — which a local process reaches simply by presenting any
- * extension Origin, and whose protocol-mismatch text interpolates a field off
- * the wire. Both go through `logUnauthenticated`, in separate buckets so a flood
- * of one cannot hide the other. Post-proof rejections (retirement) are not
- * throttled: reaching one means holding the token.
+ * A detached hub's stderr is a file, so every line an unproved caller can trigger
+ * at will is bounded in size and rate. There are two: the refused-upgrade line and
+ * every `hello-error` before authentication, whose protocol-mismatch text
+ * interpolates a field off the wire. They use separate buckets so a flood of one
+ * cannot hide the other. Post-proof rejections (retirement) are not throttled:
+ * reaching one means holding the token. The no-handshake line is unthrottled by
+ * decision: SECURITY-REVIEW.md §4.
  */
 const UNAUTHENTICATED_LOG_INTERVAL_MS = 60_000;
 const REFUSED_ORIGIN_MAX_CHARS = 120;
@@ -152,7 +146,7 @@ export interface HubOptions {
   detached?: boolean;
   /** This hub's own version, offered to peers deciding whether it should retire. */
   version?: string;
-  /** Sessions crossed into or out of zero. The detached runner's idle clock. */
+  /** The session count after every change. The detached runner's idle clock. */
   onSessionsChange?: (count: number) => void;
   /**
    * Serve what a browser asks of Gullet (`BRIDGE_HUB_METHODS`). Absent, the hub
@@ -210,12 +204,9 @@ export class Hub {
       },
       websocket: {
         open: (ws) => this.onOpen(ws),
-        // A throw out of the handler used to be an unhandled rejection *and* a
-        // leaked socket: `completeHandshake` disarms the reaper before it is
-        // finished, so a frame that failed after that point left a connection
-        // nothing would ever close. The frame is untrusted JSON and the parser
-        // narrows only `type`, so the guarantee has to be structural — every
-        // path out of a socket ends with the socket closed.
+        // Every path out of a socket ends with it closed, a throw included: the
+        // frame is untrusted JSON, and the handshake reaper may already be
+        // disarmed. SECURITY-REVIEW.md §3.
         message: (ws, message) =>
           void this.onMessage(ws, message).catch((err) => {
             console.error(`[gullet] dropping ${ws.data.connectionId}: ${errorMessage(err)}`);
@@ -320,10 +311,8 @@ export class Hub {
     // further beat to find out one of them is dead would spend that session's
     // first call on a request that can only time out, so ask now.
     //
-    // A fresh ask, not a verdict: `awaitingPong` is cleared first because a slow
-    // beat may have gone out microseconds ago with its pong still in flight, and
-    // dropping a healthy browser over that would be this fix causing the outage
-    // it exists to prevent. The next beat is what judges the answer.
+    // `awaitingPong` is cleared first because a slow beat's pong may still be in
+    // flight. The next beat judges the answer.
     if (speedingUp) {
       for (const conn of this.connections.values()) conn.awaitingPong = false;
       this.pingAll();
@@ -331,9 +320,7 @@ export class Hub {
       // checked up to five minutes ago may be half-open — a slept laptop is the
       // realistic case, where no FIN ever arrives — and `connectionsWithin`
       // returns it immediately, so the session's first call would be routed into
-      // a dead socket and burn the full BRIDGE_REQUEST_TIMEOUT_MS. Worse, that
-      // symptom is indistinguishable from the open "first tabs_list times out"
-      // question in docs/BRIDGE.md, so it would be misread as that. A loopback
+      // a dead socket and burn the full BRIDGE_REQUEST_TIMEOUT_MS. A loopback
       // pong returns in microseconds; anything still unanswered after this is
       // not coming.
       if (this.staleSweep !== null) clearTimeout(this.staleSweep);
@@ -347,14 +334,10 @@ export class Hub {
   /**
    * Connected browsers, waiting up to `timeoutMs` for a first one to arrive.
    *
-   * The extension is not continuously connected and cannot be: its background
-   * page is an event page that the browser suspends when idle, which destroys
-   * the socket, and it only redials when its alarm fires. So "nothing connected
-   * right now" is the normal resting state between agent sessions, not a fault,
-   * and a tool call that reports it as one is wrong more often than it is right.
-   * Waiting one reconnect period turns that into a slow first call instead of a
-   * spurious failure. Returns whatever is connected when the wait ends, which
-   * may still be nothing — the caller decides what an empty list means.
+   * No connection is the normal resting state between agent sessions, because the
+   * browser suspends the extension's background page (see BRIDGE_CONNECT_WAIT_MS).
+   * Returns whatever is connected when the wait ends, which may still be nothing;
+   * the caller decides what an empty list means.
    */
   async connectionsWithin(timeoutMs: number): Promise<ConnectionSummary[]> {
     if (this.connections.size === 0 && timeoutMs > 0) {
@@ -416,8 +399,7 @@ export class Hub {
 
   /**
    * One line per bucket per UNAUTHENTICATED_LOG_INTERVAL_MS, carrying the count
-   * it stood in for. Everything an unproved caller can make this hub write goes
-   * through here; see the constant for why that set is larger than it looks.
+   * it stood in for. See the constant for which lines go through here.
    */
   private logUnauthenticated(bucket: string, message: string): void {
     const now = Date.now();
@@ -525,7 +507,7 @@ export class Hub {
         "unsupported",
         // `proto` is untrusted JSON, and this message reaches a log file. It is
         // rendered rather than interpolated for the same reason the refused-
-        // origin line is truncated — see REFUSED_ORIGIN_LOG_INTERVAL_MS; a raw
+        // origin line is truncated — see REFUSED_ORIGIN_MAX_CHARS; a raw
         // 100 KB `proto` here would walk straight around that limit.
         `Extension speaks protocol ${describeProto(msg.proto)}; this Gullet speaks ${BRIDGE_PROTO}. Update whichever is older.`,
       );
@@ -618,10 +600,8 @@ export class Hub {
     };
     this.connections.set(conn.connectionId, conn);
     await this.sendHelloAck(ws, msg.nonce);
-    // Quiet while nobody is attached. A detached hub is dialled and dropped once
-    // per background-page suspension for as long as the browser runs — that is
-    // the design, not an incident — and logging the pair would bury the
-    // connections that happened during a session under thousands that did not.
+    // Quiet while nobody is attached: a detached hub is redialled once per
+    // background-page suspension, for as long as the browser runs.
     if (this.sessions > 0) {
       console.error(`[gullet] ${conn.label} connected (${conn.connectionId}, v${conn.extVersion})`);
     }
@@ -693,10 +673,8 @@ export class Hub {
   /**
    * Whether an attaching peer is new enough that we should get out of its way.
    *
-   * Only a detached hub ever answers yes. A session-scoped hub shares its
-   * lifetime with the agent that spawned it, so it cannot be the stale one; and
-   * retiring it would take its own MCP session down with it, which is a far
-   * worse outcome than serving a version-old peer for a few minutes.
+   * Only a detached hub ever answers yes: retiring a session-scoped one would take
+   * its own MCP session down with it.
    */
   private shouldRetireFor(peerVersion: string | undefined): boolean {
     if (!this.options.detached || this.retiring) return false;
@@ -719,10 +697,7 @@ export class Hub {
    *
    * Deferred by a tick, because the caller has just queued the `hello-error`
    * explaining why, and `stop()` force-closes every socket including that one.
-   * The frame has been observed arriving anyway, which is precisely why this is
-   * worth pinning down: a teardown that races its own explanation would fail
-   * only under load, and the symptom would be a hub that vanishes for no
-   * recorded reason.
+   * The frame often arrives anyway, so this would fail only under load.
    */
   private retire(): void {
     if (this.retiring) return;

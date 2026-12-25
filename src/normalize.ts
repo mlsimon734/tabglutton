@@ -138,7 +138,7 @@ export function displayUrl(raw: string): string {
   try {
     url = new URL(raw);
   } catch {
-    // Also the path for a missing or non-string url; see `clip`.
+    // Also the path for a missing or non-string url; see `clipText`.
     return clipText(raw, TAB_URL_MAX);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return clipText(raw, TAB_URL_MAX);

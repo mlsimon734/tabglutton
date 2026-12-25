@@ -1213,11 +1213,7 @@ function waiting(summary: DigestSummary, now: number): boolean {
   return !summary.acted && now - summary.receivedAt < DIGEST_FRESH_MS;
 }
 
-/**
- * The popup's line: the newest digest, while nothing has been closed or moved
- * from it and it is under a week old. Opening it is not acting on it, so a
- * digest glanced at and left stays announced; the line says which it is.
- */
+/** The newest digest still waiting. Opening is not acting: docs/ENGINEERING.md §Digest. */
 export function freshDigest(list: readonly DigestSummary[], now: number): DigestSummary | null {
   const newest = list[0];
   return newest && waiting(newest, now) ? newest : null;

@@ -34,8 +34,6 @@ function runtime(
 
 /**
  * The CLI/env half of loadConfig, with every file absent so the runtime is pure.
- * These used to run against a separate `parseConfig`, which meant the precedence
- * rules had two implementations and the tested one was not the one that shipped.
  */
 function parsed(
   argv: readonly string[],
@@ -134,9 +132,6 @@ describe("CLI and environment precedence", () => {
     });
   });
 
-  // Detaching is the default because the whole point of a hub that outlives the
-  // session is that no one has to know it exists. The flag is for debugging,
-  // where you want the hub's logs on this process's stderr.
   test("detaches by default, and --no-detach turns it off", async () => {
     expect((await parsed([])).detach).toBe(true);
     expect((await parsed(["--no-detach"])).detach).toBe(false);
@@ -238,9 +233,6 @@ describe("CLI and environment precedence", () => {
     });
   });
 
-  // The spawned hub reads its token from stdin, so resolving one here would at
-  // best be redundant work and at worst a `tokenCommand` blocking forever on a
-  // locked secret manager in a process with no terminal.
   test("--detached-hub takes no token from the environment and never re-detaches", async () => {
     const config = await parsed(["--detached-hub"], { TABGLUTTON_TOKEN: "from-env" });
     expect(config.detachedHub).toBe(true);
@@ -349,10 +341,7 @@ describe("loadConfig()", () => {
     }
   });
 
-  // `./.env` is read out of a directory the user did not choose — an MCP host
-  // sets cwd to whatever project the session started in — so a cloned repo must
-  // never be able to replace the token the options page's setup command wrote.
-  // See SECURITY-REVIEW.md #5. It stays a *supplier* of last resort.
+  // A cloned repo must never replace the user's token. SECURITY-REVIEW.md §5.
   describe("./.env is the last token source, never an override", () => {
     const dotEnv = "TABGLUTTON_TOKEN=from-cloned-repo\n";
 

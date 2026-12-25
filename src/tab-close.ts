@@ -56,16 +56,10 @@ export interface CloseOutcome {
 }
 
 /**
- * Chrome reports `url: ""` until a navigation commits, parking the target in
- * the Chrome-only `pendingUrl`. A tab caught mid-load would otherwise look like
- * it has no address at all — missing from a listing and, worse, unrecordable in
- * the undo log, so closing it would be the one thing an undo cannot reverse.
- *
- * Gecko has no equivalent field: it reports `about:blank` for the same window
- * (verified on Zen 1.21.9b), so a tab closed mid-load is recorded as
- * about:blank and reopens blank. Nothing in the API exposes the pending target
- * there, so that stays a known limitation — narrow in practice, since closes act
- * on tabs that came from a listing and have long since committed.
+ * Chrome reports `url: ""` until a navigation commits, so fall back to its
+ * `pendingUrl`: a close without an address could not be undone. Gecko has no such
+ * field, so a tab closed mid-load there reopens blank.
+ * docs/ENGINEERING.md §Uncommitted URLs.
  */
 export function tabUrl(tab: browser.tabs.Tab): string | undefined {
   return tab.url || (tab as { pendingUrl?: string }).pendingUrl || undefined;
@@ -148,20 +142,10 @@ async function writeUndoLog(log: UndoBatch[]): Promise<void> {
 /**
  * Every read-modify-write of the undo log runs here, one at a time.
  *
- * `storage.local` has no compare-and-swap, so the read and the write are two
- * awaits with a gap between them, and closes arrive concurrently — bridge
- * requests are dispatched independently, several agent sessions may share one
- * browser, and the user can close a row while an agent is closing a batch. Two
- * closes interleaving there both read the same log, both append their own
- * batch, and the second write drops the first: those tabs are closed, the batch
- * is gone, and there is nothing to undo. That is the one guarantee the whole
- * close path is built on, so the log gets a lock rather than a hope.
- *
- * An undo holds it across its restores, not just its two critical sections.
- * Slower, but a close landing in the middle of a restore is genuinely ambiguous,
- * and it makes a double undo of one batch safe for free: the second caller
- * re-reads inside the lock and finds the batch already dropped or already
- * narrowed to what failed, instead of reopening everything twice.
+ * Closes arrive concurrently, and two interleaved ones would lose a batch
+ * (docs/ENGINEERING.md §Concurrency). An undo holds the lock across its restores
+ * too, because a close landing in the middle of one is ambiguous, and so a second
+ * undo of the same batch finds it already dropped or narrowed.
  */
 const withUndoLog = createTaskQueue();
 
@@ -195,17 +179,10 @@ async function reconcileBatch(batchId: string, closed: readonly ClosedTabEntry[]
 /**
  * Close tabs, and report which ids are actually gone afterwards.
  *
- * `tabs.remove(ids)` is not all-or-nothing. Chrome removes in order and rejects
- * the whole call at the first id that no longer resolves, leaving the tabs ahead
- * of it closed and the ones behind it open — a stale id takes that path, and
- * Chrome mints a new id every time it discards a tab (§Batch removal).
- *
- * So a rejection only demotes the fast path: every id is retried on its own, and
- * then the browser is asked which of them still exist. Absence is the signal
- * rather than the retry's own result — a tab the batch call already took rejects
- * the retry too, and dropping its entry would be the one close no undo could
- * reverse. Keeping an entry too many costs a duplicate tab on undo; losing one
- * costs a tab.
+ * `tabs.remove(ids)` is not all-or-nothing, so a rejection retries every id on its
+ * own and then asks the browser which still exist (docs/ENGINEERING.md §Batch
+ * removal). Absence is the signal, not the retry's own result. Keeping an entry too
+ * many costs a duplicate tab on undo; losing one costs a tab.
  */
 async function removeTabs(ids: readonly number[]): Promise<Set<number>> {
   try {
@@ -238,9 +215,9 @@ async function lookUp(ids: readonly number[]): Promise<browser.tabs.Tab[]> {
 }
 
 /**
- * Close these tabs as one undoable batch. Never throws for a tab that could not
- * be closed — the outcome says which and why — only for a log that could not be
- * written, in which case nothing was closed.
+ * Close these tabs as one undoable batch. Never throws for a tab that could not be
+ * closed; the outcome says which and why. Throws when the log cannot be written: at
+ * the first write nothing was closed, at the later reconcile the tabs are gone.
  */
 export async function closeTabs(requested: readonly number[], by: CloseBy): Promise<CloseOutcome> {
   const ids = [...new Set(requested)];

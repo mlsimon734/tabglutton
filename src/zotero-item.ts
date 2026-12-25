@@ -4,8 +4,7 @@
 // `citation_*` meta tags publishers emit for Google Scholar, read from the tab
 // the user already has open (`readCitationSnapshot` in background.ts). A page
 // that carries `citation_title` is a paper; one that does not is not, and goes
-// to the note destinations. That replaced the Zotero Connector's translator
-// verdict, which an extension can no longer ask for — see docs/ZOTERO_POC.md.
+// to the note destinations. docs/ENGINEERING.md §Zotero.
 //
 // Everything here is page-controlled text, so it is shape-checked and capped
 // before it becomes an item, and nothing in it is ever rendered as markup.

@@ -5,15 +5,8 @@
 // Tabglutton records it, in two steps, because a tab has no address worth
 // keying at birth (Gecko says `about:blank`, Chrome parks it in `pendingUrl`):
 //
-// 1. At `tabs.onCreated`, a **pending open** keyed by tab id: when, and the
-//    opener's address, queried then because the opener may be gone later. In
-//    `storage.session`, so it outlives an MV3 worker restart or an event-page
-//    unload but never a browser restart, whose new ids mean nothing to it.
-// 2. At the tab's first committed http(s) URL, the pending open becomes a
-//    **page record** keyed by `normalizeUrl`, first write wins. Never keyed by
-//    tab id: Chrome renumbers a tab on discard and both engines renumber across
-//    a restart, so an id-keyed record would go stale for exactly the aged tabs
-//    it exists to serve.
+// So a tab's birth makes a **pending open**, and its first committed http(s) URL
+// turns that into a **page record**. docs/ENGINEERING.md §Page ledger.
 //
 // The ledger is the first column of the fate ledger (#80): one record per
 // page, which later columns extend. Pages open before Tabglutton began
@@ -347,11 +340,7 @@ export interface LedgerTab {
 /**
  * When a tab was last touched: the browser's `lastAccessed` whenever it reports
  * one, and the ledger's `openedAt` only where it reports none (Chrome before
- * 121). Never the later of the two: the browser measures use, while `openedAt`
- * is the page's first sighting in any tab, so it can only fill a gap, never
- * make a tab younger than the browser says. A tab opened in the background and
- * never focused needs no help where the browser dates its `lastAccessed` at
- * creation, as Gecko does (docs/ENGINEERING.md §Page ledger).
+ * 121). Never the later of the two: docs/ENGINEERING.md §Page ledger.
  */
 export function lastTouched(tab: {
   lastAccessed?: number | undefined;

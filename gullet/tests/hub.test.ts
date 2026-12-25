@@ -439,10 +439,6 @@ describe("request routing", () => {
   });
 });
 
-// The extension is not continuously connected: its background page is suspended
-// whenever no agent is using the bridge, which destroys the socket, and it only
-// redials when its alarm fires. Waiting out one reconnect period is what turns
-// that from a spurious "no browser is connected" into a slow first call.
 describe("requests from the browser", () => {
   test("a hub that serves them says so on the ack, and answers by id", async () => {
     const seen: unknown[] = [];
@@ -565,15 +561,7 @@ describe("unauthenticated sockets", () => {
   });
 });
 
-/**
- * The count that replaced "a live socket means somebody is waiting".
- *
- * That inference held only while every hub died with the agent session that
- * spawned it. A detached one does not, so the extension needs to be told — and
- * being told wrong is expensive in both directions: too high pins a browser's
- * background page awake around the clock for nobody, too low lets it suspend out
- * from under a session's first call.
- */
+/** See `sessions` in hub.ts and docs/ENGINEERING.md §Detached hub. */
 describe("session accounting", () => {
   function startDetachedHub(version = "1.0.0"): Hub {
     const created = new Hub({ port: 0, token: TOKEN, detached: true, version });
@@ -665,9 +653,6 @@ describe("session accounting", () => {
     expect(await nextSessions()).toEqual({ type: "sessions", count: 0 });
   });
 
-  // Version skew only became reachable when hubs started outliving sessions: an
-  // upgrade leaves the old one holding the port, and every arriving session
-  // resets its idle clock, so nothing else would ever move it.
   test("a detached hub stands aside for a newer sidecar", async () => {
     const h = startDetachedHub("1.0.0");
     const peer = await attachPeer(h.port, "1.0.1");
@@ -692,11 +677,7 @@ describe("session accounting", () => {
     expect(h.sessions).toBe(2);
   });
 
-  // Asking "are you mine?" must not make the asker a session. A real attachment
-  // would broadcast `sessions: 1` and then `0` to every connected browser, and a
-  // browser whose socket dropped between those two frames would hold its page
-  // awake for a hub serving nobody — while every check reset the hub's own idle
-  // clock, so visitors alone could keep an abandoned hub alive.
+  // A counted probe would keep an abandoned hub alive; see `realmAt`.
   test("a probe proves the realm without being counted as a session", async () => {
     const h = startDetachedHub();
     const probe = new FakeExtension(h.port, "moz-extension://gullet-peer");
@@ -722,8 +703,6 @@ describe("session accounting", () => {
     expect(proofsMatch(ack.proof, await probe.proofFor(nonce, "server"))).toBe(true);
     expect(h.sessions).toBe(0);
 
-    // The asker closes; the hub's own close is a backstop that must not race the
-    // ack it just sent, or the realm check reports "not mine" about a hub that is.
     probe.socket.close();
     await Bun.sleep(50);
     expect(h.sessions).toBe(0);
@@ -781,8 +760,6 @@ describe("session accounting", () => {
   });
 
   test("a session-scoped hub never retires, however new the peer", async () => {
-    // It would take its own agent session down with it, which is strictly worse
-    // than serving one version-old peer for a few minutes.
     const h = new Hub({ port: 0, token: TOKEN, version: "1.0.0" });
     h.listen();
     hub = h;

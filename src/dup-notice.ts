@@ -71,11 +71,8 @@ export interface DupNoticeObservation {
  *   the threshold disarms it — so ten more duplicates on top of an announced
  *   pile say nothing, and dismissing the notice is not undone by the next tab.
  * - **A floor never disarms.** An unsettled pass may show (the pile is at least
- *   the count) but never disarms: the low count may be tabs mid-navigation.
- *   Undo is the case that made this a rule — restored tabs are created faster
- *   than they commit, so the pass right after them read zero duplicates,
- *   disarmed the pile, and the mark `dupNoticeAfterReopen` had just set was
- *   gone before the tabs were back. Measured live on Chrome 152.
+ *   the count) but never disarms: the low count may be tabs mid-navigation, as
+ *   it is right after Undo. docs/ENGINEERING.md §Duplicate notice.
  * - **At most once per cooldown.** A disarm-and-rearm inside
  *   `DUP_NOTICE_COOLDOWN_MS` holds rather than shows: the count dipping under
  *   the threshold and back is the same pile, not a new one.
@@ -135,18 +132,10 @@ export type DupNoticeFrameMessage = DupNoticeSizeMessage | DupNoticeDismissMessa
  * The host content script's one message *into* the frame: the nonce that proves
  * to the background that this frame is the one it placed.
  *
- * It exists because `notice/dup-notice.html` is a `web_accessible_resource`
- * matched on every site, so any page may embed a second copy of the real notice
- * — genuine extension UI, which no frame-busting can refuse — position it under
- * a decoy button, and let a stray click drive Dedup. The nonce is the thing an
- * embedding page cannot produce.
- *
- * It travels by `postMessage` and deliberately **not** in the frame's URL: the
- * URL lands in the embedding page's DOM, where any script can read it, and the
- * notice is shown on whatever page is *active* — which may well be the page
- * trying this. The host runs in the isolated content-script world, so a nonce
- * handed over this way is never in the page's reach. A page may of course post
- * a nonce of its own invention; the background is what rejects it.
+ * Any page can embed a second copy of the notice, so the nonce is what an
+ * embedding page cannot produce. It travels by `postMessage`, never in the
+ * frame's URL, which that page could read. A page may post one of its own
+ * invention; the background rejects it. docs/ENGINEERING.md §Duplicate notice.
  */
 export interface DupNoticeHostMessage {
   source: "tabglutton-dup-notice-host";

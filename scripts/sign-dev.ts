@@ -9,11 +9,8 @@ const origPkgText = readFileSync("package.json", "utf8");
 const origManifestText = readFileSync("manifest.json", "utf8");
 const pkg = JSON.parse(origPkgText);
 const manifest = JSON.parse(origManifestText);
-// Versions are major.minor.patch.build, and Firefox accepts at most four parts.
-// The 4th is the signed-test-build counter: it belongs in the artifact and its
-// tag, not in package.json. Slice to the release triple anyway — a 4-part
-// version has been committed before (v0.1.2.1), and appending to that would
-// produce a five-part version AMO rejects.
+// The 4th part belongs to the signed artifact and its tag, never to package.json,
+// but slice anyway: one has been committed. docs/ENGINEERING.md §Versioning and releases.
 const versionParts: string[] = pkg.version.split(".");
 const base = versionParts.slice(0, 3).join(".");
 
@@ -22,9 +19,7 @@ const tags = spawnSync("git", ["tag", "--list", `v${base}.*`, "--sort=-v:refname
 });
 const lastTag = tags.stdout.split("\n").filter(Boolean)[0];
 const taggedN = lastTag ? Number(lastTag.slice(`v${base}.`.length)) : 0;
-// AMO requires versions to be unique and strictly increasing, and these tags are
-// local and unpushed — so never trust them alone. If package.json already
-// carries a build number, count from whichever is higher.
+// These tags are local and unpushed, so take whichever count is higher.
 const committedN = versionParts.length > 3 ? Number(versionParts[3]) : 0;
 const lastN = Math.max(
   Number.isFinite(taggedN) ? taggedN : 0,

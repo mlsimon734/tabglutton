@@ -10,20 +10,11 @@
  * **Everything rendered here gets pasted into a public issue**, so the two
  * things it must never carry are kept out by shape rather than by a filter:
  *
- * - The block is built from counts, enum values and version strings. It is
- *   never handed a `Settings` object — that carries `bridgeToken`, which is the
- *   entirety of the bridge's authentication — and never a tab's URL or title.
- *   `DiagnosticsFacts` is the whole of what can appear, so the guarantee is
- *   readable off one interface instead of trusted to a redaction pass nobody
- *   remembers to extend. There is deliberately no such pass: a block with
- *   nothing secret in it cannot leak one, whereas a redactor is a step you can
- *   forget.
- * - `BridgeErrorEntry.subject` is a term from a fixed vocabulary — a number, or
- *   a bridge method name — never a caught error's message. Error text from the
- *   clip and load paths quotes the URL it failed on, so a `string` here would
- *   put page addresses in the block through the one field that looks harmless.
- *   The type is the vocabulary rather than a comment describing one, so
- *   `record("method-failed", String(err))` does not compile.
+ * Never a `Settings` object, a tab's URL or title, or a caught error's message,
+ * which can quote a URL. `DiagnosticsFacts` is the whole of what can appear, and
+ * the type of `BridgeErrorEntry.subject` is its vocabulary, so
+ * `record("method-failed", String(err))` does not compile. There is deliberately no
+ * redaction pass. docs/ENGINEERING.md §Secrets in logs.
  *
  * Nothing here touches `browser.*`. The callers gather the facts (the
  * background page holds the bridge's state, the options page has the gesture

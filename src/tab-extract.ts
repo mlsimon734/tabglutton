@@ -3,11 +3,8 @@
 //
 // `scripting.executeScript` does not settle until the document reaches
 // `document_idle`, so on a page whose parser is stuck behind a slow script it
-// can wait for as long as that script takes. One 10s clock started before the
-// first injection got both cases wrong: awaiting the injection outlived the
-// clock, so a stuck page hung until Gullet gave up at 45s, and time spent
-// waiting for the page or for other tabs' parses was charged to a read that had
-// not begun. docs/ENGINEERING.md §Reading tabs.
+// can wait for as long as that script takes. Hence separate clocks:
+// docs/ENGINEERING.md §Reading tabs.
 
 import { errorMessage } from "./bridge-protocol.js";
 import type { ClipPayload } from "./clip-format.js";
@@ -127,11 +124,8 @@ export function createTabExtractor(
 
   return {
     extract(tabId, deadline = Number.POSITIVE_INFINITY) {
-      // Overlapping reads of one tab share an extraction. The request id reaches
-      // the clipper through a page global, so a second read would overwrite the
-      // first one's id before its clipper had read it, and the first would wait
-      // out its clock for an answer sent under the other's name. An agent that
-      // retries a slow read does exactly this.
+      // Overlapping reads of one tab share an extraction: a second would overwrite
+      // the first one's request id. docs/ENGINEERING.md §Reading tabs.
       const running = inFlight.get(tabId);
       if (running) {
         // The one joined runs to its own caller's deadline, which may be later.

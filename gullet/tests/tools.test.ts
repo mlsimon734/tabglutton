@@ -203,11 +203,7 @@ describe("tabs_list", () => {
     expect(result).toMatchObject({ matched: 3, truncated: true });
   });
 
-  // A current extension truncates before sending, so the page that arrives is
-  // not the match count. Recomputing `matched` here reported 2 of 900 as
-  // "matched: 2" with no `truncated` — the agent's only signal that more
-  // existed, lost precisely when it did. Invisible against an extension that
-  // sends everything, which is why it survived a live run.
+  // A current extension truncates before sending, so the page is not the match count.
   test("keeps the browser's matched when the browser truncated for us", async () => {
     const { call } = caller([zen], () => ({
       tabs: [tab(1, "https://x.com/a", 400), tab(2, "https://x.com/b", 300)],
@@ -241,10 +237,7 @@ describe("tabs_list", () => {
     });
   });
 
-  // Regression, caught live: grouping ran on the unfiltered merge, so a query
-  // plus groupBy counted the whole backlog. The browser here ignores `query`
-  // entirely, which is the version skew that exposed it — a newer extension
-  // pre-filters and would have hidden the bug rather than prevented it.
+  // The fake ignores `query` on purpose, as an older extension does.
   test("groupBy honours query even when the browser ignored it", async () => {
     const { call } = caller([zen], () => ({
       tabs: [tab(1, "https://x.com/a"), tab(2, "https://x.com/b"), tab(3, "https://other.test/c")],
@@ -450,9 +443,7 @@ describe("tab-scoped tools", () => {
     });
   });
 
-  // The verdict exists only here — the browser cannot see a vault — and before
-  // clip_confirm it was spent on the close and discarded, leaving the extension
-  // permanently unable to tell its two clip-memory states apart.
+  // Only Gullet can see the vault. docs/ENGINEERING.md §Clip memory.
   test("tab_clip tells the extension when the note was really found", async () => {
     const { call, sent } = caller(
       [zen],
@@ -639,11 +630,7 @@ describe("tab-scoped tools", () => {
     expect(sent.map((s) => s.method)).toEqual(["tab_clip", "tabs_close"]);
   });
 
-  // Option 1 of issue #38: `saveClipFile` resolves only once the browser reports
-  // the download complete, so the extension has already answered from closer to
-  // the disk than the vault verifier ever could. Re-checking the download folder
-  // would verify the same fact from further away, against a name
-  // `downloads.download` may have uniquified.
+  // The extension answers only once the browser reports the download complete.
   test("tab_clip trusts the extension's own proof for a file clip", async () => {
     let verified = false;
     const { call, sent } = caller(
@@ -680,10 +667,7 @@ describe("tab-scoped tools", () => {
     expect(sent[0]).toMatchObject({ params: { tabId: 7, close: false } });
   });
 
-  // The hole in "the browser can prove this one": `settled()` is fail-open when
-  // the download's record has already been erased, and an erased record is as
-  // consistent with an interrupted write as a finished one. Fail-open is not a
-  // confirmation, and only a confirmation may cost a tab.
+  // An erased download record is not a confirmation, and only that may cost a tab.
   test("tab_clip keeps the tab when the browser could not confirm the file", async () => {
     const { call, sent } = caller([zen], () => ({ destination: "file", confirmedBy: "nobody" }), {
       verifyClip: async () => "landed",

@@ -1,12 +1,8 @@
 // Confirm that a clip Obsidian was handed actually reached the vault.
 //
-// The browser cannot answer this. A refused `obsidian://` launch is
-// indistinguishable from a successful one from inside the extension: the
-// ephemeral launch tab sits at about:blank with status "complete" either way,
-// raises no dialog and fires no error (measured on Firefox 134, both pref
-// states). So the extension reports the path it *intended* to write, and a
-// silently dropped handoff reads as success — which is how a clip could vanish
-// while `tab_clip({ close: true })` still closed the tab.
+// The browser cannot answer this: a refused `obsidian://` launch looks the same
+// as a successful one from inside the extension, so it reports only the path it
+// *intended* to write. docs/ENGINEERING.md §Clip verification.
 //
 // Gullet can answer it, because it runs beside the vault and already reads
 // Obsidian's registry to resolve vault names. Filesystem truth replaces the
@@ -215,22 +211,11 @@ export function isClipNoteName(entry: string, base: string): boolean {
  * alone rather than becoming `note.md.md`.
  *
  * It arrives off the wire, so the result is required to stay under the vault
- * and `null` says it does not. A plain `join` followed a `../`-laden path out of
- * the vault, and Gullet then listed that directory and stat'd and read any
- * `<name>.md` in it, reporting a verdict on what it found. Measured at its real
- * strength, that is an oracle for two things and not for a third: whether a note
- * by that name exists anywhere on disk, and — in `unknown` versus `missing` —
- * whether an unreadable directory is there at all; a file with no `.md` was never
- * reached, and no content ever leaves (`SECURITY-REVIEW.md` §7). `resolve` rather
- * than `join` because an *absolute* `file` is the same escape by another route —
- * join would have buried it inside the vault, resolve takes it whole and the
- * containment check then refuses it.
- *
- * Two things this is not. The comparison is against the vault path plus a
- * trailing separator, so `/vaults/test-evil` is not "under" `/vaults/test` — the
- * prefix match a bare `startsWith` would have accepted. And containment is
- * purely lexical: a symlink inside the vault still points wherever the user
- * pointed it, which is their own arrangement rather than something off the wire.
+ * and `null` says it does not. `resolve` rather than `join`, so an absolute
+ * `file` is refused too, and the prefix ends in a separator, so
+ * `/vaults/test-evil` is not under `/vaults/test`. The check is lexical: a symlink
+ * inside the vault is the user's own arrangement. docs/ENGINEERING.md §Clip
+ * verification.
  */
 export function clipNotePath(vaultPath: string, file: string): string | null {
   const relative = file.endsWith(".md") ? file : `${file}.md`;
@@ -273,20 +258,16 @@ export function createClipVerifier(
    * overwrites, so a second real clip is a different path anyway; a newer mtime
    * on the same path means the note was deleted and the page re-filed).
    *
-   * Process-local, and the reason it is not the primary defence: two Gullets
-   * sharing one browser — a hub and a peer — each keep their own map. Attributing
-   * by `source` needs no shared state and holds across processes.
+   * Process-local, so not the primary defence: a hub and a peer each keep their
+   * own map, while attributing by `source` holds across processes.
    *
    * With `contentHash` present it is a backstop rather than the argument: the
    * hash already identifies the invocation, and two clips that hash the same are
    * two clips of byte-identical text, where which note belongs to which cannot
    * matter. It still carries the older extensions that send no hash.
    *
-   * Be precise about what a `landed` verdict is worth. Hashed, it says this
-   * exact text is on disk. Unhashed, only that a fresh note for this page is.
-   * Either way it is not a guarantee when the check cannot run: `unknown` is
-   * fail-open by design, and there the old behaviour stands, dropped handoffs
-   * included.
+   * Hashed, `landed` says this exact text is on disk; unhashed, only that a
+   * fresh note for this page is. `unknown` is fail-open by design.
    */
   const claimed = new Map<string, number>();
 

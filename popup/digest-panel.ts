@@ -232,7 +232,6 @@ const OUTCOME_LABEL: Partial<Record<DigestItemOutcome, string>> = {
   failed: "could not be changed",
 };
 
-/** A closed row with no tab open on its page: folded after Close. */
 /** Whether a verdict-lens row carries the agent's reason itself; a brief row does not. */
 export function rowSaysReason(fate: DigestFate): boolean {
   return fateHasLine(fate);
@@ -700,7 +699,7 @@ export class DigestPanel {
     return at !== null && this.root.contains(at) && at.closest(".dk-note") !== null;
   }
 
-  /** The rows the current lens shows: closed rows fold away in the verdict lens unless shown. */
+  /** The rows the current lens shows. */
   private groups(): LensGroup[] {
     const view = this.view;
     if (!view) return [];

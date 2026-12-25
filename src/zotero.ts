@@ -1,24 +1,16 @@
 // Zotero 10's local API: the route papers take into the user's library.
 //
 // `http://127.0.0.1:23119/api/` is the web API's shape served by the running
-// desktop app, and from Zotero 10 it takes writes. That replaced the Zotero
-// Connector route, which needed an extension API upstream declined to add
-// (docs/ZOTERO_POC.md). Every wire fact below was read in Zotero's own source at
+// desktop app. Every wire fact below was read in Zotero's own source at
 // tag 10.0.6 (`chrome/content/zotero/xpcom/server/server.js` and
 // `server_localAPI.js`) and measured live (docs/ENGINEERING.md §Zotero):
 //
-// - Zotero silently drops any request that looks like a browser's — an
-//   `Origin` header or a `Mozilla/` User-Agent, so every request an extension
-//   makes — unless it carries `Zotero-Allowed-Request`. No HTTP status comes
-//   back, just a closed connection, which `fetch` reports exactly as it reports
-//   Zotero not running.
-// - Reads need no key. Writes need a local API key (`Zotero-API-Key`), which the
-//   user grants in a Zotero dialog, and a `Zotero-Server-ID` naming the
-//   instance, read from any response. A key the user approved with "Allow"
-//   rather than "Always Allow" is consumed by the first write, and one save is
-//   several writes, so only a remembered key is kept (`connectZotero`).
-// - Zotero sends no CORS headers, so the extension reaches it only through a
-//   host permission for the loopback origin (`ZOTERO_ORIGINS`).
+// - Zotero silently drops a request that looks like a browser's unless it carries
+//   `Zotero-Allowed-Request`, and `fetch` reports that as Zotero not running.
+// - Writes need a key and a `Zotero-Server-ID`. Only a remembered key is kept,
+//   because an "Allow" one is consumed by the first write (`connectZotero`).
+// - No CORS headers, so it needs a host permission (`ZOTERO_ORIGINS`).
+//   docs/ENGINEERING.md §Zotero.
 //
 // The key is a credential: it lives in settings beside `bridgeToken`, under the
 // same rules — never logged, never in Copy diagnostics.
@@ -185,7 +177,7 @@ async function call(
   } catch {
     // A refused connection, Zotero's silent drop of a request it took for a
     // browser's, a missing host grant and an answer past the deadline all
-    // reach here; the caller that can check the grant does (`zoteroSaveFailure`).
+    // reach here; the caller that can check the grant does (`withZoteroGrant`).
     throw new ZoteroError("unreachable", zoteroFailureMessage("unreachable"));
   }
 }

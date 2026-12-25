@@ -203,10 +203,8 @@ const TABS_LOAD_CONCURRENCY = 3;
 const TAB_READ_DEADLINE_MS = 40_000;
 
 /**
- * Gecko was observed rejecting the first script injection after `tabs_load`
- * reported a page ready even though the extension still held its host grant.
- * The identical extraction succeeded a moment later; keep this pause local to
- * that measured error instead of delaying or repeating every failed read.
+ * Gecko can reject the first injection after `tabs_load` reports a page ready, and
+ * accept it a moment later. docs/ENGINEERING.md §Restricted injection.
  */
 const TRANSIENT_EXTRACT_RETRY_MS = 250;
 const NO_INJECTION_TARGET_ERROR = "missing host permission for the tab";
@@ -653,13 +651,9 @@ export class BridgeMethodRunner {
   /**
    * What the thin-content guard means depends on who asked, so the caller says.
    *
-   * `tab_clip` refuses: it would file a junk note and close the tab, which is
-   * #49 exactly. `tab_read` does not: it files nothing and closes nothing, so
-   * refusing would cost an agent every legitimately short page — a
-   * one-paragraph issue, a link post, a docs page that is mostly code — with no
-   * override, in order to withhold text the agent can judge for itself. It takes
-   * the text and the label instead. The one thing it refuses is a page with no
-   * text of its own, only a blank or a notice about JavaScript.
+   * `tab_clip` refuses, because it would file a junk note and close the tab.
+   * `tab_read` files and closes nothing, so it returns the text with a label, and
+   * refuses only a page with no text of its own. docs/ENGINEERING.md §Clip guard.
    */
   private thinRead(
     guarded: ThinClipVerdict & { payload: ClipPayload },
@@ -702,12 +696,8 @@ export class BridgeMethodRunner {
       return reading;
     };
     let result = await read();
-    // Ahead of everything below, because none of it applies: the injection ran
-    // and the page answered, so site access is plainly held and there is no
-    // second document arriving to make a retry worth its 250ms. Both of those
-    // checks would name a problem this page does not have and hand the agent a
-    // remedy that cannot fix it. Reached before `tabClip` gets to its close, so
-    // a refused clip leaves the tab open — the disposition #49 asks for.
+    // Ahead of everything below: the page answered, so site access is held and no
+    // second document is coming to make a retry worth it.
     if (result.guarded) return this.thinRead(result.guarded, refuseThin);
     if (!result.ok || !result.payload) {
       // Asked only once extraction has already failed, so a read costs no extra
@@ -717,21 +707,15 @@ export class BridgeMethodRunner {
       // opaque injection error with no stated remedy.
       await requireClipAccess();
 
-      // Firefox returned this error on the first read after a discarded tab
-      // finished `tabs_load`, despite the grant above being held throughout,
-      // and an identical call moments later succeeded. A page still swapping
-      // documents is the likeliest of the causes the engine folds together, so
-      // pause once — but report the engine's own words either way, since one of
-      // those causes is a page that will never be readable.
+      // Usually a page still swapping documents, so pause once
+      // (docs/ENGINEERING.md §Restricted injection). Report the engine's own words
+      // either way, since one cause is a page that will never be readable.
       if (isNoInjectionTargetError(result.error)) {
         await delay(TRANSIENT_EXTRACT_RETRY_MS);
         result = await read();
-        // The retry goes through the same guard, and this is the likeliest way
-        // to meet one: a challenge swapping documents is exactly what makes the
-        // first attempt report no injection target. Checked again rather than
-        // left to fall through, where it would earn "extract-failed" plus a hint
-        // insisting the page can never be read — both wrong, and the hint
-        // contradicts the message it would be glued to.
+        // Checked again, because a challenge swapping documents is what causes that
+        // first error. Falling through would attach a hint that the page can never
+        // be read, contradicting the message.
         if (result.guarded) return this.thinRead(result.guarded, refuseThin);
         if (result.ok && result.payload) return { payload: result.payload };
         fail(
@@ -1056,13 +1040,9 @@ export class BridgeMethodRunner {
   /**
    * The file destination: the same note, written to the download folder.
    *
-   * Usually the one clip that comes back already confirmed — the browser was
-   * seen to complete the download — and Gullet then has nothing to add. When
-   * the browser cannot say (its record of the download was already erased, see
-   * `settled`), that is reported as `nobody` rather than dressed up as proof:
-   * an erased record is equally consistent with an interrupted write, and this
-   * destination must not be allowed to close a tab on weaker evidence than the
-   * one whose whole verification layer exists because it has none.
+   * Usually already confirmed, because the browser saw the download complete. An
+   * erased record proves nothing and is reported as `nobody`.
+   * docs/ENGINEERING.md §Clip verification.
    *
    * Not on `handoff` — that queue paces an external app reading the OS
    * clipboard, which a download touches neither of — but on a queue all the
@@ -1105,11 +1085,7 @@ export class BridgeMethodRunner {
       );
     }
 
-    // The browser watched this download reach `state: "complete"`, which is the
-    // same evidence `confirmedBy: "browser"` rests on and the strongest anything
-    // in the extension can produce. An erased record proves nothing, so that
-    // case is remembered as `launched` — the file may well be there, and this is
-    // exactly the distinction the two states exist to keep.
+    // An erased record proves nothing, so it is remembered as `launched`.
     await this.noteClip(payload.url, saved.confirmed ? "verified" : "launched", "file");
 
     return {

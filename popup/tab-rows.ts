@@ -55,10 +55,9 @@ export function selectableTabs(group: TabGroup): PopupTab[] {
 }
 
 /**
- * Two labels, never more: the button used to cycle through four ("Select",
- * "Select rest", "Select all 4", "Deselect"), and since its width followed its
- * label the count beside it jumped on every press. Anything less than the
- * whole offer reads as Select, which completes it.
+ * Two labels, never more: the button's width follows its label, so each extra
+ * one makes the count beside it jump. Anything less than the whole offer reads
+ * as Select, which completes it.
  */
 export function groupSelectLabel(group: TabGroup, selected: ReadonlySet<number>): string {
   const all = selectableTabs(group).every((t) => selected.has(t.id));

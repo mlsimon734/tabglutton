@@ -419,16 +419,10 @@ function parseRoutesConfig(raw: unknown, path: string): DigestRoutesConfig {
 /**
  * `TABGLUTTON_TOKEN` / `GULLET_TOKEN` out of a `.env` in the working directory.
  *
- * Deliberately the **last** source consulted, below every global one. It is the
- * only token source read out of a directory the user did not choose: an MCP host
- * sets the sidecar's cwd to whatever project the agent was started in, so a
- * cloned repository can ship a `.env` naming a token its author knows. While it
- * outranked the global file, that repo silently replaced the token the options
- * page's setup command writes — at best breaking the bridge for that session
- * with the confusing "connected on <port>" / "no browser is connected" split,
- * and at worst putting the session in a realm a stranger can also join. Below
- * the global sources it can only ever *supply* a token nothing else had, which
- * is the convenience it was added for.
+ * Deliberately the **last** source consulted: the MCP host chooses the cwd, so a
+ * cloned repository can ship a `.env` naming a token its author knows. Last, it
+ * can only *supply* a token nothing else had. docs/ENGINEERING.md §Gullet token
+ * precedence.
  */
 async function dotEnvToken(cwd: string, runtime: ConfigRuntime): Promise<string | undefined> {
   let dotEnv: string | null;

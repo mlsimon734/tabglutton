@@ -599,9 +599,8 @@ const DUP_NOTICE_NONCE_KEY = "dupNoticeNonce";
 const DUP_NOTICE_PAGE_URL = browser.runtime.getURL("notice/dup-notice.html");
 
 /**
- * `storage.session`, not a module variable: this page dies between tab events
- * on both engines, and a memory that died with it would announce the same pile
- * on every wake. Session rather than local because "once per pile" is a promise
+ * `storage.session`, because this page dies between tab events and a module
+ * variable would die with it. Not local, because "once per pile" is a promise
  * about this browser session — a restart with the pile still standing may say
  * so once more.
  */
@@ -664,11 +663,7 @@ function rememberReopenForDupNotice(): Promise<void> {
   });
 }
 
-/**
- * Does this action come from the notice this background actually placed? Only
- * that frame was handed the nonce, and it was handed it out of the embedding
- * page's reach — see `DupNoticeHostMessage`.
- */
+/** Whether this came from the notice we placed: see `DupNoticeHostMessage`. */
 async function isDupNoticeNonce(nonce: unknown): Promise<boolean> {
   if (typeof nonce !== "string" || nonce.length === 0) return false;
   const stored = (await browser.storage.session.get(DUP_NOTICE_NONCE_KEY)) as Record<
@@ -678,11 +673,7 @@ async function isDupNoticeNonce(nonce: unknown): Promise<boolean> {
   return stored[DUP_NOTICE_NONCE_KEY] === nonce;
 }
 
-/**
- * Runs inside the tab; the companion file injection reads it back. This lands
- * in the isolated content-script world, not the page's, which is what lets the
- * nonce cross without the page ever seeing it.
- */
+/** Runs inside the tab, in the isolated world; the companion file reads it back. */
 function setDupNoticeConfig(url: string, nonce: string): void {
   (
     window as Window & { __tabgluttonDupNotice?: { url: string; nonce: string } }
@@ -727,11 +718,9 @@ type TabUpdatedProperty = NonNullable<
   NonNullable<Parameters<typeof browser.tabs.onUpdated.addListener>[1]>["properties"]
 >[number];
 
-// Firefox supports tabs.onUpdated event filters; Chrome throws
-// "This event does not support filters" — and at top level that error aborts
-// service-worker registration entirely. Every listener registered through here
-// guards on the `changeInfo` field it filters for, so on Chrome it is
-// registered unfiltered.
+// Chrome throws on `onUpdated` filters, and at top level that aborts service-worker
+// registration, so it registers unfiltered there and every listener guards on the
+// `changeInfo` field it filters for. docs/ENGINEERING.md §Chrome build.
 function onTabUpdated(
   listener: TabUpdatedListener,
   properties: TabUpdatedProperty[] = ["status"],
@@ -911,18 +900,9 @@ async function resolveTargetTab(tabId?: number): Promise<Tab | null> {
 /** How long a user-initiated clip waits for a woken tab to finish loading. */
 const TAB_READY_TIMEOUT_MS = 15000;
 
-// Auto Tab Discard (and Firefox's own unloader) puts inactive tabs into a
-// discarded state with no live document — scripting.executeScript fails on
-// those. Reload via tabs.reload(); tabs.update({ discarded: false }) is
-// inconsistent across Firefox versions.
-//
-// The completion listener is attached before the tab is inspected rather than
-// after. `tabs.get` is an IPC round trip, and a tab that reaches "complete"
-// during it would otherwise fire into a listener that does not exist yet and
-// then sit until the timeout — cheap when one clip pays it, expensive now that
-// `tabs_load` runs this over a batch. Nothing is read back after the reload for
-// the mirror-image reason: `tabs.reload` resolves before the navigation starts,
-// so a status read there still reports the pre-reload "complete".
+// A discarded tab has no document to inject into, so it is reloaded. The listener
+// is attached before the tab is inspected, and no status is read back after the
+// reload: either order can miss the load. docs/ENGINEERING.md §Waking tabs.
 //
 // A newly created Firefox tab has a separate placeholder state: tabs.create
 // resolves with `about:blank` already marked "complete" before the requested
@@ -1006,14 +986,8 @@ interface ClipTabOptions {
  * Devour's phase 1 and the bridge runner's `extract` dep. A guard per
  * destination would be three guards, and the destination is not what is wrong.
  *
- * **The refused text moves onto the verdict, and `payload` goes away with `ok`.**
- * Two guardrails rather than one: a caller that writes branches on `ok` and
- * stops, and a caller that ignores `ok` anyway finds nothing to file, because
- * reaching the junk text now means naming `guarded` and having read why it is
- * there. `tab_read` is the one caller that does — it files nothing and closes
- * nothing, #49 risks neither, and refusing it would cost an agent every
- * legitimately short page with no way through, to withhold text it can judge for
- * itself. Opting in by name is exactly the property this shape buys.
+ * The refused text moves onto the verdict as `guarded`, so a caller that ignores
+ * `ok` finds nothing to file. docs/ENGINEERING.md §Clip guard.
  */
 function guardExtraction(res: ClipCurrentResponse): ClipCurrentResponse {
   if (!res.ok || !res.payload) return res;
@@ -1122,24 +1096,15 @@ const OBSIDIAN_LAUNCH_PAGE_TIMEOUT_MS = 2000;
 const OBSIDIAN_LAUNCH_TAB_CLOSE_MS = 500;
 
 async function openObsidianUrl(url: string): Promise<void> {
-  // A tabs.create straight to obsidian:// is browser-initiated, so Firefox has
-  // no page principal against which it can remember an external-protocol grant
-  // (Chrome has the equivalent limitation). Launch from a packaged page on both
-  // engines instead. Its extension origin is the same one the onboarding ping
-  // is approved for, so that one approval applies to every later clip.
+  // From a packaged page, never straight to obsidian://, so the browser can
+  // remember the grant. docs/ENGINEERING.md §Obsidian launch.
   const launchUrl = `${browser.runtime.getURL("redirect/obsidian-redirect.html")}#${encodeURIComponent(url)}`;
   const ephemeral = await browser.tabs.create({ url: launchUrl, active: false });
   const ephemeralId = ephemeral.id;
   if (ephemeralId === undefined) return;
-  // The page load is now on the handoff's critical path — tabs.create resolves
-  // before the redirect page's module script has issued the obsidian:// launch,
-  // and "complete" for that URL is the earliest proof that it has (a module
-  // script runs before the load event). The URL qualification matters on
-  // Firefox, where the new tab first reports about:blank as already complete.
-  // Two things ride on that proof: the close below, which would otherwise be
-  // racing the page load and could drop the clip outright, and the caller's
-  // OBSIDIAN_HANDOFF_GAP_MS pacing — in clipboard mode the next clip overwrites
-  // the OS clipboard this launch has yet to read.
+  // "complete" for that URL is the earliest proof that the page has launched
+  // obsidian://, because a module script runs before the load event. Both the close
+  // below and the caller's OBSIDIAN_HANDOFF_GAP_MS pacing depend on it.
   try {
     await ensureTabReady(ephemeralId, OBSIDIAN_LAUNCH_PAGE_TIMEOUT_MS, launchUrl);
   } catch (err) {
@@ -1239,14 +1204,8 @@ async function destinationForTab(
   // The chosen destination, not a fallback: file mode never asks about a vault
   // and Obsidian mode never quietly writes a file. See `ClipDestination`.
   if (clipsToFile(settings)) {
-    // The grant is run-global, so it was answered once in `clipSelectedTabs`
-    // rather than re-asked per tab — and asked there because this function has
-    // already woken the tab by the time it would run, so a revoked grant would
-    // reload an entire backlog only to fail every page of it. A run reaches
-    // here holding a `false` in exactly one configuration: Zotero routing on
-    // *and* the file destination chosen, where the whole run cannot be refused
-    // because the papers in it still file to Zotero. Those tabs were woken to
-    // read their citation data regardless of this grant, so nothing is spent on it.
+    // Answered once per run, in `clipSelectedTabs`, which lets a run through
+    // without the grant when some of its tabs may go elsewhere.
     if (!downloadsHeld) {
       return { kind: "failed", reason: "download-failed", detail: DOWNLOADS_GONE };
     }
@@ -1840,21 +1799,14 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
     }),
   );
 
-  // `downloads` is optional and revocable from the browser's own add-on UI, so
-  // the grant the options page collected may be gone. It is run-global, so it
-  // is answered once here — and *before* phase 1, which reloads every discarded
-  // tab in the run. Checked any later, a revoked grant would cost a backlog of
-  // page loads to reach the same answer, and would report it as tens of
-  // identical per-tab failures rather than as the one fact it is.
+  // `downloads` is revocable, and the answer is run-global, so it is asked once
+  // here, before phase 1 reloads every discarded tab in the run.
+  // docs/ENGINEERING.md §Host permissions.
   //
-  // Refusing the whole run needs the stronger claim that nothing in it could
-  // have gone anywhere else. Zotero routing breaks that: a paper files through
-  // Zotero's local API, which needs no `downloads` at all, so a run with
-  // routing on is let through and only its file-bound tabs fail. A site rule
-  // breaks it the same way — a never-devour, auto-close, or zotero disposition
-  // spends nothing on the grant. And only a grant seen to be missing refuses
-  // anything — `unknown` carries on, because a check that threw is not
-  // evidence of a revocation.
+  // The whole run is refused only when nothing in it could go anywhere else: with
+  // Zotero routing or a site rule, it is let through and only its file-bound tabs
+  // fail. `unknown` carries on, because a check that threw is no evidence of a
+  // revocation.
   const downloadsHeld = clipsToFile(settings) ? (await downloadsGrant()) !== "missing" : true;
   const couldGoElsewhere =
     settings.zoteroRoutingEnabled ||
@@ -2714,12 +2666,9 @@ async function applyGrouping(groups: PlannedGroup[]): Promise<ApplyGroupingRespo
 /**
  * The half of the diagnostics block this page owns.
  *
- * Deliberately assembled field by field out of `settings` rather than spread
- * from it: `Settings` carries `bridgeToken`, a spread would carry it into a
- * block whose whole purpose is to be pasted into a public issue, and a later
- * field added to `Settings` would be published by a spread without anyone
- * deciding to publish it. Same reason `loggableSettings` exists a few lines
- * down. Nothing here reads a tab's URL or title either — `queryScopedTabs`
+ * Assembled field by field, never spread from `settings`, which carries
+ * `bridgeToken` into a block meant for public issues. docs/ENGINEERING.md §Secrets
+ * in logs. Nothing here reads a tab's URL or title either — `queryScopedTabs`
  * returns whole tabs, and only their count leaves this function.
  *
  * The grants are not read here on purpose: `permissions.contains` is a
@@ -2885,12 +2834,8 @@ void (async function init() {
 })();
 
 /**
- * Settings minus its two credentials. The bridge token is the whole of the
- * bridge's authentication — anything holding it can list, read, clip, and close
- * every tab — and the Zotero key writes to the user's library. This line runs on
- * every wake of an event page, so leaving either in prints it continuously into
- * a console whose contents get pasted wholesale into bug reports and agent
- * sessions.
+ * Settings minus its two credentials, the bridge token and the Zotero key. Never
+ * log a `Settings` directly. docs/ENGINEERING.md §Secrets in logs.
  */
 function loggableSettings(current: Settings): Record<string, unknown> {
   return {

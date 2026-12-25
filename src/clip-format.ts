@@ -71,10 +71,6 @@ function sourceUrl(url: string): string {
  * land on one note rather than two differently-named ones. That is also why the
  * macOS branch strips `/` and `:` with nothing in their place — ugly, but it is
  * the same ugly.
- *
- * Tabglutton applied the macOS branch everywhere until 0.2.0, so a Windows user
- * clipping a title containing `? * " < > \` — or one that happened to be `CON`
- * — handed Obsidian a name Windows cannot write.
  */
 function sanitizeFileName(fileName: string, platform: FilePlatform): string {
   return sanitizePathSegment(fileName, platform) || "Untitled";

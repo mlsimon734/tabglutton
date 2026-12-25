@@ -1,11 +1,8 @@
 // The sidecar-to-sidecar half of the bridge. Only Gullet processes speak this.
 //
-// Why it exists: nothing guarantees one Gullet per agent session. Every MCP
-// client spawns its own, and at least one (Codex, observed) spawns two for a
-// single session — so "whoever binds the port owns the browser" strands every
-// other sidecar, including a client's own second instance. Instead the process
-// that binds becomes the *hub*, and later ones attach to it as peers and proxy
-// their MCP calls through. The browser still sees exactly one connection.
+// Every MCP client spawns its own Gullet, some more than one, so the process that
+// binds the port becomes the *hub* and later ones attach to it as peers.
+// docs/ENGINEERING.md §Hub election.
 //
 // Deliberately not in `src/bridge-protocol.ts`: that file is the contract the
 // extension is typechecked against, and the extension neither sends nor receives

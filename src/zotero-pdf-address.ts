@@ -1,16 +1,11 @@
 // Where an item already in the library keeps its PDF, from the item's own data.
 //
-// `zotero_attach_pdf` never takes a PDF address from its caller: the browser
-// fetches the PDF with the user's cookies, and an agent able to name the address
-// could aim that fetch anywhere (docs/BRIDGE.md §Trust boundary). Nor is the
-// item's own data trusted further than the caller: an item's `url` was written
-// by the page it was saved from (`citation_abstract_html_url`), so a poisoned
-// page could plant any address there. Every address therefore comes through the
-// fixed host table routing uses (`src/paper-source.ts`), and only those hosts
-// are served. Where a host's PDF address is not determined by its page address
-// (PMLR's two layouts), it is read from that host's own landing page, which must
-// answer on the host and name a PDF on the same host. Pure, so the derivations
-// are unit-tested; the landing-page fetch is the background's.
+// Never fetch a PDF address taken from the caller or straight from the item: the
+// browser sends the user's cookies, and an item's `url` was written by the page it
+// came from. Every address goes through the fixed host table in
+// `src/paper-source.ts`. PMLR's is read from its own landing page, which must answer
+// on the host and name a PDF on the same host. docs/BRIDGE.md §Trust boundary,
+// docs/ENGINEERING.md §Zotero.
 
 import { citationSnapshotFromHtml } from "./landing-page.js";
 import {

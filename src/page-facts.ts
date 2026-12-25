@@ -3,13 +3,8 @@
 // recorded so the Digest panel can show the page's own voice beside the
 // agent's claim about it. Pure; `page-facts-store.ts` is the browser half.
 //
-// These are browser-observed, never agent-supplied: they are recorded from the
-// extension's own Defuddle read (`tab_read`), and `digest_report` has no field
-// that reaches them. They are keyed by tab id plus URL, the digest's identity
-// rule, so a report's item finds the read of that very tab on that very page.
-// The page itself is still untrusted: every string is sanitized to one inert
-// line and rendered with `textContent`, and the only image kept is a small
-// `data:` thumbnail made at read time, so the panel never loads a remote image.
+// These are browser-observed, never agent-supplied, and keyed by tab id plus URL.
+// The page itself is still untrusted. docs/ENGINEERING.md §Digest.
 
 import { asRecord, sanitizeDigestText } from "./bridge-protocol.js";
 import type { PageExtras, PageSignals } from "./page-extras.js";

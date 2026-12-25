@@ -32,11 +32,9 @@ export interface UndoLogLimits {
 }
 
 /**
- * Retention: newest-first, bounded on both batch count and total entries. Sized
- * for a week of heavy use now that every close is logged: a row × is a batch of
- * one, so the batch cap is the loose one and the entry cap bounds storage — at
- * 3,000 realistic entries the key serializes to about 750 KB and parses in
- * under half a millisecond (Chrome's `storage.local` holds 10 MB).
+ * Retention: newest-first, sized for a week of heavy use. The entry cap is the one
+ * that bounds storage, well inside Chrome's 10 MB `storage.local`. Numbers:
+ * docs/ENGINEERING.md §Undo invariants.
  */
 const DEFAULT_LIMITS: UndoLogLimits = { maxBatches: 500, maxEntries: 3000 };
 

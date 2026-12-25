@@ -1,23 +1,12 @@
 /**
  * Refuses an extraction that carries too little to be worth a note.
  *
- * Devour's phase 1 reloads every discarded tab in a run, which is precisely the
- * traffic pattern a bot check answers with an interstitial served at the parked
- * URL. Nothing downstream can tell that page from the one that was there: it has
- * no citation data, so it falls past the Zotero route to the note destinations, and
- * Defuddle extracting "Just a moment…" is a *successful* clip. The user then
- * loses the tab and gains junk, which is worse than failing ([#49]).
- *
- * Length is the detector rather than the signature list below, because every
- * interstitial variant is thin while no list of them stays current. The
- * disposition is the one the undo invariants already take: keep the tab, say
- * why, let the user clear the challenge and retry.
+ * docs/ENGINEERING.md §Clip guard has the traffic pattern, why length is the
+ * detector rather than a signature list, and the disposition.
  *
  * Pure on purpose — this is the one part of the clip path that can be unit
  * tested, and it is applied at `clipTab`, the single point both the popup's
  * Devour and the bridge's `tab_read`/`tab_clip` extract through.
- *
- * [#49]: https://github.com/mlsimon734/tabglutton/issues/49
  */
 
 /** Why an extraction was refused. One value today; a union so callers switch. */

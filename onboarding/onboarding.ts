@@ -102,7 +102,7 @@ function selectObsidian(): void {
  * The region is never `hidden`. A `role="status"` element that is hidden until
  * it has text is not in the accessibility tree when the text arrives, so a
  * screen-reader user would have their destination reverted with nothing spoken.
- * Empty, it collapses to no height — see the `:empty` rule in onboarding.css.
+ * Empty, it collapses to no height — see the `:empty` rule in controls.css.
  */
 function setDownloadsWarning(message: string): void {
   downloadsWarning.textContent = message;

@@ -1,17 +1,8 @@
 // Task queues and pools: how many callers may touch a shared resource at once.
 //
-// The bridge serves requests concurrently — `bridge-client.ts` dispatches every
-// incoming frame as its own `void this.onMessage(...)`, and the hub deliberately
-// lets several agent sessions share one browser connection — so any bridge
-// method touching a resource that belongs to the *browser* rather than to the
-// request has to say so. Today that is the undo log in `storage.local` (a
-// read-modify-write two closes can interleave and lose) and the OS clipboard the
-// Obsidian handoff borrows.
-//
-// Not every shared resource wants one caller, though. Zotero's local API serves
-// concurrent writes, each its own request, so what the Zotero dispatch needs is
-// a ceiling on the request rate and the PDFs held in flight rather than a queue,
-// and `createTaskPool` is that ceiling.
+// The bridge serves requests concurrently, so a method touching a resource that
+// belongs to the *browser* has to take a queue, or a ceiling (`createTaskPool`).
+// docs/ENGINEERING.md §Concurrency.
 //
 // Pure, so the ordering and error-isolation rules are unit-testable.
 

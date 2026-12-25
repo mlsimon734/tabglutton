@@ -62,21 +62,13 @@ function tabPages<T extends DedupTab>(tabs: T[], opts: NormalizeOpts): Page<T>[]
 }
 
 /**
- * Zen's window sync (on by default since Zen 1.18) shows every tab of a space
- * in every window. Each window's copy has its own tab id, closing any copy
- * closes the page in every window, and nothing the extension can read names the
- * page a copy belongs to (#117). What the copies share is their position: Zen
- * replays every open, move, pin and group into each window, so a page sits at
- * the same index everywhere. Measured on Zen 1.23.3b across fresh, discarded,
- * moved, selected, reloaded, navigated, space-switched and session-restored
- * windows; the URL, title and last-access time each disagreed somewhere.
+ * Zen's window sync shows every tab of a space in every window. Each copy has its
+ * own tab id, and closing any copy closes the page in every window. What the
+ * copies share is their index.
  *
  * So the web tabs at one index are one page, standing in as the copy
- * `pickKeeper` would keep. A copy can still report the address its page has since left (Zen
- * never updates a background copy's URL), and closing that copy would close
- * whatever the page shows now; a page whose copies disagree is left out. Every
- * mistaken pairing (an unsynced window, windows on different spaces) can only
- * hide a duplicate, never close a page that has none.
+ * `pickKeeper` would keep. A page whose copies disagree is left out, so a mistaken
+ * pairing can only hide a duplicate. docs/ENGINEERING.md §Zen window sync.
  */
 function syncedPages<T extends DedupTab>(
   tabs: T[],
@@ -117,14 +109,12 @@ function syncedPages<T extends DedupTab>(
 export type StandInTab = Pick<DedupTab, "id" | "url" | "index"> & { windowId?: number };
 
 /**
- * The ids of Zen's stand-in copies among every window's tabs: the copy of a
- * page in a window that is not showing it, which reports `about:blank` (most
- * often discarded, always titled as the page) while the page itself sits at
- * the same index in another window (see `syncedPages`). Closing a stand-in
- * closes the page, and its undo record could only say `about:blank` (#117), so
- * a stand-in is never offered or closed. A blank tab with no other window
- * showing something at its index is the user's own. Pass every window's tabs,
- * and only on Zen.
+ * The ids of Zen's stand-in copies: the copy of a page in a window that is not
+ * showing it, which reports `about:blank` while the page itself sits at the same
+ * index in another window. Closing a stand-in closes the page, and undo could only
+ * reopen `about:blank`, so one is never offered or closed. A blank tab with nothing
+ * at its index elsewhere is the user's own. Pass every window's tabs, and only on
+ * Zen. docs/ENGINEERING.md §Zen window sync.
  */
 export function zenStandIns(windows: readonly StandInTab[]): Set<number> {
   const shownAt = new Map<number, Set<number | undefined>>();
@@ -148,22 +138,12 @@ export type MirrorTab = StandInTab &
   Pick<DedupTab, "active" | "lastAccessed"> & { discarded?: boolean };
 
 /**
- * The ids of Zen's mirrored copies that a listing should leave out, so each
- * page is listed once. Pinned, discarded and grouped pages' copies report the
- * page's real URL rather than `about:blank` (docs/ENGINEERING.md §Zen window
- * sync), so `zenStandIns` cannot see them, and a listing of every window
- * counted each such page once per window — and an agent pairing by URL took the
- * copies for duplicates, when closing either closes the page everywhere.
- *
- * Dedup's pairing, applied to a listing: the web tabs at one index across
- * windows are one page when every copy there normalizes to one key. The copy
- * kept is the one an agent can do most with — the active one, then a loaded
- * one, then the most recently used — and the rest are left out. Since every
- * copy reports the same page, the kept one's URL is what a close of it records.
- * An index whose copies disagree (one shows the address its page has left, or
- * a page outside the web) is left whole, as Dedup leaves it: listing a page
- * twice is the safe mistake. `about:blank` copies are stand-ins and say
- * nothing. Pass every window's tabs, and only on Zen.
+ * The ids of Zen's mirrored copies that a listing should leave out, so each page is
+ * listed once: closing any copy closes the page everywhere. The copy kept is the
+ * active one, then a loaded one, then the most recently used. An index whose copies
+ * disagree is left whole, since listing a page twice is the safe mistake.
+ * `about:blank` copies are stand-ins and say nothing. Pass every window's tabs, and
+ * only on Zen. docs/ENGINEERING.md §Zen window sync.
  */
 export function zenMirrorCopies(windows: readonly MirrorTab[], opts: NormalizeOpts): Set<number> {
   const atIndex = new Map<number, MirrorTab[]>();

@@ -52,10 +52,8 @@ new ResizeObserver(() => {
 }).observe(notice);
 
 /**
- * The proof that this frame is the one the background placed, handed over by
- * the host content script out of the embedding page's reach. Without it the
- * background refuses to act — see `DupNoticeHostMessage`. A page that embeds a
- * copy of this notice can post a nonce of its own; it just will not be this one.
+ * The proof that this frame is the one the background placed. Without it the
+ * background refuses to act: see `DupNoticeHostMessage`.
  */
 const nonceReady = new Promise<string>((resolve) => {
   window.addEventListener("message", (event) => {
@@ -77,13 +75,6 @@ function dismiss(): void {
   if (gone) return;
   gone = true;
   linger.stop();
-  // Every exit runs through here, so the countdown is cleared in one place:
-  // its own terminal tick calls dismiss(), and an interval left running would
-  // otherwise only stop when the parent got around to removing the frame.
-  if (undoTimer !== undefined) {
-    clearTimeout(undoTimer);
-    undoTimer = undefined;
-  }
   post({ source: "tabglutton-dup-notice", type: "dismiss" });
 }
 
@@ -179,10 +170,7 @@ async function dedup(): Promise<void> {
 }
 
 async function undo(): Promise<void> {
-  if (undoTimer !== undefined) {
-    clearTimeout(undoTimer);
-    undoTimer = undefined;
-  }
+  clearTimeout(undoTimer);
   timerEl.classList.remove("is-running");
   actBtn.disabled = true;
   actBtn.textContent = "Reopening…";

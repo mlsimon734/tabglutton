@@ -70,11 +70,8 @@ export function recordWake(opts: NormalizeOpts): Promise<void> {
 }
 
 /**
- * Each tab's `created` event while its opener is being looked up. A tab's
- * other events wait on it, so the batched store sees them in the order they
- * happened: a link opened in the background can commit its URL before the
- * lookup answers, and a commit applied ahead of its `created` finds no pending
- * open and records nothing.
+ * Each tab's `created` event while its opener is being looked up. A tab's other
+ * events wait on it, so they apply in order: docs/ENGINEERING.md §Page ledger.
  */
 const creating = new Map<number, Promise<void>>();
 

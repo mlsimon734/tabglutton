@@ -4,10 +4,7 @@
  * `build.ts` does not rasterize — it copies `icons/` wholesale and points the Chrome manifest
  * at these files — so they are committed artefacts and this is what regenerates them.
  *
- * The point of the script is the mapping, not the loop: 16 and 32 come from
- * `icon-chomp-small.svg` and 48 and 128 from `icon-chomp.svg`. Regenerating all four from
- * one source is the obvious thing to do by hand and it silently discards the per-size
- * drawing, whose whole reason for existing is that the chips are illegible at toolbar size.
+ * Which source draws which size is the point: docs/ENGINEERING.md §Icons.
  *
  *   bun scripts/rasterize-icons.ts
  */
@@ -23,9 +20,8 @@ const RASTERS: ReadonlyArray<readonly [number, string]> = [
 ];
 
 /**
- * The AMO listing icon. It is a Developer Hub upload rather than a package file — AMO never
- * reads the manifest's `icons` key — so it lives under docs/media/store/ with the other
- * listing assets, and is rendered from the full drawing because AMO's smallest derived size
+ * The AMO listing icon, a Developer Hub upload rather than a package file. Rendered
+ * from the full drawing because AMO's smallest derived size
  * is 32.
  */
 const AMO_ICON = {

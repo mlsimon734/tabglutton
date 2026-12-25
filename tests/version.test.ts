@@ -1,23 +1,12 @@
 import { expect, test } from "bun:test";
 
 /**
- * One release version exists in four places and no build step reconciles them.
- *
- * `scripts/sync-gullet-version.ts` keeps `GULLET_VERSION` level with
- * `gullet/package.json` and `gullet/tests/version.test.ts` catches it if that
- * stops running — but nothing has ever checked the three package manifests
- * against each other, or any of them against the CHANGELOG heading
- * `scripts/release-notes.ts` extracts. Both have gone wrong: `release.yml`
- * verifies the tag against `package.json` alone, so a `manifest.json` left
- * behind ships a store package whose version disagrees with its own release,
- * and a heading never dated leaves `release-notes.ts` extracting a section
- * that still says `(unreleased)`.
- *
- * The four-part assertion pins a bug that actually happened (`ebbb933 Release
- * 0.1.2.1`). The fourth position belongs to `bun run sign:dev`, which writes it
- * into an artifact and a local tag and then restores both files; committed, it
- * breaks the invariant that `commit-and-tag-version` needs semver to work at
- * all. See AGENTS.md §Versioning.
+ * One release version exists in four places. `release.yml` checks the tag against
+ * `package.json` alone, so a `manifest.json` left behind ships a store package whose
+ * version disagrees with its release, and an undated CHANGELOG heading publishes
+ * notes that still say `(unreleased)`. The fourth version part belongs to
+ * `bun run sign:dev` and is never committed: docs/ENGINEERING.md §Versioning and
+ * releases.
  */
 
 const root = new URL("..", import.meta.url).pathname;

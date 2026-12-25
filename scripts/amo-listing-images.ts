@@ -176,8 +176,6 @@ async function main(): Promise<void> {
     return;
   }
 
-  // Same credentials web-ext signs with, under the names .env already uses — an AMO API key
-  // is one credential per account, not one per purpose, so `sign:dev` and this share it.
   const issuer = Bun.env.WEB_EXT_API_KEY ?? Bun.env.AMO_JWT_ISSUER;
   const secret = Bun.env.WEB_EXT_API_SECRET ?? Bun.env.AMO_JWT_SECRET;
   if (!issuer || !secret) {

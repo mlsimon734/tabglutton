@@ -2,13 +2,8 @@
 // same reasoning as `digest-store.ts`: concurrent reads write one array, and a
 // queue guards a key). The model is pure and lives in `page-facts.ts`.
 //
-// Recording runs after `tab_read` has answered and is never awaited by it, so
-// a slow image costs the agent nothing. The thumbnail is fetched once, here,
-// from the background, with no cookies and no referrer, and only from an
-// address `imageSourceAllowed` accepts (the fetch carries host permission, so
-// the page must not be able to aim it at a private address). Its header is
-// checked before anything decodes it. The panel shows only the stored `data:`
-// URL and never contacts the site.
+// Recording runs after `tab_read` has answered and is never awaited by it.
+// How the thumbnail is fetched: docs/ENGINEERING.md §Digest.
 
 import type { ClipPayload } from "./clip-format.js";
 import {

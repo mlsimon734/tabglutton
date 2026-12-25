@@ -277,36 +277,15 @@ function writeManifest(target: Target, dist: string): void {
       "48": "icons/icon-chomp-48.png",
       "128": "icons/icon-chomp-128.png",
     };
-    // 120, not 116, because of `alarms`. Chrome clamps an extension alarm to a
-    // minimum granularity, and that minimum was one minute until 120 dropped it
-    // to 30s for MV3 (`alarms_api_constants.h`: kMV2ReleaseDelayMinimum vs
-    // kMV3ReleaseDelayMinimum). The bridge's reconnect alarm is the 30s one, and
-    // an agent's first tool call waits BRIDGE_CONNECT_WAIT_MS (35s) for a
-    // browser — so on 116-119 a sleeping worker would be woken a minute later
-    // and the call would already have answered "no browser is connected".
-    // Unpacked builds never reproduce it: kDevDelayMinimum is 1s.
+    // 120, not 116: earlier versions clamp the bridge's 30s reconnect alarm to
+    // one minute, and unpacked builds never show it. docs/ENGINEERING.md §Chrome build.
     raw.minimum_chrome_version = "120";
-    // The source manifest declares `open_in_tab: false` so Firefox can render
-    // the settings inside about:addons — the one form an extension cannot open
-    // for itself, and the point of the `optionsInTab` setting. Chrome honours
-    // the same flag, but its embedded form is a narrow modal on
-    // chrome://extensions that this page does not fit, so the toggle is hidden
-    // on Chrome and the manifest opts back into a plain tab. Without this,
-    // Chrome's own "Extension options" button would open that modal.
+    // Chrome's embedded form is a narrow modal this page does not fit.
+    // docs/ENGINEERING.md §Options page.
     raw.options_ui = { page: "options/options.html", open_in_tab: true };
-    // `*://*/*` as a *required* permission is the single worst thing this
-    // extension could say at install time — Chrome renders it as "Read and
-    // change all your data on all websites" and routes the submission into
-    // manual review. Nothing needs it until someone clips (the Defuddle
-    // extractor is injected into arbitrary tabs), turns the bridge on (the
-    // loopback probe is a cross-origin fetch), or routes papers to Zotero (its
-    // local API is the same loopback origin), and all of those start from a
-    // click, so `src/permissions.ts` asks for them there instead. Dedup, the
-    // default flow, needs neither and is never interrupted.
-    //
-    // Firefox is left alone: MV3 already treats manifest `host_permissions` as
-    // optional-at-install and hands them to the user as a post-install
-    // doorhanger, so moving them here would only add a second prompt.
+    // Required, this is the "read and change all your data on all websites"
+    // install warning. `src/permissions.ts` asks at the click that needs it.
+    // Firefox already treats it as optional. docs/ENGINEERING.md §Host permissions.
     delete raw.host_permissions;
     raw.optional_host_permissions = ["*://*/*", "http://127.0.0.1/*"];
   }

@@ -1,13 +1,9 @@
 // ACM's citation export, read as the item an ACM tab files as.
 //
-// No ACM Digital Library page carries `citation_*` tags, so an ACM tab is filed
-// from the export ACM's own Export Citation dialog fetches (#134). ACM answers
-// that request with a bot check when the extension background makes it, and
-// with the export when the tab's own page does (measured 2026-12-02), so the
-// background injects `fetchInPage` (background.ts) into the tab, which POSTs
-// `acmExportRequest(doi)` and later GETs the PDF, and hands the answers here.
-// The export is `{ items: [ { "<doi>": { …CSL… } } ], … }`; the CSL item is
-// mapped by `src/csl-item.ts`.
+// ACM pages carry no `citation_*` tags, so an ACM tab is filed from ACM's own export
+// endpoint, which `fetchInPage` (background.ts) asks from inside the tab. The export
+// is `{ items: [ { "<doi>": { …CSL… } } ], … }`; the CSL item is mapped by
+// `src/csl-item.ts`. docs/ENGINEERING.md §Zotero.
 //
 // Everything that comes back ran in the page's own world, so it is page-written
 // data: shape-checked and capped here, and nothing in it chooses an address.

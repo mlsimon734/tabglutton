@@ -30,14 +30,9 @@ function freePort(): number {
 }
 
 /**
- * `detach: false` throughout this file, and deliberately so.
- *
- * What these tests own is the in-process election — who binds, who attaches,
- * what happens when the winner exits — and that path is still reached in
- * production every time a spawn is unavailable or `--no-detach` is set. Leaving
- * detaching on would have each case start real hub processes that outlive the
- * test run, and would test the spawn rather than the election. The spawn has its
- * own tests below, with the process replaced by an injected function.
+ * `detach: false` throughout this file: these tests own the in-process election,
+ * and detaching would start real hub processes that outlive the test run. The
+ * spawn has its own tests below, with the process replaced by an injected function.
  */
 async function supervisor(port: number): Promise<Supervisor> {
   // Zero connect wait: every expectation below either has a browser already
@@ -238,10 +233,7 @@ describe("hub/peer election", () => {
     browser.close();
   });
 
-  // The election used to loop until it won, and `main` awaits it before
-  // `serveStdio` — so a port held by something that will never authenticate meant
-  // the MCP server never answered `initialize` at all, and the startup-fault path
-  // written for exactly this case could not be reached.
+  // An unsettled election would keep `initialize` from ever being answered.
   test("a port held under another token settles instead of hanging", async () => {
     const port = freePort();
     const stranger = track(new Hub({ port, token: "some-other-token" }));

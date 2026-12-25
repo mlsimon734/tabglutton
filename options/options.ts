@@ -181,10 +181,10 @@ async function load(): Promise<void> {
   zoteroRoutingEnabled.checked = settings.zoteroRoutingEnabled;
   zoteroCollection.value = settings.zoteroCollection;
   zoteroKeyHeld = settings.zoteroApiKey.length > 0;
-  // Routing writes through the loopback grant, which Chrome lets the user take
-  // back. Same shape as the notice and the file destination: revert, say why,
-  // persist, so the switch is off and clickable — the whole recovery path. Only
-  // for a grant seen to be missing.
+  // A choice whose grant was taken back is reverted, explained and persisted, so
+  // its control is clickable again. Only for a grant seen to be missing: a check
+  // that threw is no reason to overwrite the user's choice.
+  // docs/ENGINEERING.md §Host permissions.
   if (settings.zoteroRoutingEnabled && (await originsGrant(ZOTERO_ORIGINS)) === "missing") {
     zoteroRoutingEnabled.checked = false;
     setZoteroWarning(ZOTERO_ACCESS_REVOKED);
@@ -201,11 +201,6 @@ async function load(): Promise<void> {
   dupNoticeThreshold.value = String(settings.dupNoticeThreshold);
   suggestOldPosts.checked = settings.suggestOldPosts;
   suggestSittings.checked = settings.suggestSittings;
-  // The notice is injected into web pages, so it is only real while the site
-  // grant behind it is — and on Chrome that grant is optional and revocable.
-  // Same shape as the file destination below: revert, say why, persist, so the
-  // switch is off and clickable, which is the whole recovery path. Only for a
-  // grant seen to be missing; a check that threw is not evidence.
   if (settings.dupNoticeEnabled && (await originsGrant(CLIP_ORIGINS)) === "missing") {
     dupNoticeEnabled.checked = false;
     setDupNoticeWarning(SITES_REVOKED_FOR_NOTICE);
@@ -218,17 +213,6 @@ async function load(): Promise<void> {
   for (const radio of clipDestinationRadios) {
     radio.checked = radio.value === settings.clipDestination;
   }
-  // A stored file destination is only real while the grant behind it is, and
-  // that grant can be taken back from the browser's own extension settings.
-  // Rendering it as a working choice would leave every clip failing with the
-  // page saying nothing — and re-selecting the already-checked radio fires no
-  // `change`, so this page would have no way to ask for it back either. Revert,
-  // say why, and persist: the radio is then unchecked and clickable, which is
-  // the whole recovery path. Same answer onboarding's `init` gives.
-  //
-  // Only for a grant seen to be missing. This branch *writes*, so a
-  // `permissions.contains` that merely threw would rewrite the destination the
-  // user chose on the strength of a question we failed to ask.
   if (settings.clipDestination === "file" && (await downloadsGrant()) === "missing") {
     selectObsidian();
     setDownloadsWarning(DOWNLOADS_REVOKED);
@@ -498,7 +482,7 @@ function selectObsidian(): void {
  * The region is never `hidden`. A `role="status"` element that is hidden until
  * it has text is not in the accessibility tree when the text arrives, so a
  * screen-reader user would have their destination reverted with nothing spoken.
- * Empty, it collapses to no height — see the `:empty` rule in options.css.
+ * Empty, it collapses to no height — see the `:empty` rule in controls.css.
  */
 function setDownloadsWarning(message: string): void {
   downloadsWarning.textContent = message;

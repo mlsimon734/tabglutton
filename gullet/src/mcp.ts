@@ -162,21 +162,11 @@ export interface McpTransport {
 /**
  * Pump the transport through the handler.
  *
- * Requests are dispatched **concurrently**: awaiting each one before reading the
- * next line freezes the whole session for the duration of every call, and these
- * calls are long by nature — a tool call waits up to BRIDGE_CONNECT_WAIT_MS for a
- * browser to dial in, and `tabs_load` runs a 30s batch. What gets frozen is not
- * just the next tool call but `ping` and `notifications/cancelled` too, so a
- * cancellation cannot arrive during the only work it could ever cancel, and a
- * client that pings on a short interval concludes the server is dead.
- *
- * Out-of-order replies are fine — JSON-RPC matches on `id` — but interleaved
- * *bytes* are not, and a `tabs_list` frame for a few hundred tabs is far past
- * any pipe's atomic-write size. Node's Writable does queue chunks in call order,
- * which would make that safe on its own, but this is Bun's implementation over a
- * pipe and this area has already cost us days on an assumed platform behaviour
- * (see the CSP notes in AGENTS.md and the reconnect-delay ones in src/AGENTS.md). So writes are serialized
- * explicitly and the ordering guarantee is ours, not the runtime's.
+ * Requests are dispatched **concurrently**, so a long tool call cannot freeze
+ * `ping` or its own `notifications/cancelled`. Out-of-order replies are fine
+ * (JSON-RPC matches on `id`) but interleaved bytes are not, so writes are
+ * serialized explicitly rather than left to the runtime's ordering.
+ * docs/ENGINEERING.md §stdio pump.
  */
 export async function serveStdio(
   options: McpServerOptions,

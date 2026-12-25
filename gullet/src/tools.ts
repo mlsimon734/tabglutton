@@ -794,11 +794,8 @@ async function reportDigest(
 /**
  * Tell the extension the note is really there, so its clip memory can say so.
  *
- * This is the only moment the fact exists anywhere: the browser cannot see a
- * vault, and before this the verdict was spent on the close decision and
- * discarded — leaving the extension permanently unable to tell a launched
- * handoff from a landed one for the destination where that gap is the whole
- * problem.
+ * The verdict exists only here, because the browser cannot see a vault.
+ * docs/ENGINEERING.md §Clip memory.
  *
  * Sent but deliberately **not waited for**, and it never rejects. The note is
  * already on disk and the close that follows has its own evidence, so nothing
@@ -808,10 +805,6 @@ async function reportDigest(
  * hold a verified clip's tab open for another 45 seconds. The request still
  * goes out first, because `request` is called before the close is; only its
  * reply is unawaited.
- *
- * The commonest failure is an extension older than the method, which answers
- * `bad-request`. That costs precision — the page keeps the `launched` it already
- * has — and never correctness.
  */
 function confirmClipMemory(
   ctx: ToolContext,
@@ -1029,9 +1022,7 @@ async function tabsList(
         // `matched` is kept, not recomputed. A current extension truncates to
         // `limit` before sending, so the tabs that arrive are not the tabs that
         // matched, and its `matched` is the only place the real total survives.
-        // Recomputing it here reported the size of the page as the size of the
-        // result — the agent's one signal that it had not seen everything, lost
-        // exactly when there was more to see. An older extension sends no
+        // An older extension sends no
         // `matched`; that is what `undefined` means, and it is counted below.
         return {
           conn,
@@ -1143,15 +1134,8 @@ function ok(value: unknown): McpToolResult {
  * Name the split when "no browser is connected" is true here and false in the
  * browser, which is what two hubs with different tokens produce.
  *
- * The user sees Tabglutton's badge lit and reports the port it names, while
- * every tool call insists nothing is attached — a pair of facts that reads as a
- * broken bridge rather than as two sidecars that could not join each other. The
- * hub election already handles this correctly (a mismatched token must never be
- * handed a proof, so it binds elsewhere); all that was missing was saying so.
- *
- * Observed for real: an older agent session held 4589 with the token from before
- * a reinstall, this one bound 20317 with the new one, and the browser attached
- * to whichever it found first.
+ * Two sidecars on different tokens cannot join each other, so the browser may be
+ * attached to the other one. docs/BRIDGE.md, Discovery.
  *
  * Best-effort by construction — the probes are loopback and this is already the
  * failure path, so a throw here must not replace the real error with its own.

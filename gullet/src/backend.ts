@@ -58,27 +58,16 @@ const TOKEN_RETRY_MAX_MS = 30_000;
 
 /**
  * How long `start()` waits for the first election before reporting a fault.
- *
- * It has to bound the *wait*, because `main` awaits `start()` before
- * `serveStdio`: an election that never settles means the MCP server never
- * answers `initialize`, and every client renders that as a hang naming no cause
- * — the exact failure the startup-error path was written to replace, reached by
- * a different road. The election itself carries on underneath and `fault()` is
- * re-read on every tool call, so a port that frees up later heals in place.
+ * It bounds the wait, not the election, because `main` awaits `start()` before
+ * answering `initialize`. docs/ENGINEERING.md §Hub election.
  */
 const ELECTION_START_TIMEOUT_MS = 4_000;
 
 /**
- * How many rounds may try to spawn a detached hub before this process gives up
- * on the idea and binds the port itself for the rest of its life.
- *
- * Without a bound, an environment where the spawn cannot work — a read-only
- * install, a sandbox that refuses `fork`, an entry path that no longer exists —
- * would start a doomed process on every election round, forever, while the
- * session it belongs to sat there with no bridge. Two attempts distinguishes a
- * lost race (the other spawn won, and we found its hub) from a spawn that will
- * never work, and the fallback is not a degraded mode: it is exactly what Gullet
- * did before detached hubs existed.
+ * How many rounds may try to spawn a detached hub before this process binds the
+ * port itself for the rest of its life. Two tells a lost race (the other spawn
+ * won, and we found its hub) from a spawn that will never work.
+ * docs/ENGINEERING.md §Detached hub.
  */
 const DETACH_ATTEMPTS = 2;
 
@@ -92,7 +81,7 @@ export interface SupervisorOptions {
   token: string;
   /** A global file or command source. Retried after a transient startup failure. */
   resolveToken?: TokenResolver;
-  /** Surfaced in logs only; the MCP half is deliberately unaware of the role. */
+  /** A test hook, so a test can wait for a role. `setRole` does the logging. */
   onRoleChange?: (role: BackendRole) => void;
   /** Overrides ELECTION_START_TIMEOUT_MS. Exists so the give-up path is testable. */
   startTimeoutMs?: number;

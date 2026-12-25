@@ -50,9 +50,6 @@ body {
   background: var(--paper);
 }
 
-/* Same arrangement as the cockpit at a sixth the size: the list runs the full
-   height of the popup and the two bars float over it, so the glass is
-   refracting real content rather than tinting a flat panel. */
 .chrome {
   position: absolute;
   left: 0;

@@ -730,15 +730,8 @@ body.inspecting .inspector {
   display: none;
 }
 
-/* `--muted-soft` here fell to 3.8:1 once the bar stepped deeper than the
-   content; `--muted` is 4.7:1 light / 4.9:1 dark on the same material. */
-/* Each key/label pair is one flex item, so the container's gap separates pairs
-   instead of separating every keycap from every word. Flat 6px everywhere made
-   `space` equidistant from `move` and `toggle` and you could not tell which one
-   it bound to; the `&nbsp;` that was supposed to bind them did nothing, because
-   a run of text in a flex container is its own anonymous item and takes the gap
-   like anything else. The ratio is what does the work — 5px inside a pair
-   against 16px between them. */
+/* Each key/label pair is one flex item, because loose text would take the gap
+   too: 5px inside a pair, 16px between pairs. */
 .kbd-legend {
   order: 2;
   display: inline-flex;
@@ -777,8 +770,6 @@ body.inspecting .inspector {
   background: var(--bone);
   margin: 0;
 }
-
-/* narrow viewport — let inspector wrap below */
 
 /* One column, and the scroll moves out to `.cockpit-main` so the queue and the
    inspector travel together as one document. The chrome stays fixed — content
@@ -1090,9 +1081,7 @@ body.digest-mode .queue {
   scroll-margin-top: calc(var(--chrome-top) + var(--space-3));
 }
 
-/* A group's head: its name in sentence case (not the Tabs view's uppercase
-   label — forty of those was the eyebrow look), a plain count, one line of
-   note, and its action. */
+/* A group's head: name, plain count, one line of note, and its action. */
 .digest-section .section-head {
   position: relative;
   align-items: center;
@@ -1661,8 +1650,6 @@ button.group-move-btn {
   line-height: 1.45;
 }
 
-/* The agent's tags are text in a run, not chips: a bordered pill here read as
-   one more button. */
 /* ---- the line editor: the one place in the digest that holds the user's own words ---- */
 
 .dk-note {
@@ -1747,6 +1734,7 @@ button.group-move-btn {
   color: var(--muted);
 }
 
+/* Text in a run, not chips: a bordered pill here read as one more button. */
 .dk-tag {
   max-width: 100%;
   overflow: hidden;
@@ -2217,7 +2205,6 @@ body.is-fate-dragging .desk-pane {
 
 /* ---------- X bookmarks ---------- */
 
-/* Success colour, like a verified clip: X itself showed the bookmark as on. */
 .x-bookmark-pill.pending {
   color: var(--muted);
 }

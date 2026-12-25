@@ -254,9 +254,6 @@ describe("protocol plumbing", () => {
 
 describe("serveStdio()", () => {
   test("a slow tool call does not block the rest of the session", async () => {
-    // The bug this replaces: `await dispatch(...)` per line froze the pump for
-    // the whole call, so a ping issued during a 35s connect-wait went unanswered
-    // and the client concluded the server was dead.
     let releaseCall!: () => void;
     const inCall = new Promise<void>((r) => (releaseCall = r));
     const t = fakeTransport();
