@@ -338,6 +338,17 @@ describe("loadConfig()", () => {
     expect(fromFlag.token).toBe("flag");
   });
 
+  test("a quoted .env token ends at its closing quote", async () => {
+    for (const written of ['"abc" ', "'abc' # mine", "abc # mine", "abc"]) {
+      const config = await loadConfig(
+        [],
+        { HOME: "/home/michael" },
+        runtime({ "/workspace/.env": `TABGLUTTON_TOKEN=${written}\n` }),
+      );
+      expect(await config.resolveToken?.()).toBe("abc");
+    }
+  });
+
   // `./.env` is read out of a directory the user did not choose — an MCP host
   // sets cwd to whatever project the session started in — so a cloned repo must
   // never be able to replace the token the options page's setup command wrote.

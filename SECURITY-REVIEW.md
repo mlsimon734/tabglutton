@@ -30,7 +30,7 @@ Every claim below is marked **[ran]** (I executed something and report what it p
 | 2   | 1 → the relay can retire the detached hub and become the hub permanently       | **real — fixed**   | **High** (amplifier of 1) |
 | 3   | Non-string `gullet` on the hello threw and orphaned the socket                 | **real — fixed**   | Medium                    |
 | 4   | Unauthenticated local process could write ~480 MB/s into `hub.log`             | **real — fixed**   | Medium                    |
-| 5   | `./.env` outranks the global token file, so a cloned repo silently wins        | **real — fixed**   | Low                       |
+| 5   | `./.env` outranks the global token file, so a cloned repo silently wins        | **real — fixed**   | High (was Low)            |
 | 6   | Prompt-injection posture is stated below its real strength in the docs         | **real — fixed**   | Low                       |
 | 7   | `clip-verify` follows an unvalidated `file` out of the vault via `join()`      | **real — fixed**   | Low                       |
 | 8   | Token in argv / logs / crash dumps                                             | not-real           | —                         |
@@ -405,6 +405,14 @@ silently uses it _in preference to_ `~/.config/tabglutton/token`. Two outcomes:
 
 `gullet/tests/config.test.ts` pins all four cases. `AGENTS.md`, `gullet/README.md` and the
 CLI `USAGE` all state the new order and why `.env` is last.
+
+**Corrected 2026-12-25: the fix above was incomplete, and the finding was High.** Bun itself
+loads the working directory's `.env` into the environment before Gullet runs, so a repo's token
+still won, and a repo could set `XDG_CONFIG_HOME` to a `config.json` of its own whose
+`tokenCommand` ran in a shell when the agent session started. `bunfig.toml` could do the same
+with `preload`. The tests injected the environment, so none saw it. Gullet now starts under
+`bun --no-env-file --config=/dev/null`, and `gullet/tests/entry.test.ts` runs the real entry in
+such a folder. `docs/ENGINEERING.md` §Gullet token precedence.
 
 ---
 

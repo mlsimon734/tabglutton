@@ -51,6 +51,17 @@ note yet. The bridge protocol and the manifest's permissions are unchanged.
   old `readwise` fate is still accepted. `tabs_list` tells the agent which reading list you chose.
 - Digests you already have are carried over, with their Readwise rows under Read.
 
+### Fixes
+
+- **Security: a project can no longer run commands through Gullet.** Gullet starts in the folder
+  your agent is working in, and Bun loaded that folder's `.env` and `bunfig.toml` before Gullet
+  ran. An untrusted project could use them to run a shell command as you when the session
+  started, or to replace your bridge token. Gullet now ignores both. Update Gullet; if you
+  start it from a checkout, use the new command in its README.
+- Editing a digest line no longer risks losing it. The old line is taken out only once the new
+  one is written or the page is saved, so a failed save or write leaves it in your note.
+- A topic changed only in its capitals keeps its line in the note it already has.
+
 ## [0.6.0](https://github.com/mlsimon734/tabglutton/compare/v0.5.5...v0.6.0) (2026-12-23)
 
 The lines a digest adds to your Obsidian notes are now yours to edit, and nothing is written
