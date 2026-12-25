@@ -312,15 +312,38 @@ export const EXTENSION_CAPABILITIES: readonly string[] = [
  * the hub did not name, because an older hub drops the frame without answering.
  *
  * `digest_lines`: write, replace and remove a digest's lines on the user's
- * approval. The one hub method, and the only traffic that starts in the browser.
+ * approval.
  *
  * `digest_lines.read`: it takes `read` lines too. An older one refuses the
  * whole request over one, so the extension does not send it.
  */
 export const DIGEST_READ_LINES_CAPABILITY = "digest_lines.read";
+
+/**
+ * The apps Gullet saves pages to itself, on the user's press. This list and one
+ * `SaveService` in gullet/src/save-services.ts are all an app is: Settings, the
+ * panel, the wire and the stored key are driven by the id. See docs/BRIDGE.md
+ * §Save services.
+ */
+export const SAVE_SERVICES = {
+  readwise: { name: "Readwise", keyUrl: "https://readwise.io/access_token" },
+} as const satisfies Record<string, { name: string; keyUrl: string }>;
+export type SaveServiceId = keyof typeof SAVE_SERVICES;
+export const SAVE_SERVICE_IDS = Object.keys(SAVE_SERVICES) as SaveServiceId[];
+
+export function isSaveServiceId(value: unknown): value is SaveServiceId {
+  return (SAVE_SERVICE_IDS as readonly unknown[]).includes(value);
+}
+
+/** What a hub that can save to `service` advertises: `save_service`, and `reading` on `digest_lines`. */
+export function saveServiceCapability(service: SaveServiceId): string {
+  return `save_service.${service}`;
+}
+
 export const GULLET_CAPABILITIES: readonly string[] = [
   "digest_lines",
   DIGEST_READ_LINES_CAPABILITY,
+  ...SAVE_SERVICE_IDS.map(saveServiceCapability),
 ];
 
 export interface ChallengeMessage {
@@ -655,7 +678,7 @@ export function isBridgeWireMethod(value: unknown): value is BridgeWireMethod {
  * Methods the hub serves to the extension, and to nothing else: a peer's frames
  * go to another parser, and none of these is an agent tool.
  */
-export const BRIDGE_HUB_METHODS = ["digest_lines"] as const;
+export const BRIDGE_HUB_METHODS = ["digest_lines", "save_service"] as const;
 export type BridgeHubMethod = (typeof BRIDGE_HUB_METHODS)[number];
 
 /**
@@ -822,8 +845,11 @@ export interface ResolvedTabsListParams extends TabsListParams {
   limit: number;
 }
 
-/** Where pages to read go, by the user's setting: a note Gullet writes, or an app the agent saves to. */
-export type ReadingList = { note: string } | { app: string };
+/**
+ * Where pages to read go, by the user's setting: a note Gullet writes, an app
+ * the agent saves to, or (`direct`) an app Gullet saves to once the user approves.
+ */
+export type ReadingList = { note: string } | { app: string } | { direct: string };
 
 export interface TabsListResult {
   /** Told with the listing, which every digest starts from. Absent from an older extension. */
@@ -1470,6 +1496,17 @@ export const DIGEST_ROUTE_FAILURES = [
   "edited",
   /** The topic names the tracker note, where only track lines go. */
   "tracker-topic",
+  // A page that goes to an app Gullet saves to (`SAVE_SERVICES`), not to a note.
+  /** Gullet holds no key for the app. */
+  "not-connected",
+  /** The app no longer accepts the key. */
+  "key-rejected",
+  /** The app's rate limit, or more pages than one press has time for. Pressing again goes on. */
+  "app-busy",
+  /** No answer from the app. The page may or may not be there; saving it again is safe. */
+  "app-unreachable",
+  /** The app answered and did not confirm the save. */
+  "app-refused",
   // The rest are the extension's own: the request never got an answer.
   /** The agent bridge is switched off. */
   "bridge-off",
@@ -1501,6 +1538,8 @@ export type DigestRoute =
       /** Why the latest attempt to change or remove it did not. */
       problem?: DigestRouteFailure;
     }
+  /** The app confirmed it has the page. `noted`: the row's line is on it too. */
+  | { state: "saved"; service: SaveServiceId; noted: boolean; at: number }
   | { state: "failed"; reason: DigestRouteFailure; at: number };
 
 /** One line's outcome, as Gullet reports it over `digest_mirror`. */
@@ -1546,11 +1585,53 @@ export interface NotesPlace {
 /** Extension → hub, once the user has approved: see `BRIDGE_HUB_METHODS`. */
 export interface DigestLinesParams extends NotesPlace {
   digestId: string;
+  /** Save `read` items to this app instead of writing them in the reading note. */
+  reading?: SaveServiceId;
   lines: DigestLineChange[];
 }
 
-/** `removed`: no line of ours for this item is on disk any more. */
-export type DigestLineResult = DigestLineOutcome | { index: number; state: "removed" };
+/** `removed`: no line of ours for this item is on disk any more. `saved`: see `DigestRoute`. */
+export type DigestLineResult =
+  | DigestLineOutcome
+  | { index: number; state: "saved"; service: SaveServiceId; noted: boolean }
+  | { index: number; state: "removed" };
+
+/**
+ * Extension → hub, from Settings: connect an app with the user's key, forget
+ * the key (`null`), or, with no `key`, ask whether the stored one works. Gullet
+ * keeps the key; the browser never does and is never told it.
+ */
+export interface SaveServiceParams {
+  service: SaveServiceId;
+  key?: string | null;
+}
+
+export type SaveServiceResult =
+  | { connected: true }
+  /** Whatever was stored before stands, except after `key: null`. */
+  | { connected: false; reason: DigestRouteFailure };
+
+/** Longer than any token an app hands out. */
+const SAVE_KEY_MAX = 512;
+
+export function parseSaveServiceParams(raw: unknown): SaveServiceParams {
+  const obj = asRecord(raw);
+  if (!isSaveServiceId(obj?.service)) badRequest("service is not one this Gullet saves to");
+  const { service, key } = obj;
+  if (key === undefined || key === null) return { service, ...(key === null ? { key } : {}) };
+  // One printable word: it goes into a header.
+  if (typeof key !== "string" || key.length > SAVE_KEY_MAX || !/^[\x21-\x7e]+$/.test(key)) {
+    badRequest("key must be one word of printable text");
+  }
+  return { service, key };
+}
+
+export function parseSaveServiceResult(raw: unknown): SaveServiceResult {
+  const obj = asRecord(raw);
+  if (obj?.connected === true) return { connected: true };
+  const reason = DIGEST_ROUTE_FAILURES.find((r) => r === obj?.reason);
+  return { connected: false, reason: reason ?? "no-answer" };
+}
 
 /**
  * Who wrote the report, as Gullet heard it from the MCP client's own
@@ -2231,11 +2312,14 @@ function parseLineItem(raw: unknown, where: string): DigestLineItem {
 export function parseDigestLinesParams(raw: unknown): DigestLinesParams {
   const obj = asRecord(raw);
   if (!obj) badRequest("params must be an object");
-  const { digestId, vault, files, lines } = obj;
+  const { digestId, vault, files, reading, lines } = obj;
   if (typeof digestId !== "string" || !/^[0-9a-f]{32}$/.test(digestId)) {
     badRequest("digestId must be a digest id");
   }
   if (vault !== undefined && typeof vault !== "string") badRequest("vault must be a string");
+  if (reading !== undefined && !isSaveServiceId(reading)) {
+    badRequest("reading is not an app this Gullet saves to");
+  }
   if (!Array.isArray(lines) || lines.length === 0 || lines.length > DIGEST_LIMITS.items) {
     badRequest(`lines must hold 1 to ${DIGEST_LIMITS.items} entries`);
   }
@@ -2243,6 +2327,7 @@ export function parseDigestLinesParams(raw: unknown): DigestLinesParams {
   return {
     digestId,
     ...(vault ? { vault } : files === true ? { files: true as const } : {}),
+    ...(reading ? { reading } : {}),
     lines: lines.map((entry, i): DigestLineChange => {
       const where = `lines[${i}]`;
       const line = asRecord(entry);
@@ -2270,6 +2355,10 @@ export function parseDigestLineResults(raw: unknown): DigestLineResult[] {
     const obj = asRecord(entry);
     if (obj?.state === "removed" && Number.isInteger(obj.index)) {
       return [{ index: obj.index as number, state: "removed" }];
+    }
+    if (obj?.state === "saved" && Number.isInteger(obj.index) && isSaveServiceId(obj.service)) {
+      const { index, service, noted } = obj;
+      return [{ index: index as number, state: "saved", service, noted: noted === true }];
     }
     try {
       return [parseLineOutcome(entry, i)];

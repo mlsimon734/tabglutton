@@ -102,6 +102,7 @@ function harness(live: LiveTab[], overrides: Partial<DigestActionDeps> = {}): Ha
   h.deps = {
     opts: () => ({}),
     readingApp: () => "",
+    readingService: () => "",
     liveTabs: async () => h.live,
     getTab: async (id) => h.live.find((t) => t.id === id) ?? null,
     readUndoLog: async () => h.log,
@@ -597,6 +598,40 @@ describe("digest actions", () => {
     expect(await edit(0, { text: "r", topic: null })).toEqual({ ok: true });
     expect(stored().items[0]?.userLine).toBeUndefined();
     expect(h.asked).toEqual([]);
+  });
+
+  test("a Read row closes once its app confirms, and one it refused stays open", async () => {
+    seed([item(1, "https://a.test/", "read"), item(2, "https://b.test/", "read")]);
+    const h = harness([tab(1, "https://a.test/"), tab(2, "https://b.test/")], {
+      readingService: () => "readwise",
+      writeLines: async ({ lines }) => {
+        // On the record before the answer, a line would read as maybe on disk.
+        expect(stored().items.some((i) => i.lineTried)).toBe(false);
+        return {
+          ok: true,
+          lines: lines.map(({ index }) =>
+            index === 0
+              ? { index, state: "saved", service: "readwise", noted: true }
+              : { index, state: "failed", reason: "app-refused" },
+          ),
+        };
+      },
+    });
+    const res = await new DigestActions(h.deps).handle({
+      type: "digest-act",
+      digestId: ID,
+      fate: "read",
+    });
+    expect(res).toMatchObject({
+      ok: true,
+      done: 1,
+      lines: { written: 1, failed: 1, reason: "app-refused", service: "readwise" },
+    });
+    expect(h.closed).toEqual([[1]]);
+    expect(stored().items[0]?.route).toMatchObject({ state: "saved", service: "readwise" });
+    expect(stored().items[1]?.route).toMatchObject({ state: "failed", reason: "app-refused" });
+    expect(stored().closes[0]).toMatchObject({ saved: 1 });
+    expect(stored().closes[0]?.wrote).toBeUndefined();
   });
 
   test("Could not read has no action", async () => {

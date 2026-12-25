@@ -30,6 +30,7 @@ import {
   parseTabsLoadParams,
   parseUndoCloseParams,
   READING_NOTE,
+  SAVE_SERVICES,
   speaksReadwise,
   toReadwiseItem,
   TABS_LOAD_DEADLINE_MS,
@@ -438,7 +439,11 @@ export class BridgeMethodRunner {
             : {}),
           ...(observed.lastAccessed !== undefined ? { lastAccessed: observed.lastAccessed } : {}),
         },
-        items: observed.items,
+        // A claim closes a row. Where Gullet saves the page itself, only the
+        // app's own confirmation may, so the agent's is not kept.
+        items: settings.readingService
+          ? observed.items.map(({ savedTo: _claim, ...item }) => item)
+          : observed.items,
         closes: [],
         mirror: { state: "pending" },
       };
@@ -525,10 +530,14 @@ export class BridgeMethodRunner {
     // would silently turn it into `null`. Anything that later puts a limit on
     // the wire has to send a real number.
     const limit = params.groupBy === undefined ? params.limit : Number.POSITIVE_INFINITY;
-    const { readingApp } = settings;
+    const { readingApp, readingService } = settings;
     return {
       ...selectTabs(mapped, { ...params, limit }),
-      readingList: readingApp ? { app: readingApp } : { note: READING_NOTE },
+      readingList: readingService
+        ? { direct: SAVE_SERVICES[readingService].name }
+        : readingApp
+          ? { app: readingApp }
+          : { note: READING_NOTE },
     };
   }
 

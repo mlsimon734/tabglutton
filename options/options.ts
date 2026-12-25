@@ -10,6 +10,12 @@ import {
   DEFAULT_TOKEN_FILE_NAME,
   generateToken,
   isBridgePort,
+  isSaveServiceId,
+  SAVE_SERVICE_IDS,
+  SAVE_SERVICES,
+  type DigestRouteFailure,
+  type SaveServiceId,
+  type SaveServiceResult,
 } from "../src/bridge-protocol.js";
 import {
   agentSnippets,
@@ -60,6 +66,9 @@ import {
   zoteroReachability,
 } from "../src/zotero.js";
 
+/** What a reading list radio's value starts with when it names an app Gullet saves to. */
+const SERVICE_VALUE = "service:";
+
 const FALLBACK_SCOPE: ScopeMode = IS_CHROME ? "current-window" : "hidden-false";
 
 // Framed means the browser's own extension-settings panel is hosting us, and it
@@ -90,6 +99,20 @@ const clipModeRadios = document.querySelectorAll<HTMLInputElement>('input[name="
 const clipDestinationRadios = document.querySelectorAll<HTMLInputElement>(
   'input[name="clipDestination"]',
 );
+const saveServiceCard = document.getElementById("saveServiceCard") as HTMLTemplateElement;
+for (const id of SAVE_SERVICE_IDS) {
+  const card = saveServiceCard.content.cloneNode(true) as DocumentFragment;
+  (card.querySelector("input") as HTMLInputElement).value = `${SERVICE_VALUE}${id}`;
+  (card.querySelector("strong") as HTMLElement).textContent = SAVE_SERVICES[id].name;
+  saveServiceCard.before(card);
+}
+const saveServiceBlock = document.getElementById("saveServiceBlock") as HTMLDivElement;
+const saveServiceStatus = document.getElementById("saveServiceStatus") as HTMLParagraphElement;
+const saveServiceKey = document.getElementById("saveServiceKey") as HTMLInputElement;
+const saveServiceConnect = document.getElementById("saveServiceConnect") as HTMLButtonElement;
+const saveServiceForget = document.getElementById("saveServiceForget") as HTMLButtonElement;
+const saveServiceHint = document.getElementById("saveServiceHint") as HTMLElement;
+const saveServiceKeyLink = document.getElementById("saveServiceKeyLink") as HTMLAnchorElement;
 const readingListRadios = document.querySelectorAll<HTMLInputElement>('input[name="readingList"]');
 const readingApp = document.getElementById("readingApp") as HTMLInputElement;
 const readingWarning = document.getElementById("readingWarning") as HTMLParagraphElement;
@@ -143,10 +166,17 @@ async function load(): Promise<void> {
   obsidianVault.value = settings.obsidianVault;
   clippingsBaseFolder.value = settings.clippingsBaseFolder;
   readingApp.value = settings.readingApp;
-  for (const radio of readingListRadios) {
-    radio.checked = radio.value === (settings.readingApp ? "app" : "note");
-  }
+  const reading = settings.readingService
+    ? `${SERVICE_VALUE}${settings.readingService}`
+    : settings.readingApp
+      ? "app"
+      : "note";
+  for (const radio of readingListRadios) radio.checked = radio.value === reading;
+  // A stored choice was connected when it was made, so it is not undone by a
+  // Gullet that is not running now.
+  serviceChosen = settings.readingService;
   updateReadingList();
+  if (settings.readingService) void askSaveService();
   groupingSkipList.value = settings.groupingSkipList.join(", ");
   zoteroRoutingEnabled.checked = settings.zoteroRoutingEnabled;
   zoteroCollection.value = settings.zoteroCollection;
@@ -259,10 +289,16 @@ async function save(): Promise<void> {
     clipDestination,
     obsidianVault: obsidianVault.value.trim(),
     clippingsBaseFolder: clippingsBaseFolder.value.trim(),
-    // An app with no name is not a choice yet, so the last one stands.
-    ...(readsToApp() && !readingApp.value.trim()
-      ? {}
-      : { readingApp: readsToApp() ? readingApp.value.trim() : "" }),
+    // An app with no name, or not connected, is not a choice yet, so the last one stands.
+    ...(readsToApp()
+      ? readingApp.value.trim()
+        ? { readingApp: readingApp.value.trim(), readingService: "" }
+        : {}
+      : readsToService() === ""
+        ? { readingApp: "", readingService: "" }
+        : readsToService() === serviceChosen
+          ? { readingApp: "", readingService: serviceChosen }
+          : {}),
     groupingSkipList: parseParams(groupingSkipList.value),
     clipMode,
     zoteroRoutingEnabled: zoteroRoutingEnabled.checked,
@@ -326,12 +362,101 @@ function updateClipDestination(): void {
   clipModeBlock.hidden = file;
 }
 
-function readsToApp(): boolean {
-  return [...readingListRadios].find((radio) => radio.checked)?.value === "app";
+function selectedReadingList(): string {
+  return [...readingListRadios].find((radio) => radio.checked)?.value ?? "note";
 }
 
-/** The app's name is only asked for when an app is chosen. */
+function readsToApp(): boolean {
+  return selectedReadingList() === "app";
+}
+
+/** The app Gullet is to save to, by the radio alone: it may not be connected yet. */
+function readsToService(): SaveServiceId | "" {
+  const id = selectedReadingList().slice(SERVICE_VALUE.length);
+  return selectedReadingList().startsWith(SERVICE_VALUE) && isSaveServiceId(id) ? id : "";
+}
+
+/** The app `save()` may store: the stored one, or one Gullet has said is connected. */
+let serviceChosen: SaveServiceId | "" = "";
+/** The newest question to Gullet, so an older answer never paints over it. */
+let serviceAsk = 0;
+
+const SERVICE_PROBLEM: Partial<Record<DigestRouteFailure, string>> = {
+  "key-rejected": "It did not accept that token.",
+  "app-busy": "It is limiting requests. Try again in a minute.",
+  "app-unreachable": "Gullet could not reach it.",
+  "app-refused": "It gave an answer Gullet does not understand.",
+  "write-error": "Gullet could not store the token.",
+  "bridge-off": "Turn on the bridge first.",
+  offline: "Gullet is not running. Start an agent session, then try again.",
+  outdated: "Update Gullet first.",
+  "no-answer": "Gullet did not answer.",
+};
+
+/**
+ * Ask Gullet about the selected app: whether its stored key works (no `key`),
+ * to keep this one, or to forget it (`null`). A choice is stored once connected,
+ * and stays stored after that until the user picks something else.
+ */
+async function askSaveService(key?: string | null): Promise<void> {
+  const service = readsToService();
+  if (!service) return;
+  const ask = ++serviceAsk;
+  const paint = (tone: string, text: string, connected: boolean): void => {
+    saveServiceStatus.dataset.tone = tone;
+    saveServiceStatus.textContent = text;
+    saveServiceKey.hidden = saveServiceConnect.hidden = saveServiceHint.hidden = connected;
+    saveServiceForget.hidden = !connected;
+    saveServiceConnect.disabled = saveServiceForget.disabled = false;
+  };
+  saveServiceConnect.disabled = saveServiceForget.disabled = true;
+  saveServiceStatus.dataset.tone = "off";
+  saveServiceStatus.textContent = key === undefined ? "Checking…" : "Asking Gullet…";
+  const { name } = SAVE_SERVICES[service];
+  let result: SaveServiceResult | undefined;
+  try {
+    result = (await browser.runtime.sendMessage({
+      type: "save-service",
+      service,
+      ...(key === undefined ? {} : { key }),
+    })) as SaveServiceResult | undefined;
+  } catch {
+    // The background page is gone; the same as no answer.
+  }
+  if (ask !== serviceAsk || readsToService() !== service) return;
+  if (result?.connected) {
+    saveServiceKey.value = "";
+    paint("live", `Connected to ${name}.`, true);
+    if (serviceChosen === service) return;
+    serviceChosen = service;
+    await save();
+    return;
+  }
+  const reason = result?.reason ?? "no-answer";
+  if (reason === "not-connected") {
+    const chosen = serviceChosen === service;
+    paint(
+      "off",
+      chosen
+        ? "Not connected. Pages stay open until you connect it."
+        : "Connect it to save this choice.",
+      false,
+    );
+    return;
+  }
+  paint("fault", SERVICE_PROBLEM[reason] ?? "Gullet did not answer.", false);
+}
+
+/** The app's name, or its key, is only asked for when that app is chosen. */
 function updateReadingList(): void {
+  const service = readsToService();
+  saveServiceBlock.hidden = !service;
+  if (service) {
+    const { name, keyUrl } = SAVE_SERVICES[service];
+    saveServiceKey.placeholder = `${name} access token`;
+    saveServiceKey.setAttribute("aria-label", `${name} access token`);
+    saveServiceKeyLink.href = keyUrl;
+  }
   readingApp.hidden = !readsToApp();
   readingWarning.textContent =
     readsToApp() && !readingApp.value.trim() ? "Name the app to save this choice." : "";
@@ -489,11 +614,23 @@ readingApp.addEventListener("input", () => {
 });
 for (const radio of readingListRadios) {
   radio.addEventListener("change", () => {
+    if (readsToService() !== serviceChosen) serviceChosen = "";
     updateReadingList();
     if (readsToApp()) readingApp.focus();
-    void save();
+    if (readsToService()) void askSaveService();
+    else void save();
   });
 }
+function connectSaveService(): void {
+  const key = saveServiceKey.value.trim();
+  if (key) void askSaveService(key);
+  else saveServiceKey.focus();
+}
+saveServiceConnect.addEventListener("click", connectSaveService);
+saveServiceKey.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing && !saveServiceConnect.disabled) connectSaveService();
+});
+saveServiceForget.addEventListener("click", () => void askSaveService(null));
 groupingSkipList.addEventListener("input", queueSave);
 zoteroCollection.addEventListener("input", queueSave);
 

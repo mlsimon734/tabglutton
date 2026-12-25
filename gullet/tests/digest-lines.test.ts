@@ -8,7 +8,13 @@ import {
   type DigestLineChange,
   type DigestLineItem,
 } from "../../src/bridge-protocol.js";
-import { applyDigestLines, createLineServer, editLines } from "../src/digest-lines.js";
+import {
+  applyApproved,
+  applyDigestLines,
+  createLineServer,
+  editLines,
+} from "../src/digest-lines.js";
+import type { SavePage } from "../src/save-services.js";
 import { DEFAULT_DIGEST_ROUTES, routeLine, routeMarker } from "../src/digest-routes.js";
 
 const ID = "0123456789abcdef0123456789abcdef";
@@ -154,6 +160,94 @@ describe("applyDigestLines", () => {
   });
 });
 
+describe("applyApproved", () => {
+  let vault: string;
+  const paths = async () => new Map([["V", vault]]);
+  const read = (extra: Partial<DigestLineItem> = {}): DigestLineItem => {
+    const { topic: _none, ...rest } = line({ fate: "read", ...extra });
+    return rest;
+  };
+  const saver = () => {
+    const pages: unknown[] = [];
+    return {
+      pages,
+      save: async (service: "readwise", list: ReadonlyArray<{ index: number; page: SavePage }>) => {
+        pages.push(...list.map((p) => p.page.url));
+        return list.map(({ index }) => ({ index, state: "saved" as const, service, noted: true }));
+      },
+    };
+  };
+  const saved = (index: number) => ({
+    index,
+    state: "saved" as const,
+    service: "readwise" as const,
+    noted: true,
+  });
+
+  beforeEach(async () => {
+    vault = await mkdtemp(join(tmpdir(), "tg-apps-"));
+  });
+  afterEach(async () => {
+    await rm(vault, { recursive: true, force: true });
+  });
+
+  test("read pages go to the app and need no vault; other lines go to their notes", async () => {
+    const services = saver();
+    const results = await applyApproved(
+      {
+        digestId: ID,
+        reading: "readwise",
+        lines: [
+          { index: 0, want: read(), was: [] },
+          { index: 1, want: line(), was: [] },
+        ],
+      },
+      DEFAULT_DIGEST_ROUTES,
+      paths,
+      services,
+    );
+    expect(results).toEqual([{ index: 1, state: "failed", reason: "no-vault" }, saved(0)]);
+    expect(services.pages).toEqual([read().url]);
+  });
+
+  test("a line the page had in a note is taken out, and one the user edited does not stop the save", async () => {
+    const note = join(vault, "Routes", "Reading.md");
+    const change = { index: 0, want: read({ reason: "New." }), was: [read()] };
+    const go = () =>
+      applyApproved(
+        { digestId: ID, vault: "V", reading: "readwise", lines: [change] },
+        DEFAULT_DIGEST_ROUTES,
+        paths,
+        saver(),
+      );
+    await applyDigestLines(
+      { digestId: ID, vault: "V", lines: [{ index: 0, want: read(), was: [] }] },
+      DEFAULT_DIGEST_ROUTES,
+      paths,
+    );
+    expect(await go()).toEqual([saved(0)]);
+    expect(await readFile(note, "utf8")).toBe("");
+
+    const ticked = `${print(read()).replace("[ ]", "[x]")}\n`;
+    await writeFile(note, ticked);
+    expect(await go()).toEqual([saved(0)]);
+    expect(await readFile(note, "utf8")).toBe(ticked);
+  });
+
+  test("without an app, read lines are written to the note as before", async () => {
+    const services = saver();
+    const lines = [{ index: 0, want: read(), was: [] }];
+    const res = await applyApproved(
+      { digestId: ID, vault: "V", lines },
+      DEFAULT_DIGEST_ROUTES,
+      paths,
+      services,
+    );
+    expect(res[0]).toMatchObject({ state: "written" });
+    expect(services.pages).toEqual([]);
+  });
+});
+
 describe("digest_lines on the wire", () => {
   const good = { digestId: ID, lines: [{ index: 0, want: line(), was: [] }] };
 
@@ -170,6 +264,8 @@ describe("digest_lines on the wire", () => {
     expect(bad(line({ url: "javascript:alert(1)" }))).toThrow("http");
     expect(bad({ ...line(), fate: "close" })).toThrow("fate");
     expect(bad(line({ reason: "x".repeat(241) }))).toThrow("limit");
+    expect(parseDigestLinesParams({ ...good, reading: "readwise" }).reading).toBe("readwise");
+    expect(() => parseDigestLinesParams({ ...good, reading: "bear" })).toThrow("reading");
     expect(() => parseDigestLinesParams({ ...good, digestId: "x" })).toThrow("digestId");
     expect(() =>
       parseDigestLinesParams({ digestId: ID, lines: [good.lines[0], good.lines[0]] }),
@@ -180,7 +276,10 @@ describe("digest_lines on the wire", () => {
     const serve = createLineServer(
       async () => DEFAULT_DIGEST_ROUTES,
       async () => null,
+      { manage: async () => ({ connected: true }), save: async () => [] },
     );
+    expect(await serve("save_service", { service: "readwise" })).toEqual({ connected: true });
+    await expect(serve("save_service", { service: "x" })).rejects.toThrow("service");
     await expect(serve("tabs_list", good)).rejects.toThrow("Unknown method");
     expect(await serve("digest_lines", good)).toEqual({
       lines: [{ index: 0, state: "failed", reason: "no-vault" }],

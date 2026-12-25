@@ -161,6 +161,9 @@ most 60 characters) is optional on every fate, and the panel's topic lens groups
   the browser's row in `browsers`:
   - `{ "note": "Reading" }`: Gullet adds the page to that note once the user approves it. Save
     it nowhere yourself, and leave `savedTo` out.
+  - `{ "direct": "Readwise" }`: Tabglutton saves the page there itself once the user approves
+    it, with your `reason` as the page's note. Save it nowhere yourself, even if you have
+    Readwise tools, and leave `savedTo` out.
   - `{ "app": "Readwise" }`, or another app's name: save the page there first with your own
     tools for that app, then report it with `savedTo: "Readwise"`. If you have no tools for it,
     or the save failed, leave `savedTo` out. The row then stays open, and the user knows it is

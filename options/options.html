@@ -419,6 +419,36 @@
                   <small>A checklist called <code>Reading</code>, in your notes folder.</small>
                 </span>
               </label>
+              <!-- One card per SAVE_SERVICES entry goes here (options.ts). -->
+              <template id="saveServiceCard">
+                <label class="radio-card">
+                  <input type="radio" name="readingList" />
+                  <span class="radio-card-body">
+                    <strong></strong>
+                    <small>Gullet saves each page there when you approve it.</small>
+                  </span>
+                </label>
+              </template>
+              <div id="saveServiceBlock" class="save-service" hidden>
+                <p id="saveServiceStatus" class="status-line" data-tone="off" role="status"></p>
+                <div class="field-row">
+                  <input
+                    type="password"
+                    id="saveServiceKey"
+                    class="field mono"
+                    maxlength="512"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button type="button" id="saveServiceConnect">Connect</button>
+                  <button type="button" id="saveServiceForget">Disconnect</button>
+                </div>
+                <small id="saveServiceHint">
+                  <a id="saveServiceKeyLink" target="_blank" rel="noopener noreferrer"
+                    >Get your token</a
+                  >. Gullet keeps it, not the browser.
+                </small>
+              </div>
               <label class="radio-card">
                 <input type="radio" name="readingList" value="app" />
                 <span class="radio-card-body">

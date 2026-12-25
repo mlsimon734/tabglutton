@@ -244,6 +244,11 @@ function firstDefined(
   return values[primary] !== undefined ? values[primary] : values[alias];
 }
 
+/** `~/.config/tabglutton`, or its place under `XDG_CONFIG_HOME`. */
+export function configDirectory(env: Readonly<Record<string, string | undefined>>): string {
+  return dirname(configPaths(env, process.cwd()).configFile);
+}
+
 function configPaths(
   env: Readonly<Record<string, string | undefined>>,
   cwd: string,

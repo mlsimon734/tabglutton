@@ -19,6 +19,7 @@ import {
   fromReadwiseItem,
   tabDomain,
   type DigestFate,
+  isSaveServiceId,
   type DigestLineChange,
   type DigestLineItem,
   type DigestLineOutcome,
@@ -30,6 +31,7 @@ import {
   type DigestReporter,
   type DigestRoute,
   type DigestRouteFailure,
+  type SaveServiceId,
 } from "./bridge-protocol.js";
 import type { DigestReceipt } from "./digest-receipt.js";
 import type { TabPosition } from "./move-to-top.js";
@@ -137,6 +139,8 @@ export interface DigestActionRecord {
   fate?: DigestFate;
   /** Lines written by the same press. */
   wrote?: number;
+  /** Pages the same press saved to an app. */
+  saved?: number;
   outcomes: Array<{ index: number; outcome: DigestItemOutcome }>;
 }
 
@@ -228,9 +232,12 @@ function lineUnder(
  * see `goesToApp`.
  */
 export function wantedLine(
-  item: DigestNoteItem & Pick<DigestItemRecord, "userFate" | "userLine">,
+  item: DigestNoteItem & Pick<DigestItemRecord, "userFate" | "userLine" | "route">,
 ): DigestLineItem | null {
-  return lineUnder(item, effectiveFate(item), item.userLine);
+  const fate = effectiveFate(item);
+  // In the app already, confirmed: there is nothing left to write.
+  if (fate === "read" && item.route?.state === "saved") return null;
+  return lineUnder(item, fate, item.userLine);
 }
 
 /** The line on disk, as it was written. One from before 0.6.0 is the agent's own. */
@@ -257,25 +264,28 @@ export function lineIsCurrent(item: DigestItemRecord): boolean {
  * already has a line keeps it when the setting changes.
  */
 function goesToApp(item: DigestItemRecord, readingApp: string): boolean {
-  return effectiveFate(item) === "read" && readingApp !== "" && item.route?.state !== "written";
+  const kept = item.route?.state === "written" || item.route?.state === "saved";
+  return effectiveFate(item) === "read" && readingApp !== "" && !kept;
 }
 
 /**
  * Why the row's route holds it open in the section it sits in, or null. Pure
  * and per row: a `note` row closes only once its line is on disk as the user
  * approved it, whoever put the row in Note. A `read` row closes on the agent's
- * `savedTo`, or as a `note` row does when the user's reading goes to a note.
+ * `savedTo`, on the app's own confirmation to Gullet, or as a `note` row does
+ * when the user's reading goes to a note.
  */
 export function routeGate(item: DigestItemRecord, readingApp: string): DigestGate | null {
   const fate = effectiveFate(item);
   if (fate === "read") {
-    if (item.savedTo !== undefined) return null;
+    if (item.savedTo !== undefined || item.route?.state === "saved") return null;
     if (goesToApp(item, readingApp)) return "not-saved";
   }
   if (fate === "note" || fate === "read") {
     if (lineIsCurrent(item)) return null;
     const route = item.route;
-    const failed = route?.state === "failed" || route?.problem !== undefined;
+    const failed =
+      route?.state === "failed" || (route?.state === "written" && route.problem !== undefined);
     return failed ? "line-failed" : "no-line";
   }
   return null;
@@ -348,6 +358,10 @@ export function withLineResults(
     const result = results.find((r) => r.index === index);
     const { route, lineTried, ...rest } = item;
     if (result?.state === "removed") return rest;
+    if (result?.state === "saved" && change.want) {
+      const { service, noted } = result;
+      return { ...rest, route: { state: "saved", service, noted, at } };
+    }
     if (result?.state === "written" && change.want) {
       const created = result.created ? { created: true as const } : {};
       const wrote = change.want;
@@ -381,7 +395,7 @@ function isWritten(item: DigestItemRecord, line: DigestLineItem): boolean {
 export function withoutLineFailure(item: DigestItemRecord): DigestItemRecord {
   const { route, ...rest } = item;
   if (route?.state === "failed") return rest;
-  if (route?.problem === undefined) return item;
+  if (route?.state !== "written" || route.problem === undefined) return item;
   const { problem: _spent, ...kept } = route;
   return { ...rest, route: kept };
 }
@@ -850,6 +864,7 @@ function isRoute(value: unknown): value is DigestRoute {
       (o.wrote === undefined || isLine(o.wrote)) &&
       (o.problem === undefined || isRouteFailure(o.problem))
     );
+  if (o.state === "saved") return isSaveServiceId(o.service) && typeof o.noted === "boolean";
   return o.state === "failed" && isRouteFailure(o.reason);
 }
 
@@ -894,6 +909,7 @@ function isAction(value: unknown): value is DigestActionRecord {
     optStr(o.batchId) &&
     (o.fate === undefined || isFate(o.fate)) &&
     optNum(o.wrote) &&
+    optNum(o.saved) &&
     Array.isArray(o.outcomes) &&
     o.outcomes.every((x) => {
       const r = asRecord(x);
@@ -1065,8 +1081,10 @@ export type DigestPageView = Omit<PageFacts, "tabId" | "url">;
 export interface DigestLineView {
   text: string;
   yours: boolean;
-  /** The note it goes to. Absent for Track and Read, which have one note each. */
+  /** The note it goes to. Absent for Track and Read, which have one place each. */
   topic?: string;
+  /** The app the page goes to with this line as its note, for a Read row that goes to one. */
+  service?: SaveServiceId;
   topicYours: boolean;
   /** Not on disk as it reads here, so the section's button would write it. */
   pending: boolean;
@@ -1147,8 +1165,10 @@ export interface DigestView {
   sitting: DigestRecord["sitting"];
   mirror: DigestMirrorState;
   items: DigestItemView[];
-  /** The app the user's reading goes to, or empty for the reading note. */
+  /** The app the agent saves the user's reading to, or empty. */
   readingApp: string;
+  /** The app Gullet saves the user's reading to, or empty. With neither, the reading note. */
+  readingService: SaveServiceId | "";
   top?: DigestMoveRecord;
   /** Each closing section's latest close, by the section's fate. */
   sectionCloses: Partial<Record<DigestFate, DigestActionRecord>>;
@@ -1180,7 +1200,9 @@ export function summarizeDigest(record: DigestRecord): DigestSummary {
     track: record.items.filter((i) => effectiveFate(i) === "track").length,
     ...(record.openedAt !== undefined ? { openedAt: record.openedAt } : {}),
     acted:
-      record.closes.some((c) => c.wrote || c.outcomes.some((o) => o.outcome === "closed")) ||
+      record.closes.some(
+        (c) => c.wrote || c.saved || c.outcomes.some((o) => o.outcome === "closed"),
+      ) ||
       (record.top?.outcomes.some((o) => o.outcome === "moved") ?? false) ||
       (record.top?.wrote ?? 0) > 0,
   };
@@ -1211,7 +1233,11 @@ export function buildDigestView(
   live: readonly LiveTab[],
   log: readonly UndoBatch[],
   opts: NormalizeOpts,
-  context: { facts?: readonly PageFacts[]; readingApp?: string } = {},
+  context: {
+    facts?: readonly PageFacts[];
+    readingApp?: string;
+    readingService?: SaveServiceId | "";
+  } = {},
 ): DigestView {
   const resolutions = resolveDigestItems(record.items, live, opts);
   const sectionCloses: Partial<Record<DigestFate, DigestActionRecord>> = {};
@@ -1234,6 +1260,7 @@ export function buildDigestView(
   };
   const facts = context.facts ?? [];
   const readingApp = context.readingApp ?? "";
+  const readingService = context.readingService ?? "";
   const items = record.items.map((item, index): DigestItemView => {
     const r = resolutions[index] ?? { kind: "gone" };
     const tab = r.kind === "exact" || r.kind === "fallback" ? r.tab : null;
@@ -1273,6 +1300,9 @@ export function buildDigestView(
               text: line.reason,
               yours: item.userLine?.text !== undefined,
               ...(line.topic ? { topic: line.topic } : {}),
+              ...(line.fate === "read" && readingService && !lineIsCurrent(item)
+                ? { service: readingService }
+                : {}),
               topicYours: item.userLine?.topic !== undefined,
               pending: !lineIsCurrent(item),
             },
@@ -1305,6 +1335,7 @@ export function buildDigestView(
     mirror: record.mirror,
     items,
     readingApp,
+    readingService,
     ...(record.top ? { top: record.top } : {}),
     sectionCloses,
     undo: digestUndoState(record, log),

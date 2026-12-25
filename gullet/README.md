@@ -204,9 +204,17 @@ mean the same, in the same place, and `tracker` names the tracker note:
 
 With `routes.enabled: false` nothing is appended, and Note rows stay open with the reason.
 
-If the reading list is an app instead, such as Readwise, your agent saves pages there with its
-own tools and says so in the report (`savedTo`). Gullet cannot check that, and the panel says
-"not checked". `tabs_list` tells the agent which of the two you chose.
+If the reading list is **Readwise**, the Read section's button has Gullet save each page there,
+with its line as the page's note, and the tab closes once Readwise confirms. This needs no vault.
+Connect it in Tabglutton's settings with a token from
+[readwise.io/access_token](https://readwise.io/access_token). Gullet checks the token, then keeps
+it in `~/.config/tabglutton/services/readwise` (mode `0600`); the browser does not store it. A page
+already in Readwise counts as saved and keeps the note it has. Readwise takes about 50 pages a
+minute, so a long list can need a second press: the pages left over stay open and say so.
+
+If it is another app, your agent saves pages there with its own tools and says so in the report
+(`savedTo`). Gullet cannot check that, and the panel says "not checked". `tabs_list` tells the
+agent which of these you chose.
 
 Diagnostics go to **stderr**; stdout is the MCP transport and carries nothing else.
 

@@ -350,7 +350,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
       `Hand the user a route for every tab of a sitting, as one report — or, for a sitting of more than ${DIGEST_LIMITS.items} tabs, as one report per honest group of it (one site, or one topic) of at most ${DIGEST_LIMITS.items}. **The extension closes nothing on receipt** — it stores the digest and shows it in Tabglutton's full view (Digest), one section per fate, and the user approves each section with one click they can undo. Nothing you send here is executed; it is shown as text, labelled as an agent's reading of web pages.\n\n` +
       `Every item gets one fate. Pinned and active tabs are never offered, so there is no "keep".\n` +
       `- \`track\` — a deadline, or in progress. Stays open (the user can move it to the top of its window), and its line goes to the tracker note once the user approves it; \`due\` (YYYY-MM-DD) when there is a date.\n` +
-      `- \`read\` — the user will read or watch it start to finish. Where it goes is the user's setting, on the browser's row in tabs_list as \`readingList\`. \`{ note }\`: report it and save nothing; its line goes to that note once the user approves it, and the row then closes. \`{ app }\`: save the page to that app yourself with your own tools, then report \`savedTo\` with the app's name. The row closes only with that claim, and the user sees it as your claim, never as checked. Without tools for that app, or if the save failed, leave \`savedTo\` out and the row stays open; never save to some other app instead.\n` +
+      `- \`read\` — the user will read or watch it start to finish. Where it goes is the user's setting, on the browser's row in tabs_list as \`readingList\`. \`{ note }\`: report it and save nothing; its line goes to that note once the user approves it, and the row then closes. \`{ direct }\`: the same, but Tabglutton saves the page to that app itself once the user approves it, with \`reason\` as its note; save nothing, and leave \`savedTo\` out even if you have tools for the app. \`{ app }\`: save the page to that app yourself with your own tools, then report \`savedTo\` with the app's name. The row closes only with that claim, and the user sees it as your claim, never as checked. Without tools for that app, or if the save failed, leave \`savedTo\` out and the row stays open; never save to some other app instead.\n` +
       `- \`note\` — the user might need it again for something they already do. \`topic\` is required: the running note its line goes to, once the user approves it (one note per topic, never per tab), and never the tracker note's name. \`try: true\` makes the line a checkbox, "to try". The row closes only once Gullet has written the line.\n` +
       `- \`close\` — read and judged.\n` +
       `- \`could-not-read\` — the reading never reached the content; add \`unreadable\`. Left open.\n\n` +
@@ -419,7 +419,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
                 type: "string",
                 maxLength: DIGEST_LIMITS.app,
                 description:
-                  "read only: the app's name, and only once you have saved the page there with your own tools.",
+                  "read only, when readingList is `{ app }`: the app's name, and only once you have saved the page there with your own tools.",
               },
             },
             required: ["tabId", "url", "title", "fate", "reason"],
@@ -927,6 +927,7 @@ function readingListOf(conn: ConnectionSummary, told: unknown): ReadingList | un
   }
   const list = asRecord(told);
   if (typeof list?.app === "string") return { app: list.app };
+  if (typeof list?.direct === "string") return { direct: list.direct };
   return typeof list?.note === "string" ? { note: list.note } : undefined;
 }
 

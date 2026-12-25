@@ -15,6 +15,7 @@ import {
   type DigestLineChange,
   type DigestLineResult,
   type DigestRouteFailure,
+  type SaveServiceId,
   type UndoCloseResult,
 } from "./bridge-protocol.js";
 import {
@@ -105,9 +106,13 @@ export interface GetDigestsResponse {
 
 export type DigestEditLineResponse = { ok: true } | { ok: false; error: string };
 
-/** What one press did about its section's lines. `reason`: why the first of `failed` was not written. */
+/**
+ * What one press did about its section's lines. `reason`: why the first of
+ * `failed` was not written. `service`: the app they were to be saved to instead.
+ */
 export interface DigestLinesDone {
   written: number;
+  service?: SaveServiceId;
   failed: number;
   reason?: DigestRouteFailure;
 }
@@ -156,8 +161,10 @@ export interface DigestActionDeps {
     digestId: string;
     lines: DigestLineChange[];
   }) => Promise<DigestLinesAnswer>;
-  /** The app the user's reading goes to, or empty for the reading note. */
+  /** The app the agent saves the user's reading to, or empty. */
   readingApp: () => string;
+  /** The app `writeLines` has Gullet save the user's reading to, or empty. */
+  readingService: () => SaveServiceId | "";
   pageFacts: () => Promise<PageFacts[]>;
   focusTab: (tabId: number) => Promise<void>;
   openUrl: (url: string) => Promise<void>;
@@ -213,6 +220,7 @@ export class DigestActions {
     const view = buildDigestView(record, live, log, this.deps.opts(), {
       facts,
       readingApp: this.deps.readingApp(),
+      readingService: this.deps.readingService(),
     });
     const receipt = digestReceipt(record, Date.now());
     return receipt ? { ...view, receipt } : view;
@@ -283,6 +291,9 @@ export class DigestActions {
     plan: typeof lineToWrite,
   ): Promise<DigestLinesDone | null> {
     return this.lineQueue(async () => {
+      const service = this.deps.readingService();
+      const savesToApp = (c: DigestLineChange): boolean =>
+        service !== "" && c.want?.fate === "read";
       let changes: DigestLineChange[] = [];
       // What is about to be asked for is on the record first: an answer that
       // never comes leaves a line nobody knew of, and this is how it is found.
@@ -292,7 +303,9 @@ export class DigestActions {
           const change = item ? plan(item, index) : null;
           return change ? [change] : [];
         });
-        return changes.some((c) => c.want) ? withLinesTried(current, changes) : null;
+        // A page sent to an app is on no disk, and saving it twice does no harm.
+        const lines = changes.filter((c) => !savesToApp(c));
+        return lines.some((c) => c.want) ? withLinesTried(current, lines) : null;
       });
       if (changes.length === 0) return null;
       const answer = await this.deps.writeLines({ digestId: id, lines: changes });
@@ -301,10 +314,11 @@ export class DigestActions {
         : changes.map(({ index }) => ({ index, state: "failed", reason: answer.reason }));
       await updateDigest(id, (current) => withLineResults(current, changes, results, Date.now()));
       announceDigestsChanged();
-      const written = results.filter((r) => r.state === "written").length;
+      const written = results.filter((r) => r.state === "written" || r.state === "saved").length;
       const failed = results.find((r) => r.state === "failed");
       return {
         written,
+        ...(service && changes.some(savesToApp) ? { service } : {}),
         failed: changes.length - results.filter((r) => r.state !== "failed").length,
         ...(failed ? { reason: failed.reason } : {}),
       };
@@ -369,7 +383,7 @@ export class DigestActions {
     // the record, so a line that failed, or was edited meanwhile, holds its tab.
     const record = await this.find(id);
     if (!record) return { ok: false, error: "That digest is no longer stored." };
-    const wrote = lines?.written ? { wrote: lines.written } : {};
+    const wrote = lines?.written ? { [lines.service ? "saved" : "wrote"]: lines.written } : {};
     const opts = this.deps.opts();
     const live = await this.deps.liveTabs();
     const plan = planDigestAction(record, fate, live, opts, this.deps.readingApp());

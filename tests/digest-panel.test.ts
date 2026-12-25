@@ -46,6 +46,28 @@ describe("routeLabel says exactly what is known", () => {
     );
   });
 
+  test("a page an app has says so; one it does not have says why", () => {
+    const saved = { state: "saved" as const, service: "readwise" as const, noted: true, at: 1 };
+    const read = { fate: "read" as const, effectiveFate: "read" as const };
+    expect(routeLabel(row({ ...read, route: saved }))).toMatchObject({
+      text: "saved to Readwise",
+      tone: "quiet",
+    });
+    expect(routeLabel(row({ ...read, route: { ...saved, noted: false } }))?.title).toContain(
+      "The line was not added",
+    );
+    const line = { ...pending, topic: undefined, service: "readwise" as const };
+    const reason = "not-connected" as const;
+    expect(
+      routeLabel(row({ ...read, line, route: { state: "failed", reason, at: 1 } })),
+    ).toMatchObject({ text: "not saved to Readwise: connect it in Settings", tone: "failed" });
+    expect(linesProblem({ written: 0, failed: 2, reason, service: "readwise" })).toBe(
+      "2 pages not saved to Readwise: connect it in Settings",
+    );
+    expect(actLabel("close", 3, 3, true)).toBe("Save and close");
+    expect(actionSummary("close", { startedAt: 0, saved: 2, outcomes: [] })).toBe("Saved 2 pages");
+  });
+
   const pending = { text: "r", yours: false, topic: "T", topicYours: false, pending: true };
 
   test("a line waiting for approval says nothing, unless an older one is on disk", () => {
