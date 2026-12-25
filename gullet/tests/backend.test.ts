@@ -312,6 +312,9 @@ describe("hub/peer election", () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     expect(sup.fault()).toBeNull();
+    // The fault clears when the token arrives, before the election has bound the
+    // port. A call waits for the election; a browser dialling straight in does not.
+    expect(await sup.connections()).toEqual([]);
     const browser = await fakeBrowser(port, null);
     expect(await sup.connections()).toHaveLength(1);
     browser.close();
