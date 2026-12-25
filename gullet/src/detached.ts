@@ -106,6 +106,9 @@ export interface SpawnDetachedHubOptions {
 export function detachedHubArgv(execPath: string, entry: string, port?: number): string[] {
   return [
     execPath,
+    // The entry's own shebang flags: the hub starts in the project's folder too.
+    "--no-env-file",
+    "--config=/dev/null",
     entry,
     "--detached-hub",
     ...(port === undefined ? [] : ["--port", String(port)]),

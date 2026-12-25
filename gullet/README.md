@@ -83,8 +83,17 @@ tools appear under that namespace, and the token is `TABGLUTTON_TOKEN`. `GULLET_
    To run an unpublished checkout while developing, replace the command with:
 
    ```sh
-   bun run /path/to/tabglutton/gullet/gullet.ts
+   bun --no-env-file --config=/dev/null /path/to/tabglutton/gullet/gullet.ts
    ```
+
+   Keep both flags. Clients start Gullet in the project you are working in, and without them
+   Bun loads that project's `.env` and `bunfig.toml`, which can run commands as you. The
+   published package sets them itself.
+
+   `bunx` and `npx` run a project's own `node_modules/.bin/tabglutton-gullet` if it has one.
+   If you open projects you don't trust, install the package once with
+   `bun add -g tabglutton-gullet` and use the full path of the installed command (in the
+   folder `bun pm bin -g` prints) in place of `bunx tabglutton-gullet`.
 
 4. **Start a session.** The agent spawns Gullet, which attaches to the background hub —
    starting one on an approved port if none is running yet (see _The background hub_ below).

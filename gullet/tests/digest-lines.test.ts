@@ -113,6 +113,24 @@ describe("applyDigestLines", () => {
     expect(await read("Other")).toBe(`${print(moved)}\n`);
   });
 
+  test("a line whose new note cannot be written stays in the old one", async () => {
+    await apply([{ index: 0, want: line(), was: [] }]);
+    await mkdir(join(vault, "Routes", "Bad.md"));
+    expect(await apply([{ index: 0, want: line({ topic: "Bad" }), was: [line()] }])).toEqual([
+      { index: 0, state: "failed", reason: "write-error" },
+    ]);
+    expect(await read("Evals")).toBe(`${print(line())}\n`);
+  });
+
+  test("a topic that only changes case keeps its note, so its line is never taken out", async () => {
+    await apply([{ index: 0, want: line(), was: [] }]);
+    expect(await apply([{ index: 0, want: line({ topic: "evals" }), was: [line()] }])).toEqual([
+      { index: 0, state: "written", file: "Routes/Evals.md" },
+    ]);
+    expect(await read("Evals")).toBe(`${print(line())}\n`);
+    expect(await readdir(join(vault, "Routes"))).toEqual(["Evals.md"]);
+  });
+
   test("a removal takes only our line; one the user edited stays and says so", async () => {
     await mkdir(join(vault, "Routes"));
     const file = join(vault, "Routes", "Evals.md");
@@ -232,6 +250,27 @@ describe("applyApproved", () => {
     await writeFile(note, ticked);
     expect(await go()).toEqual([saved(0)]);
     expect(await readFile(note, "utf8")).toBe(ticked);
+  });
+
+  test("a save that fails leaves the page's line in its note", async () => {
+    const note = join(vault, "Routes", "Reading.md");
+    const base = { digestId: ID, vault: "V" };
+    await applyDigestLines(
+      { ...base, lines: [{ index: 0, want: read(), was: [] }] },
+      DEFAULT_DIGEST_ROUTES,
+      paths,
+    );
+    const failed = { index: 0, state: "failed" as const, reason: "app-busy" as const };
+    const change = { index: 0, want: read({ reason: "New." }), was: [read()] };
+    expect(
+      await applyApproved(
+        { ...base, reading: "readwise", lines: [change] },
+        DEFAULT_DIGEST_ROUTES,
+        paths,
+        { save: async () => [failed] },
+      ),
+    ).toEqual([failed]);
+    expect(await readFile(note, "utf8")).toBe(`${print(read())}\n`);
   });
 
   test("without an app, read lines are written to the note as before", async () => {

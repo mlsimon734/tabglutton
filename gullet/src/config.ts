@@ -526,18 +526,13 @@ async function readOptionalFile(path: string, runtime: ConfigRuntime): Promise<s
 function parseDotEnv(text: string): Record<string, string> {
   const values: Record<string, string> = {};
   for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
+    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
     if (!match) continue;
     const key = match[1];
-    let value = match[2] ?? "";
-    if (
-      value.length >= 2 &&
-      ((value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'")))
-    ) {
-      value = value.slice(1, -1);
-    }
-    values[key] = value;
+    const value = match[2] ?? "";
+    // A quoted value ends at its closing quote; a bare one at a comment.
+    const quoted = /^(["'])(.*?)\1\s*(?:#.*)?$/.exec(value);
+    values[key] = quoted ? (quoted[2] ?? "") : value.replace(/\s+#.*$/, "").trim();
   }
   return values;
 }

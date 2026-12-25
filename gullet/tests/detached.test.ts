@@ -96,7 +96,13 @@ describe("compareGulletVersions()", () => {
 describe("detachedHubArgv()", () => {
   test("runs the same entry under the same runtime, and never carries the token", () => {
     const argv = detachedHubArgv("/opt/bun", "/pkg/dist/gullet.js");
-    expect(argv).toEqual(["/opt/bun", "/pkg/dist/gullet.js", "--detached-hub"]);
+    expect(argv).toEqual([
+      "/opt/bun",
+      "--no-env-file",
+      "--config=/dev/null",
+      "/pkg/dist/gullet.js",
+      "--detached-hub",
+    ]);
     // argv is world-readable through `ps`, and this token is the entirety of the
     // bridge's authentication. It goes over stdin instead.
     expect(argv.join(" ")).not.toContain(TOKEN);
