@@ -19,6 +19,11 @@ export function button(className: string, text: string, title?: string): HTMLBut
   return b;
 }
 
+/** A CSS `url("…")` a page-written address cannot break out of. */
+export function cssUrl(url: string): string {
+  return `url("${url.replace(/["\\\n\r]/g, (c) => encodeURIComponent(c))}")`;
+}
+
 /** House glyph style: 16-unit viewBox, 1.4px stroke, round caps. */
 export function strokeIcon(d: string, filled = false): SVGSVGElement {
   const ns = "http://www.w3.org/2000/svg";

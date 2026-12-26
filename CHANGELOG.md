@@ -21,6 +21,10 @@ buttons and keys do is unchanged, and so are the bridge protocol and the manifes
 - **Settings says less.** Explanations are behind an info icon beside each label, and the bridge's
   setup steps start folded when it is already connected. Its status is above them.
 
+- **Recent shows each site's own icon** beside the pages it lists, where it used to show the site's
+  first letter. The icons are kept on your computer for about a week, starting with tabs closed
+  after this update, and never for private tabs.
+
 ### Fixes
 
 - The full view's action bar no longer runs off both sides of a window about 1040px wide.

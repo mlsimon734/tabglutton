@@ -37,7 +37,7 @@ describe("pages that render digests use no HTML sinks", () => {
   // checked (`src/page-facts.ts`): no <img>, no src, nothing a page URL could
   // be loaded through from this page.
   test("images are backgrounds set through cssUrl, never <img> or src", () => {
-    const panel = code("popup/digest-panel.ts");
+    const panel = code("popup/digest-panel.ts") + code("popup/recent-panel.ts");
     expect(panel).not.toMatch(
       /createElement\(\s*"img"|el\(\s*"img"|\.src\s*=|setAttribute\(\s*"(src|href|style)"/,
     );

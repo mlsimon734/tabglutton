@@ -20,6 +20,7 @@ import { zenStandIns } from "./dedup.js";
 import { noteDigestUndo } from "./digest-store.js";
 import type { NormalizeOpts } from "./normalize.js";
 import { createTaskQueue } from "./serialize.js";
+import { recordSiteIcons } from "./site-icons.js";
 import {
   appendBatch,
   findBatch,
@@ -253,6 +254,10 @@ export async function closeTabs(requested: readonly number[], by: CloseBy): Prom
   outcome.closed = closed.length;
   outcome.entries = closed.map((c) => c.entry);
   if (closed.length > 0) outcome.batchId = batchId;
+  // For Recent, which draws a closed page once no tab is left to ask. Not
+  // awaited: nothing the caller does next depends on it.
+  const closedIds = new Set(closed.map((c) => c.id));
+  void recordSiteIcons(listing.filter((t) => t.id !== undefined && closedIds.has(t.id)));
   return outcome;
 }
 

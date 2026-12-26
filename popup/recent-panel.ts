@@ -23,6 +23,7 @@ import {
   type RecentDay,
   type RecentEvent,
 } from "../src/recent.js";
+import { iconHost, type SiteIcons } from "../src/site-icons.js";
 import {
   clipMarkLabel,
   clipMarkTitle,
@@ -33,7 +34,7 @@ import {
   sendMessage,
   type FocusClaim,
 } from "./lib.js";
-import { button, el } from "./dom.js";
+import { button, cssUrl, el } from "./dom.js";
 import { focusSurvivor, stepFocus } from "./tab-rows.js";
 
 export interface RecentPanelHost {
@@ -61,6 +62,7 @@ export class RecentPanel {
   private readonly root: HTMLElement;
   private readonly host: RecentPanelHost;
   private days: RecentDay[] = [];
+  private icons: SiteIcons = {};
   private focusedKey: string | null = null;
   /** The event keys the panel showed last, so a gone row hands its focus on. */
   private renderedKeys: string[] = [];
@@ -84,8 +86,12 @@ export class RecentPanel {
 
   async refresh(): Promise<void> {
     if (!this.active) return;
-    const days = await sendMessage<RecentDay[]>({ type: "get-recent" });
+    const [days, icons] = await Promise.all([
+      sendMessage<RecentDay[]>({ type: "get-recent" }),
+      sendMessage<SiteIcons>({ type: "get-site-icons" }),
+    ]);
     if (!days) return;
+    this.icons = icons ?? {};
     this.days = days;
     this.render();
   }
@@ -258,7 +264,14 @@ export class RecentPanel {
   /** `host` is empty when the title already is the address, so it is not said twice. */
   private renderPage(host: string, title: string, full: string, initialOf: string): HTMLLIElement {
     const li = el("li", "recent-page");
-    const fav = el("span", "favicon dk-fav is-sm fallback", hostInitial(initialOf));
+    const fav = el("span", "favicon dk-fav is-sm");
+    const icon = this.icons[iconHost(full)]?.icon;
+    if (icon) {
+      fav.style.backgroundImage = cssUrl(icon);
+    } else {
+      fav.classList.add("fallback");
+      fav.textContent = hostInitial(initialOf);
+    }
     fav.setAttribute("aria-hidden", "true");
     const titleEl = el("span", "dk-title", title);
     titleEl.title = full;
