@@ -197,8 +197,6 @@ kbd {
   font-family: var(--font-mono);
 }
 
-.search-hint,
-.shortcut-hint,
 .keycap {
   font-family: var(--font-mono);
   font-size: var(--fs-tiny);
@@ -712,15 +710,24 @@ body.initial-load .section-head {
 
 .tab-body {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: flex-start;
+  column-gap: 10px;
   min-width: 0;
+  /* One line. The address shares it when the title leaves room; when it does
+     not, the address wraps under and is cut off, so the title is never
+     shortened to fit it. */
+  height: calc(var(--fs-body) * 1.5);
+  line-height: calc(var(--fs-body) * 1.5);
+  overflow: hidden;
   cursor: pointer;
-  gap: 1px;
 }
 
 /* Never unclamped on hover: a row that grows under the cursor shoves the rest
    of the list away from it. The tooltip and the inspector carry the rest. */
 .tab-title {
+  min-width: 0;
   font-size: var(--fs-body);
   font-weight: 450;
   white-space: nowrap;
@@ -730,6 +737,8 @@ body.initial-load .section-head {
 }
 
 .tab-meta {
+  flex: 1 1 0;
+  min-width: 14ch;
   font-size: var(--fs-tiny);
   color: var(--muted);
   white-space: nowrap;
@@ -822,6 +831,28 @@ body.initial-load .section-head {
 .tab.focused .tab-actions,
 .tab:focus-within .tab-actions {
   opacity: 1;
+}
+
+/* At rest a row is its icon, its title and its marks. What only matters once
+   you are on the row (its checkbox, address and age) shows on hover and on the
+   row the keys are on, and every checkbox shows while anything is selected. All
+   of it by opacity, so nothing moves, and only where there is a pointer that
+   can hover: a touch screen keeps everything in view. */
+@media (hover: hover) {
+  .tab input[type="checkbox"],
+  .tab-meta,
+  .tab-age,
+  .group-header .select-toggle,
+  .section-head .select-toggle {
+    transition: opacity var(--duration-fast) var(--easing-soft);
+  }
+
+  .tab:not(:hover, .focused, :focus-within) :is(.tab-meta, .tab-age),
+  body:not(.selecting) .tab:not(:hover, .focused, :focus-within) input[type="checkbox"],
+  .group:not(:hover, :focus-within) .select-toggle:not(.all),
+  .section-head:not(:hover, :focus-within) .select-toggle:not(.all) {
+    opacity: 0;
+  }
 }
 
 .tab-actions button.icon {
@@ -1083,6 +1114,7 @@ button.info-badge:is(:hover, :focus-visible) > .info-tip {
    place motion decorates (docs/DESIGN.md, Motion). */
 .wordmark {
   position: relative;
+  cursor: default;
   white-space: nowrap;
 }
 

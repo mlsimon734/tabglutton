@@ -30,6 +30,7 @@ import {
   createCoalescer,
   createFocusClaim,
   createPressGate,
+  showSelectionBar,
   devourTitle,
   dropClosedRows,
   rebuildInPlace,
@@ -52,6 +53,7 @@ import {
   type ClipFilter,
   type ListCommand,
 } from "./lib.js";
+import { plural } from "./backlog.js";
 import { button, el, strokeIcon } from "./dom.js";
 import {
   favicon,
@@ -61,6 +63,7 @@ import {
   renderFailureRows,
   renderTabList,
   replaceTabList,
+  rowFor,
   setTabStop,
   stepFocus,
   stepGroup,
@@ -113,8 +116,10 @@ const filterInput = document.getElementById("filter") as HTMLInputElement;
 const clipFilterEl = document.getElementById("clip-filter") as HTMLDivElement;
 const selectAllBtn = document.getElementById("select-all") as HTMLButtonElement;
 const selectionSummaryEl = document.getElementById("selection-summary") as HTMLSpanElement;
-const dedupBtn = document.getElementById("dedup") as HTMLButtonElement;
-const dedupCountEl = document.getElementById("dedup-count") as HTMLSpanElement;
+const selectionBarEl = document.getElementById("selection-bar") as HTMLElement;
+const clearFilterBtn = document.getElementById("clear-filter") as HTMLButtonElement;
+const keyHelpBtn = document.getElementById("key-help-toggle") as HTMLButtonElement;
+const keyHelpEl = document.getElementById("key-help") as HTMLDivElement;
 const optionsBtn = document.getElementById("open-options") as HTMLButtonElement;
 const clipCurrentBtn = document.getElementById("clip-current") as HTMLButtonElement;
 const clipCountEl = document.getElementById("clip-count") as HTMLSpanElement;
@@ -270,6 +275,7 @@ function renderEmpty(groups: TabGroup[]): void {
     return;
   }
   emptyEl.hidden = false;
+  clearFilterBtn.hidden = !filtering();
   if (
     state.clipFilter !== "all" &&
     !state.scopedTabs.some((t) => clipFilterMatches(t, state.clipFilter))
@@ -324,6 +330,9 @@ const rowHost = (): RowHost => ({
     render();
   },
   close: (tab) => void closeTabs([tab.id]),
+  ...(state.dedupCount > 0 && !state.clipping
+    ? { dedup: { count: state.dedupCount, run: () => void runDedup() } }
+    : {}),
   marks: (tab) => {
     const bookmark = state.xBookmarks.get(tab.id);
     if (!bookmark) return [];
@@ -401,6 +410,10 @@ async function bookmarkRow(tabId: number): Promise<void> {
   listGate.run(render);
 }
 
+function filtering(): boolean {
+  return state.filter.trim() !== "" || state.clipFilter !== "all";
+}
+
 function renderSelectionSummary(visibleIds: number[]): void {
   const total = state.scopedTabs.length;
   const selected = state.selected.size;
@@ -408,13 +421,19 @@ function renderSelectionSummary(visibleIds: number[]): void {
   const hidden = [...state.selected].filter((id) => !visible.has(id)).length;
   // A selection the filter hides is said outright: Devour and Close act on it.
   const text =
-    `${selected} of ${total} selected` + (hidden > 0 ? ` · ${hidden} hidden by filter` : "");
+    selected > 0
+      ? `${selected} selected` + (hidden > 0 ? ` · ${hidden} hidden by filter` : "")
+      : visibleIds.length < total
+        ? `${visibleIds.length} of ${plural(total, "tab")}`
+        : plural(total, "tab");
   if (selectionSummaryEl.textContent !== text) selectionSummaryEl.textContent = text;
 
   const allVisibleSelected =
     visibleIds.length > 0 && visibleIds.every((id) => state.selected.has(id));
   selectAllBtn.textContent = allVisibleSelected ? "Deselect all" : "Select all";
   selectAllBtn.disabled = visibleIds.length === 0;
+  // Offered once there is a set to complete: a selection begun, or a filter.
+  selectAllBtn.hidden = selected === 0 && !filtering();
 
   const hasSelection = selected > 0;
   copyUrlsBtn.disabled = !hasSelection;
@@ -424,13 +443,6 @@ function renderSelectionSummary(visibleIds: number[]): void {
 
   clipCountEl.hidden = !hasSelection;
   clipCountEl.textContent = String(selected);
-}
-
-function renderDedupBadge(): void {
-  state.dedupCount = computeDedupCount(state.scopedTabs, state.settings, state.syncedWindows);
-  dedupBtn.disabled = state.dedupCount === 0 || state.clipping;
-  dedupCountEl.hidden = state.dedupCount === 0;
-  dedupCountEl.textContent = String(state.dedupCount);
 }
 
 function renderDevourFailures(): void {
@@ -744,6 +756,10 @@ function render(): void {
     document.body.classList.remove("inspecting");
     return;
   }
+  document.body.classList.toggle("selecting", state.selected.size > 0);
+  showSelectionBar(selectionBarEl, state.selected.size > 0 || state.clipping, listFocus, () =>
+    state.selectionAnchor === null ? null : rowFor(groupsEl, state.selectionAnchor),
+  );
   renderClipFilter();
   const groups = currentGroups();
   if (state.stickyOrder === null) {
@@ -754,7 +770,8 @@ function render(): void {
   const holds = listFocus.held();
   state.focusedTabId = focusSurvivor(renderedIds, ids, state.focusedTabId, holds);
   renderedIds = ids;
-  renderDedupBadge();
+  // First: the Duplicates head carries Dedup.
+  state.dedupCount = computeDedupCount(state.scopedTabs, state.settings, state.syncedWindows);
   replaceTabList(groupsEl, renderTabList(groups, rowHost()), state.focusedTabId, holds);
   setTabStop(groupsEl, ids, state.focusedTabId);
   renderSelectionSummary(ids);
@@ -984,12 +1001,12 @@ async function undoBatches(batchIds: string[]): Promise<void> {
   if (res) toast.show(reopenedText(res));
 }
 
+/** The Dedup button is rebuilt with the list, so a second press is stopped here. */
+let deduping = false;
+
 async function runDedup(): Promise<void> {
-  if (state.dedupCount === 0) return;
-  // Disabled, not relabelled: rewriting its text dropped the count badge
-  // element along with the word.
-  listFocus.takeFrom(dedupBtn);
-  dedupBtn.disabled = true;
+  if (state.dedupCount === 0 || deduping) return;
+  deduping = true;
   try {
     const res = await sendMessage<CloseDuplicatesResponse>({ type: "close-duplicates" });
     await refresh();
@@ -998,7 +1015,7 @@ async function runDedup(): Promise<void> {
         res.batchId,
       ]);
   } finally {
-    renderDedupBadge();
+    deduping = false;
   }
 }
 
@@ -1012,6 +1029,12 @@ function toggleAllVisible(): void {
     else state.selected.add(id);
   }
   render();
+}
+
+/** The keys the view on screen answers, on request rather than along the bottom. */
+function showKeyHelp(shown: boolean): void {
+  keyHelpEl.hidden = !shown;
+  keyHelpBtn.setAttribute("aria-expanded", String(shown));
 }
 
 /** Runs a list key (lib.ts `listCommand`); false when it does nothing here. */
@@ -1062,7 +1085,7 @@ function runCommand(cmd: ListCommand): boolean {
       void closeSelected();
       return true;
     case "dedup":
-      if (dedupBtn.disabled) return false;
+      if (state.dedupCount === 0 || state.clipping) return false;
       void runDedup();
       return true;
     case "clear":
@@ -1112,9 +1135,19 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return;
   }
+  if (e.key === "Escape" && !keyHelpEl.hidden) {
+    e.preventDefault();
+    showKeyHelp(false);
+    return;
+  }
   if (toast.handleKey(e, inField)) return;
   if (inField) return;
   if (!plain) return;
+  if (e.key === "?") {
+    e.preventDefault();
+    showKeyHelp(Boolean(keyHelpEl.hidden));
+    return;
+  }
   if (e.key === "v") {
     e.preventDefault();
     cycleView();
@@ -1143,7 +1176,6 @@ groupsEl.addEventListener("focusin", (e) => {
   if (id !== state.focusedTabId) setFocusedTab(id);
 });
 
-dedupBtn.addEventListener("click", () => void runDedup());
 groupTabsBtn.addEventListener("click", () => previewGrouping());
 groupApplyBtn.addEventListener("click", () => void applyGroupPreview());
 groupCancelBtn.addEventListener("click", () => discardGroupPreview());
@@ -1162,6 +1194,20 @@ clipFilterEl.addEventListener("click", (e) => {
   // holding the old order would place groups by where they used to be.
   state.stickyOrder = null;
   render();
+});
+clearFilterBtn.addEventListener("click", () => {
+  filterInput.value = "";
+  state.filter = "";
+  state.clipFilter = "all";
+  state.stickyOrder = null;
+  render();
+  filterInput.focus();
+});
+keyHelpBtn.addEventListener("click", () => showKeyHelp(Boolean(keyHelpEl.hidden)));
+document.addEventListener("pointerdown", (e) => {
+  if (!keyHelpEl.hidden && !keyHelpBtn.parentElement?.contains(e.target as Node)) {
+    showKeyHelp(false);
+  }
 });
 selectAllBtn.addEventListener("click", toggleAllVisible);
 clipCurrentBtn.addEventListener("click", () => void clipSelected());

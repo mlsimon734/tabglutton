@@ -218,8 +218,11 @@ function renderTab(tab: PopupTab, group: TabGroup, host: RowHost): HTMLLIElement
   checkbox.addEventListener("click", (e) => host.toggle(tab, checkbox.checked, e.shiftKey));
 
   const body = el("div", "tab-body");
-  body.append(el("span", "tab-title", name), el("span", "tab-meta", tab.url ?? ""));
-  body.title = `${name}\n${host.activateTitle}`;
+  body.append(
+    el("span", "tab-title", name),
+    el("span", "tab-meta", (tab.url ?? "").replace(/^https?:\/\/(www\.)?/, "")),
+  );
+  body.title = [name, tab.url, host.activateTitle].filter(Boolean).join("\n");
   body.addEventListener("click", () => host.activate(tab));
 
   const actions = el("div", "tab-actions");
@@ -296,16 +299,14 @@ function renderSectionHead(title: string, dups: TabGroup[] | null, host: RowHost
   if (!dups) return li;
 
   const extras = extraTabIds(dups);
-  const note = `${plural(extras.length, "extra tab")} · ${plural(dups.length, "set")}`;
-
   const allSelected = extras.every((id) => host.selected.has(id));
   const selectBtn = button(
-    "select-toggle quiet",
+    `select-toggle quiet${allSelected ? " all" : ""}`,
     allSelected ? "Deselect" : `Select ${extras.length}`,
     "Every copy Dedup would close, across all sets",
   );
   selectBtn.addEventListener("click", () => host.setSelection(extras, !allSelected));
-  li.append(el("span", "section-note", note), selectBtn);
+  li.append(el("span", "section-note"), selectBtn);
   const dedup = host.dedup;
   if (dedup && dedup.count > 0) {
     // Default weight, never the fill: the surface's one primary is elsewhere.

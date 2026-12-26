@@ -37,7 +37,7 @@ import {
   listCommand,
   markdownForTabs,
   mountScrollRail,
-  prettifyShortcut,
+  showSelectionBar,
   reopenedText,
   selectTabRange,
   selectedTabsInUiOrder,
@@ -58,6 +58,7 @@ import {
   renderFailureRows,
   renderTabList,
   replaceTabList,
+  rowFor,
   setTabStop,
   stepFocus,
   stepGroup,
@@ -95,6 +96,7 @@ const clearFilterBtn = document.getElementById("clear-filter") as HTMLButtonElem
 const filterInput = document.getElementById("filter") as HTMLInputElement;
 const headlineEl = document.getElementById("headline") as HTMLParagraphElement;
 const nextActionBtn = document.getElementById("next-action") as HTMLButtonElement;
+const selectionBarEl = document.getElementById("selection-bar") as HTMLElement;
 const selectAllBtn = document.getElementById("select-all") as HTMLButtonElement;
 const selectionSummaryEl = document.getElementById("selection-summary") as HTMLSpanElement;
 const optionsBtn = document.getElementById("open-options") as HTMLButtonElement;
@@ -105,7 +107,6 @@ const copyUrlsBtn = document.getElementById("copy-urls") as HTMLButtonElement;
 const closeSelectedBtn = document.getElementById("close-selected") as HTMLButtonElement;
 const liveEl = document.getElementById("announce") as HTMLDivElement;
 const toast = mountToast(document.getElementById("toast") as HTMLDivElement, liveEl);
-const shortcutHintEl = document.getElementById("shortcut-hint") as HTMLElement | null;
 const devourFailuresEl = document.getElementById("devour-failures") as HTMLElement;
 const devourFailuresCountEl = document.getElementById("devour-failures-count") as HTMLSpanElement;
 const devourFailuresListEl = document.getElementById("devour-failures-list") as HTMLUListElement;
@@ -236,11 +237,14 @@ function renderHeadline(): void {
   nextActionBtn.hidden = false;
   (nextActionBtn.querySelector(".next-label") as HTMLElement).textContent = next.label;
   const badge = nextActionBtn.querySelector(".count-badge") as HTMLElement;
-  badge.hidden = next.kind === "full-view";
-  badge.textContent = next.kind === "full-view" ? "" : String(next.count);
+  // The headline beside a digest already carries its number.
+  const counted = next.kind === "dedup" || next.kind === "undo";
+  badge.hidden = !counted;
+  badge.textContent = counted ? String(next.count) : "";
   nextActionBtn.title = next.kind === "dedup" ? `${next.title} (⇧D)` : next.title;
   const leads = state.selected.size === 0 && (next.kind === "digest" || next.kind === "dedup");
-  nextActionBtn.className = leads ? "primary" : next.kind === "full-view" ? "quiet" : "";
+  const weight = leads ? "primary" : next.kind === "full-view" ? "quiet" : "";
+  nextActionBtn.className = counted ? `${weight} counted` : weight;
   nextAction = next;
 }
 
@@ -367,6 +371,10 @@ function currentGroups(): TabGroup[] {
 }
 
 function render(): void {
+  document.body.classList.toggle("selecting", state.selected.size > 0);
+  showSelectionBar(selectionBarEl, state.selected.size > 0 || state.clipping, listFocus, () =>
+    state.selectionAnchor === null ? null : rowFor(groupsEl, state.selectionAnchor),
+  );
   renderSuggestions();
   const groups = currentGroups();
   if (state.stickyOrder === null) {
@@ -791,20 +799,6 @@ browser.runtime.onMessage.addListener((raw: unknown) => {
   }
 });
 
-async function renderShortcutHint(): Promise<void> {
-  if (!shortcutHintEl) return;
-  const fallback = prettifyShortcut("Alt+Shift+G");
-  try {
-    const commands = await browser.commands.getAll();
-    const action = commands.find((c) => c.name === "_execute_action");
-    const shortcut = action?.shortcut;
-    shortcutHintEl.textContent = shortcut ? prettifyShortcut(shortcut) : fallback;
-  } catch {
-    shortcutHintEl.textContent = fallback;
-  }
-}
-
-void renderShortcutHint();
 void loadLogoMark();
 trackPress(listGate);
 trackChromeHeights(

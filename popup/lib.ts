@@ -640,6 +640,33 @@ export function createFocusClaim(root: HTMLElement): FocusClaim {
 }
 
 /**
+ * Show the bar of selection actions only while it has something to act on. Call
+ * it before a rebuild reads `held()`: a bar hidden under a focused button hands
+ * that focus to the list. Showing it can cover the row whose tick brought it
+ * up, so that row is scrolled clear once the new height is published.
+ */
+export function showSelectionBar(
+  bar: HTMLElement,
+  shown: boolean,
+  focus: FocusClaim,
+  tickedRow: () => HTMLElement | null,
+): void {
+  if (bar.hidden === !shown) return;
+  const active = document.activeElement;
+  if (!shown && active instanceof HTMLElement && bar.contains(active)) {
+    // Blurred by hand: the browser drops focus from a hidden button only at the
+    // next frame, and until then the list would not count as holding it.
+    focus.takeFrom(active);
+    active.blur();
+  }
+  bar.hidden = !shown;
+  if (!shown) return;
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => tickedRow()?.scrollIntoView({ block: "nearest" })),
+  );
+}
+
+/**
  * Take closed tabs' rows out of `list` in place and return `tabs` without them.
  * Call it only once the browser has closed the tabs: it is the list catching
  * up, not an optimistic hide. The full rebuild that follows fixes counts and

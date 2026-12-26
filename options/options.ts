@@ -137,6 +137,7 @@ const bridgeTokenCopy = document.getElementById("bridgeTokenCopy") as HTMLButton
 const bridgeTokenReveal = document.getElementById("bridgeTokenReveal") as HTMLButtonElement;
 const bridgeTokenGenerate = document.getElementById("bridgeTokenGenerate") as HTMLButtonElement;
 const bridgeStatusEl = document.getElementById("bridgeStatus") as HTMLParagraphElement;
+const bridgeSetup = document.getElementById("bridgeSetup") as HTMLDetailsElement;
 const bridgeDetails = document.getElementById("bridgeDetails") as HTMLDivElement;
 const bridgeWarning = document.getElementById("bridgeWarning") as HTMLParagraphElement;
 const agentSnippetsEl = document.getElementById("agentSnippets") as HTMLDivElement;
@@ -1076,7 +1077,16 @@ function renderStatusLine(el: HTMLElement, line: StatusLine): void {
   );
 }
 
+/** Whether the first status has decided if the setup steps start folded. */
+let setupSettled = false;
+
 function renderBridgeStatus(status: BridgeStatus, port?: number): void {
+  // Decided once per visit: folding the steps the moment they work would pull
+  // them out from under the person following them.
+  if (!setupSettled) {
+    setupSettled = true;
+    bridgeSetup.open = status !== "connected";
+  }
   renderStatusLine(
     bridgeStatusEl,
     bridgeStatusLine(status, {

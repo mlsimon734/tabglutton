@@ -112,14 +112,15 @@ describe("backlogHeadline", () => {
   });
 
   test("a waiting digest outranks duplicates and an undo", () => {
-    const { next } = backlogHeadline([], digest(), 5, close(), NOW);
-    expect(next).toMatchObject({ kind: "digest", label: "Review digest", count: 13 });
+    const { counts, next } = backlogHeadline([tab(1), tab(2)], digest(), 5, close(), NOW);
+    expect(counts).toBe("2 tabs. An agent has sorted 13.");
+    expect(next).toMatchObject({ kind: "digest", label: "Review", count: 13 });
     expect(next.title).toContain("2 to track");
   });
 
   test("an opened digest asks to be finished", () => {
     const { next } = backlogHeadline([], digest({ openedAt: NOW }), 0, null, NOW);
-    expect(next.label).toBe("Finish digest");
+    expect(next.label).toBe("Finish reviewing");
   });
 
   test("duplicates come next", () => {

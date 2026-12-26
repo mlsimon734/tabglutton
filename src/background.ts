@@ -2333,7 +2333,11 @@ browser.runtime.onMessage.addListener(
         return undefined;
       case "get-scoped-tabs": {
         const scoped = (await queryScopedTabs(sender.tab?.windowId)).filter(
-          (t) => t.url && !(t.id !== undefined && removedTabs.has(t.id)),
+          (t) =>
+            t.url &&
+            !(t.id !== undefined && removedTabs.has(t.id)) &&
+            // The full view asking for its list is not one of the tabs to triage.
+            !(t.id !== undefined && t.id === sender.tab?.id),
         );
         // Both read once for the whole listing, not once per tab.
         const memory = await loadClipMemory();
