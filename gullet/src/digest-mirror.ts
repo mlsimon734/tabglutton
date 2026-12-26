@@ -14,6 +14,7 @@
 
 import { randomBytes } from "node:crypto";
 import { link, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve, sep } from "node:path";
 import {
   asRecord,
@@ -22,30 +23,36 @@ import {
   type DigestNoteItem,
   type DigestNoteSource,
   type DigestUnreadable,
+  tabDomain,
+  type NotesPlace,
 } from "../../src/bridge-protocol.js";
 import type { ObsidianVaultPaths } from "./obsidian-vaults.js";
 
 export interface DigestMirrorConfig {
   enabled: boolean;
   /**
-   * Relative: a folder in the user's configured Obsidian vault. Absolute: that
+   * Relative: a folder in the user's configured Obsidian vault, or in
+   * `~/Tabglutton` when clips go to Markdown files. Absolute: that
    * directory itself, vault or not — which is also how a test points the
    * mirror somewhere harmless.
    */
   folder: string;
 }
 
+/** The notes folder of a user who keeps Markdown files rather than a vault, in their home. */
+export const NOTES_FOLDER = "Tabglutton";
+
 export const DEFAULT_DIGEST_MIRROR: DigestMirrorConfig = { enabled: true, folder: "Digests" };
 
 export type DigestMirrorOutcome =
-  | { state: "written"; file: string; existed: boolean }
+  | { state: "written"; file: string }
   | { state: "failed"; reason: string }
   | { state: "off" };
 
-/** Write one digest's note. `vault` is the extension's configured vault, when it offered one. */
+/** Write one digest's note, in the place the extension named. */
 export type DigestMirror = (
   note: DigestNoteSource,
-  vault: string | undefined,
+  place: NotesPlace,
 ) => Promise<DigestMirrorOutcome>;
 
 /**
@@ -135,15 +142,6 @@ export function markdownLinkUrl(url: string): string {
   );
 }
 
-function hostOf(url: string): string {
-  try {
-    const host = new URL(url).hostname;
-    return host.startsWith("www.") ? host.slice(4) : host;
-  } catch {
-    return url;
-  }
-}
-
 function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
@@ -196,13 +194,13 @@ export function digestNoteName(note: DigestNoteSource): string {
 }
 
 function linkFor(item: DigestNoteItem): string {
-  const text = escapeMarkdownInline(item.title || hostOf(item.url));
+  const text = escapeMarkdownInline(item.title || tabDomain(item.url));
   return `[${text}](${markdownLinkUrl(item.url)})`;
 }
 
 function outbound(item: DigestNoteItem): string {
   if (!item.link) return "";
-  return ` · links to [${escapeMarkdownInline(hostOf(item.link))}](${markdownLinkUrl(item.link)})`;
+  return ` · links to [${escapeMarkdownInline(tabDomain(item.link))}](${markdownLinkUrl(item.link)})`;
 }
 
 function interestOrNone(item: DigestNoteItem): string {
@@ -237,7 +235,7 @@ export function markdownForDigest(note: DigestNoteSource): string {
   lines.push(
     `items: ${note.items.length}`,
     `track: ${counts.track}`,
-    `readwise: ${counts.readwise}`,
+    `read: ${counts.read}`,
     `note: ${counts.note}`,
     `close: ${counts.close}`,
     `could_not_read: ${counts["could-not-read"]}`,
@@ -267,8 +265,8 @@ export function markdownForDigest(note: DigestNoteSource): string {
       `  ${detail.join(" · ")}`,
     ];
   });
-  section("Readwise ({n})", byFate("readwise"), (item) => [
-    `- ${linkFor(item)} — ${escapeMarkdownInline(item.reason)} · ${item.readwise === "saved" ? "agent says saved, not checked" : "not saved"}${outbound(item)}`,
+  section("Read ({n})", byFate("read"), (item) => [
+    `- ${linkFor(item)} — ${escapeMarkdownInline(item.reason)} · ${item.savedTo ? `agent says saved to ${escapeMarkdownInline(item.savedTo)}, not checked` : "not saved yet"}${outbound(item)}`,
   ]);
   section("Note ({n})", byFate("note"), (item) => [
     `- ${linkFor(item)} — ${escapeMarkdownInline(item.reason)} · topic: ${escapeMarkdownInline(item.topic ?? "none")}${item.try ? " · to try" : ""}${outbound(item)}`,
@@ -395,29 +393,35 @@ export type FolderFailure = "no-vault" | "outside-folder";
 /**
  * Where a configured folder is on disk, or why it cannot be found. Relative
  * folders live in the vault the extension offered (`root` is then its
- * directory); an absolute one is used as given. `setting` names the config key
- * in the reason.
+ * directory), or in the notes folder when the user keeps Markdown files; an
+ * absolute one is used as given. A vault that cannot be found is a failure,
+ * never a reason to write to the notes folder instead. `setting` names the
+ * config key in the reason.
  */
 export async function vaultFolder(
   folder: string,
   setting: string,
-  vault: string | undefined,
+  { vault, files }: NotesPlace,
   vaultPaths: ObsidianVaultPaths,
+  home: string = homedir(),
 ): Promise<{ dir: string; root?: string } | { reason: string; failure: FolderFailure }> {
   if (isAbsolute(folder)) return { dir: folder };
+  if (!vault && files) {
+    const base = resolve(home, NOTES_FOLDER);
+    const dir = resolve(base, folder);
+    if (!isInside(base, dir) && dir !== base) {
+      return { failure: "outside-folder", reason: `${setting} leads outside ~/${NOTES_FOLDER}.` };
+    }
+    // No `root`: the file is reported whole, since no vault name says where it is.
+    return { dir };
+  }
   if (!vault) {
     return {
       failure: "no-vault",
-      reason: `No Obsidian vault to write into: Tabglutton is not filing clips to an Obsidian vault. Set ${setting} in Gullet's config.json to an absolute path to write elsewhere.`,
+      reason: `No Obsidian vault to write into: Tabglutton's settings name none. Set ${setting} in Gullet's config.json to an absolute path to write elsewhere.`,
     };
   }
-  let paths: ReadonlyMap<string, string> | null;
-  try {
-    paths = await vaultPaths();
-  } catch {
-    paths = null;
-  }
-  const root = paths?.get(vault);
+  const root = (await vaultPaths())?.get(vault);
   if (!root) {
     return {
       failure: "no-vault",
@@ -443,19 +447,19 @@ export function createDigestMirror(
   vaultPaths: ObsidianVaultPaths,
   fs: DigestMirrorFs = nodeFs,
 ): DigestMirror {
-  return async (note, vault) => {
+  return async (note, place) => {
     if (!config.enabled) return { state: "off" };
-    const target = await vaultFolder(config.folder, "digestMirror.folder", vault, vaultPaths);
+    const target = await vaultFolder(config.folder, "digestMirror.folder", place, vaultPaths);
     if ("reason" in target) return { state: "failed", reason: target.reason };
     try {
-      const written = await writeDigestNote(
+      const { file } = await writeDigestNote(
         target.dir,
         digestNoteName(note),
         markdownForDigest(note),
         note.id,
         fs,
       );
-      return { state: "written", ...written };
+      return { state: "written", file };
     } catch (err) {
       // The error's code and nothing else: a path in a message is fine, but a
       // caught error can carry whatever the OS put there, and this goes back

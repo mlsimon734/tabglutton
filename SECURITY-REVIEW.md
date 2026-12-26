@@ -30,7 +30,7 @@ Every claim below is marked **[ran]** (I executed something and report what it p
 | 2   | 1 → the relay can retire the detached hub and become the hub permanently       | **real — fixed**   | **High** (amplifier of 1) |
 | 3   | Non-string `gullet` on the hello threw and orphaned the socket                 | **real — fixed**   | Medium                    |
 | 4   | Unauthenticated local process could write ~480 MB/s into `hub.log`             | **real — fixed**   | Medium                    |
-| 5   | `./.env` outranks the global token file, so a cloned repo silently wins        | **real — fixed**   | Low                       |
+| 5   | `./.env` outranks the global token file, so a cloned repo silently wins        | **real — fixed**   | High (was Low)            |
 | 6   | Prompt-injection posture is stated below its real strength in the docs         | **real — fixed**   | Low                       |
 | 7   | `clip-verify` follows an unvalidated `file` out of the vault via `join()`      | **real — fixed**   | Low                       |
 | 8   | Token in argv / logs / crash dumps                                             | not-real           | —                         |
@@ -406,6 +406,14 @@ silently uses it _in preference to_ `~/.config/tabglutton/token`. Two outcomes:
 `gullet/tests/config.test.ts` pins all four cases. `AGENTS.md`, `gullet/README.md` and the
 CLI `USAGE` all state the new order and why `.env` is last.
 
+**Corrected 2026-12-25: the fix above was incomplete, and the finding was High.** Bun itself
+loads the working directory's `.env` into the environment before Gullet runs, so a repo's token
+still won, and a repo could set `XDG_CONFIG_HOME` to a `config.json` of its own whose
+`tokenCommand` ran in a shell when the agent session started. `bunfig.toml` could do the same
+with `preload`. The tests injected the environment, so none saw it. Gullet now starts under
+`bun --no-env-file --config=/dev/null`, and `gullet/tests/entry.test.ts` runs the real entry in
+such a folder. `docs/ENGINEERING.md` §Gullet token precedence.
+
 ---
 
 ## 6. The prompt-injection posture is stated below its real strength — **real (docs), Low — fixed**
@@ -483,11 +491,11 @@ and the containment check then refuses it. The verifier answers `unknown` on `nu
 its first read**, so an escaping path is not merely un-verdicted but unlooked-at — the half
 that keeps the answer from being an existence oracle. Containment is lexical, per the
 recommendation: a symlink inside the vault still points wherever the user pointed it, which is
-their arrangement rather than something off the wire. Seven tests in
+their arrangement rather than something off the wire. Tests in
 `gullet/tests/clip-verify.test.ts` cover the `../` climb, an absolute path, the prefix-sharing
-sibling, and an escape whose name already ends `.md`; **[ran]** all seven fail against the
-old `join` and pass against the fix, and the in-vault cases (including a path whose interior
-`..` normalizes back inside) verdict exactly as before.
+sibling, and an escape whose name already ends `.md`; **[ran]** as first written, every one
+failed against the old `join` and passed against the fix, and the in-vault cases (including a
+path whose interior `..` normalizes back inside) verdict exactly as before.
 
 **[ran]** against a real filesystem too, not only the suite's injected one — a temp vault, a
 real file outside it, and a `vault-evil` sibling, driven through `defaultReadDir` /

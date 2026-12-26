@@ -5,7 +5,7 @@
 // break the Firefox background, which tsc emits unbundled — the bare specifier
 // is unresolvable in a Firefox module service worker and aborts registration.
 import { BridgeClient, type BridgeStatus } from "./bridge-client.js";
-import { BridgeMethodRunner, isHttpUrl } from "./bridge-methods.js";
+import { BridgeMethodRunner, type BridgeExtractResult } from "./bridge-methods.js";
 import {
   closeOwnPage,
   closeTabs,
@@ -16,15 +16,22 @@ import {
   type CloseOutcome,
 } from "./tab-close.js";
 import {
+  DIGEST_READ_LINES_CAPABILITY,
   digestCounts,
+  errorMessage,
+  isSaveServiceId,
   parseDigestLineResults,
+  parseSaveServiceResult,
+  saveServiceCapability,
   type ClipMark,
   type ZoteroAttachPdfParams,
   type ZoteroAttachPdfResult,
+  type SaveServiceParams,
+  type SaveServiceResult,
 } from "./bridge-protocol.js";
 import { browserVersionLabel, getBrowserInfoOnce, isZen } from "./browser-info.js";
 import { clipDownloadPath, saveClipFile, type SavedClipFile } from "./clip-file.js";
-import { thinClipVerdict, type ClipGuardReason, type ThinClipVerdict } from "./clip-guard.js";
+import { thinClipVerdict } from "./clip-guard.js";
 import type { DiagnosticsBackgroundFacts } from "./diagnostics.js";
 import { isSenderPage } from "./digest.js";
 import {
@@ -59,7 +66,7 @@ import {
   type ClipPayload,
   type ObsidianClipRequest,
 } from "./clip-format.js";
-import { normalizeUrl, type NormalizeOpts } from "./normalize.js";
+import { isWebUrl, pageKey, type NormalizeOpts } from "./normalize.js";
 import {
   bytesFromBase64,
   citationExportVerdict,
@@ -93,7 +100,7 @@ import {
 import { getFilePlatformOnce } from "./platform.js";
 import { createTaskPool, createTaskQueue, delay } from "./serialize.js";
 import { createLoadWatch, type LoadWatch } from "./load-watch.js";
-import { createTabExtractor } from "./tab-extract.js";
+import { createTabExtractor, type ExtractReply } from "./tab-extract.js";
 import type { PlannedGroup } from "./grouping.js";
 import { pickRule, ruleLabel, type SiteRule } from "./site-rules.js";
 import { groupDuplicates, pickKeeper, zenStandIns, type SyncedTab, type Tab } from "./dedup.js";
@@ -103,6 +110,9 @@ import {
   hasClipDestination,
   loadSettings,
   normalizeOptsFrom,
+  notesPlace,
+  readingAppAfterUpdate,
+  saveSettings,
   type Settings,
 } from "./storage.js";
 import { IS_CHROME } from "./target.js";
@@ -119,7 +129,7 @@ import {
   acmPaperTab,
   pdfAddressFromLanding,
   pdfAddressPlan,
-  unsupportedHostMessage,
+  UNSUPPORTED_PDF_HOST,
 } from "./zotero-pdf-address.js";
 import type { LibraryItemData } from "./zotero-match.js";
 import {
@@ -141,7 +151,6 @@ import {
 import {
   bookmarkPostInPage,
   outcomeFromPage,
-  readPageState,
   xPostId,
   type BookmarkXPostMessage,
   type XBookmarkOutcome,
@@ -179,6 +188,8 @@ export type OpenCockpitMessage = { type: "open-cockpit"; view?: "digest" };
 export type GetBridgeStatusMessage = { type: "get-bridge-status" };
 export type GetDiagnosticsMessage = { type: "get-diagnostics" };
 export type ApplyGroupingMessage = { type: "apply-grouping"; groups: PlannedGroup[] };
+/** Settings connects, forgets or asks after an app Gullet saves to. Answers `SaveServiceResult`. */
+export type SaveServiceMessage = { type: "save-service" } & SaveServiceParams;
 export type IncomingMessage =
   | GetScopedTabsMessage
   | ClipSelectedTabsMessage
@@ -192,24 +203,14 @@ export type IncomingMessage =
   | OpenCockpitMessage
   | GetBridgeStatusMessage
   | GetDiagnosticsMessage
+  | SaveServiceMessage
   | ApplyGroupingMessage
   | BookmarkXPostMessage
   | DigestMessage;
 
-/**
- * Everything the diagnostics block needs that only this page knows — the bridge
- * client's state and its error log, and the tab counts. The options page adds
- * the permission grants and renders; see `collectDiagnostics`.
- */
-export type GetDiagnosticsResponse = DiagnosticsBackgroundFacts;
-
 export interface ApplyGroupingResponse {
   /** Tabs actually placed into a group. */
   grouped: number;
-  /** Their ids — the Digest panel reports per item. */
-  groupedIds: number[];
-  /** Browser groups created or added to. */
-  groupsTouched: number;
   /**
    * A stated fact when this engine cannot group at all — `tabs.group` absent,
    * or `tabGroups` missing despite the manifest permission. Nothing was moved.
@@ -232,7 +233,7 @@ export interface BridgeStatusChangedMessage {
 export type ClipFailureReason =
   | "extract-failed"
   /** The page was read fine and had almost nothing on it — see `clip-guard.ts`. */
-  | ClipGuardReason
+  | "thin-content"
   | "trigger-failed"
   | "vault-missing"
   | "zotero-failed"
@@ -352,37 +353,7 @@ export interface UndoCloseResponse {
   failed: number;
 }
 
-export type { ClipPayload };
-
-export interface ClipCurrentResponse {
-  ok: boolean;
-  payload?: ClipPayload;
-  error?: string;
-  /**
-   * Set when the guard refused an extraction that had in fact succeeded, so a
-   * caller can tell it from an extraction that failed. The bridge needs the
-   * distinction twice over: `readTab` answers a failure by asking whether site
-   * access is held, and reporting a missing grant for a page it just read would
-   * name the wrong problem and hand over a remedy that fixes nothing — and
-   * `tab_read`, which files and closes nothing, wants the verdict as a label
-   * rather than as a refusal.
-   *
-   * The refused text hangs off the verdict rather than staying on `payload`, so
-   * `ok` and `payload` keep agreeing everywhere and the only way to reach a junk
-   * extraction is to name the verdict. `BridgeExtractResult` mirrors this shape.
-   * Diverging them fails the build, though not from one spot: the `extract` dep
-   * assignment below catches anything the bridge requires that this does not
-   * supply, and the reverse fails at `guardExtraction`'s own literal or at
-   * `thinRead`. Measured, all four ways. An optional field added to one side
-   * alone does compile — harmless while nothing sets or reads it, and the reason
-   * the claim here is "diverging fails the build" rather than a named enforcer.
-   */
-  guarded?: ThinClipVerdict & { payload: ClipPayload };
-  /** Age of the document that was read; see `src/read-settle.ts`. */
-  documentAgeMs?: number;
-}
-
-interface ClipCurrentResultMessage extends ClipCurrentResponse {
+interface ClipCurrentResultMessage extends ExtractReply {
   type: "clip-current-result";
   requestId?: string;
 }
@@ -448,7 +419,7 @@ const tabExtractor = createTabExtractor(
 // capability the popup does not already have.
 const bridgeRunner = new BridgeMethodRunner({
   getSettings: () => settings,
-  extract: (tabId, deadline) => clipTab(tabId, { wake: false, deadline }),
+  extract: clipTab,
   // The Digest panel's page voice (`page-facts.ts`). Not awaited, so `tab_read`
   // never waits on an image.
   recordRead: (tabId, payload) => void recordFactsForRead(tabId, payload),
@@ -493,12 +464,6 @@ const bridge = new BridgeClient({
     void refreshBadge();
   },
 });
-
-function tabInScope(tab: Tab): boolean {
-  if (!tab || !tab.url) return false;
-  if (settings.scope === "current-window") return true;
-  return tab.hidden === false || tab.hidden === undefined;
-}
 
 /**
  * `ownWindow` is the asking page's window, when the page lives in a tab. Without
@@ -548,7 +513,7 @@ async function refreshBadge(tabsHint?: Tab[]): Promise<void> {
   // count above is a floor. The badge paints it regardless, as it always has;
   // the notice's memory must not treat it as the pile having gone. On Zen the
   // other windows' tabs feed the grouping too, so they are checked as well.
-  const inFlight = (t: Tab): boolean => t.status === "loading" && !isHttpUrl(t.url);
+  const inFlight = (t: Tab): boolean => t.status === "loading" && !isWebUrl(t.url);
   const settled = !tabs.some(inFlight) && !synced?.some(inFlight);
   try {
     // The duplicate count is the badge's primary job. A live agent connection
@@ -587,9 +552,8 @@ const DUP_NOTICE_NONCE_KEY = "dupNoticeNonce";
 const DUP_NOTICE_PAGE_URL = browser.runtime.getURL("notice/dup-notice.html");
 
 /**
- * `storage.session`, not a module variable: this page dies between tab events
- * on both engines, and a memory that died with it would announce the same pile
- * on every wake. Session rather than local because "once per pile" is a promise
+ * `storage.session`, because this page dies between tab events and a module
+ * variable would die with it. Not local, because "once per pile" is a promise
  * about this browser session — a restart with the pile still standing may say
  * so once more.
  */
@@ -652,11 +616,7 @@ function rememberReopenForDupNotice(): Promise<void> {
   });
 }
 
-/**
- * Does this action come from the notice this background actually placed? Only
- * that frame was handed the nonce, and it was handed it out of the embedding
- * page's reach — see `DupNoticeHostMessage`.
- */
+/** Whether this came from the notice we placed: see `DupNoticeHostMessage`. */
 async function isDupNoticeNonce(nonce: unknown): Promise<boolean> {
   if (typeof nonce !== "string" || nonce.length === 0) return false;
   const stored = (await browser.storage.session.get(DUP_NOTICE_NONCE_KEY)) as Record<
@@ -666,11 +626,7 @@ async function isDupNoticeNonce(nonce: unknown): Promise<boolean> {
   return stored[DUP_NOTICE_NONCE_KEY] === nonce;
 }
 
-/**
- * Runs inside the tab; the companion file injection reads it back. This lands
- * in the isolated content-script world, not the page's, which is what lets the
- * nonce cross without the page ever seeing it.
- */
+/** Runs inside the tab, in the isolated world; the companion file reads it back. */
 function setDupNoticeConfig(url: string, nonce: string): void {
   (
     window as Window & { __tabgluttonDupNotice?: { url: string; nonce: string } }
@@ -688,7 +644,7 @@ function setDupNoticeConfig(url: string, nonce: string): void {
  */
 async function showDupNotice(dupCount: number): Promise<boolean> {
   const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
-  if (tab?.id === undefined || !isHttpUrl(tab.url)) return false;
+  if (tab?.id === undefined || !isWebUrl(tab.url)) return false;
   // The count may ride in the URL — the page it is shown on can see the pile
   // for itself. The nonce may not, so it goes through the isolated world.
   const url = `${DUP_NOTICE_PAGE_URL}#count=${dupCount}`;
@@ -715,11 +671,9 @@ type TabUpdatedProperty = NonNullable<
   NonNullable<Parameters<typeof browser.tabs.onUpdated.addListener>[1]>["properties"]
 >[number];
 
-// Firefox supports tabs.onUpdated event filters; Chrome throws
-// "This event does not support filters" — and at top level that error aborts
-// service-worker registration entirely. Every listener registered through here
-// guards on the `changeInfo` field it filters for, so on Chrome it is
-// registered unfiltered.
+// Chrome throws on `onUpdated` filters, and at top level that aborts service-worker
+// registration, so it registers unfiltered there and every listener guards on the
+// `changeInfo` field it filters for. docs/ENGINEERING.md §Chrome build.
 function onTabUpdated(
   listener: TabUpdatedListener,
   properties: TabUpdatedProperty[] = ["status"],
@@ -864,53 +818,25 @@ function tabToPopupTab(
   return tab;
 }
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 function setClipRequestId(requestId: string): void {
   (window as Window & { __tabDedupClipRequestId?: string }).__tabDedupClipRequestId = requestId;
 }
 
-function finishClipResult(msg: ClipCurrentResultMessage): ClipCurrentResponse {
-  if (!msg.requestId) return { ok: false, error: "Missing clip request id." };
-  const documentAgeMs = msg.documentAgeMs;
-  const delivered = tabExtractor.deliver(
+function finishClipResult(msg: ClipCurrentResultMessage): void {
+  if (!msg.requestId) return;
+  tabExtractor.deliver(
     msg.requestId,
     msg.ok
-      ? { ok: true, payload: msg.payload, documentAgeMs }
+      ? { ok: true, payload: msg.payload, documentAgeMs: msg.documentAgeMs }
       : { ok: false, error: msg.error ?? "Clip failed." },
   );
-  return delivered ? { ok: true } : { ok: false, error: "Unknown clip request id." };
 }
-
-async function resolveTargetTab(tabId?: number): Promise<Tab | null> {
-  if (tabId !== undefined) {
-    try {
-      return await browser.tabs.get(tabId);
-    } catch {
-      return null;
-    }
-  }
-  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  return tab ?? null;
-}
-
 /** How long a user-initiated clip waits for a woken tab to finish loading. */
 const TAB_READY_TIMEOUT_MS = 15000;
 
-// Auto Tab Discard (and Firefox's own unloader) puts inactive tabs into a
-// discarded state with no live document — scripting.executeScript fails on
-// those. Reload via tabs.reload(); tabs.update({ discarded: false }) is
-// inconsistent across Firefox versions.
-//
-// The completion listener is attached before the tab is inspected rather than
-// after. `tabs.get` is an IPC round trip, and a tab that reaches "complete"
-// during it would otherwise fire into a listener that does not exist yet and
-// then sit until the timeout — cheap when one clip pays it, expensive now that
-// `tabs_load` runs this over a batch. Nothing is read back after the reload for
-// the mirror-image reason: `tabs.reload` resolves before the navigation starts,
-// so a status read there still reports the pre-reload "complete".
+// A discarded tab has no document to inject into, so it is reloaded. The listener
+// is attached before the tab is inspected, and no status is read back after the
+// reload: either order can miss the load. docs/ENGINEERING.md §Waking tabs.
 //
 // A newly created Firefox tab has a separate placeholder state: tabs.create
 // resolves with `about:blank` already marked "complete" before the requested
@@ -976,34 +902,16 @@ async function ensureTabReady(
   await settled;
 }
 
-interface ClipTabOptions {
-  /**
-   * Reload a discarded tab before extracting. True for user-initiated clips;
-   * the agent bridge passes false, because waking a tab on the agent's behalf is
-   * its own opt-in act there — the `tabs_load` method, which the user has to
-   * enable — and must never happen as a side effect of a read (see docs/BRIDGE.md).
-   */
-  wake: boolean;
-  /** Epoch ms by which the caller needs an answer. Absent: the clip's own limits. */
-  deadline?: number;
-}
-
 /**
  * The one place a successful extraction can be refused, and it is here rather
  * than in either caller because both of them reach a page through `clipTab`:
  * Devour's phase 1 and the bridge runner's `extract` dep. A guard per
  * destination would be three guards, and the destination is not what is wrong.
  *
- * **The refused text moves onto the verdict, and `payload` goes away with `ok`.**
- * Two guardrails rather than one: a caller that writes branches on `ok` and
- * stops, and a caller that ignores `ok` anyway finds nothing to file, because
- * reaching the junk text now means naming `guarded` and having read why it is
- * there. `tab_read` is the one caller that does — it files nothing and closes
- * nothing, #49 risks neither, and refusing it would cost an agent every
- * legitimately short page with no way through, to withhold text it can judge for
- * itself. Opting in by name is exactly the property this shape buys.
+ * The refused text moves onto the verdict as `guarded`, so a caller that ignores
+ * `ok` finds nothing to file. docs/ENGINEERING.md §Clip guard.
  */
-function guardExtraction(res: ClipCurrentResponse): ClipCurrentResponse {
+function guardExtraction(res: ExtractReply): BridgeExtractResult {
   if (!res.ok || !res.payload) return res;
   const verdict = thinClipVerdict(res.payload);
   if (!verdict) return res;
@@ -1015,25 +923,18 @@ function guardExtraction(res: ClipCurrentResponse): ClipCurrentResponse {
   };
 }
 
-async function clipTab(
-  tabId?: number,
-  { wake, deadline }: ClipTabOptions = { wake: true },
-): Promise<ClipCurrentResponse> {
-  const tab = await resolveTargetTab(tabId);
-  if (!tab?.id) return { ok: false, error: "Tab not found." };
-  if (!isHttpUrl(tab.url)) {
+/**
+ * Never wakes a tab. Devour wakes its own in `destinationForTab`, and waking one
+ * on the agent's behalf is `tabs_load`'s opt-in act, never a side effect of a
+ * read (docs/BRIDGE.md). `deadline` is epoch ms; absent, the clip's own limits.
+ */
+async function clipTab(tabId: number, deadline?: number): Promise<BridgeExtractResult> {
+  const tab = await browser.tabs.get(tabId).catch(() => null);
+  if (!tab) return { ok: false, error: "Tab not found." };
+  if (!isWebUrl(tab.url)) {
     return { ok: false, error: "Only http and https pages can be clipped." };
   }
-
-  if (wake) {
-    try {
-      await ensureTabReady(tab.id, TAB_READY_TIMEOUT_MS);
-    } catch (err) {
-      return { ok: false, error: errorMessage(err) };
-    }
-  }
-
-  return guardExtraction(await tabExtractor.extract(tab.id, deadline));
+  return guardExtraction(await tabExtractor.extract(tabId, deadline));
 }
 
 // Runs inside the source tab's content-script world. With `clipboardWrite`
@@ -1110,24 +1011,15 @@ const OBSIDIAN_LAUNCH_PAGE_TIMEOUT_MS = 2000;
 const OBSIDIAN_LAUNCH_TAB_CLOSE_MS = 500;
 
 async function openObsidianUrl(url: string): Promise<void> {
-  // A tabs.create straight to obsidian:// is browser-initiated, so Firefox has
-  // no page principal against which it can remember an external-protocol grant
-  // (Chrome has the equivalent limitation). Launch from a packaged page on both
-  // engines instead. Its extension origin is the same one the onboarding ping
-  // is approved for, so that one approval applies to every later clip.
+  // From a packaged page, never straight to obsidian://, so the browser can
+  // remember the grant. docs/ENGINEERING.md §Obsidian launch.
   const launchUrl = `${browser.runtime.getURL("redirect/obsidian-redirect.html")}#${encodeURIComponent(url)}`;
   const ephemeral = await browser.tabs.create({ url: launchUrl, active: false });
   const ephemeralId = ephemeral.id;
   if (ephemeralId === undefined) return;
-  // The page load is now on the handoff's critical path — tabs.create resolves
-  // before the redirect page's module script has issued the obsidian:// launch,
-  // and "complete" for that URL is the earliest proof that it has (a module
-  // script runs before the load event). The URL qualification matters on
-  // Firefox, where the new tab first reports about:blank as already complete.
-  // Two things ride on that proof: the close below, which would otherwise be
-  // racing the page load and could drop the clip outright, and the caller's
-  // OBSIDIAN_HANDOFF_GAP_MS pacing — in clipboard mode the next clip overwrites
-  // the OS clipboard this launch has yet to read.
+  // "complete" for that URL is the earliest proof that the page has launched
+  // obsidian://, because a module script runs before the load event. Both the close
+  // below and the caller's OBSIDIAN_HANDOFF_GAP_MS pacing depend on it.
   try {
     await ensureTabReady(ephemeralId, OBSIDIAN_LAUNCH_PAGE_TIMEOUT_MS, launchUrl);
   } catch (err) {
@@ -1201,7 +1093,7 @@ async function destinationForTab(
   // being woken and probed for nothing. An address we cannot read yet is not
   // proof — Chrome reports `url: ""` until a navigation commits — so an empty
   // one is waited on rather than written off.
-  const clippable = !url || isHttpUrl(url);
+  const clippable = !url || isWebUrl(url);
   if (clippable) {
     try {
       await ensureTabReady(tabId, TAB_READY_TIMEOUT_MS);
@@ -1227,14 +1119,8 @@ async function destinationForTab(
   // The chosen destination, not a fallback: file mode never asks about a vault
   // and Obsidian mode never quietly writes a file. See `ClipDestination`.
   if (clipsToFile(settings)) {
-    // The grant is run-global, so it was answered once in `clipSelectedTabs`
-    // rather than re-asked per tab — and asked there because this function has
-    // already woken the tab by the time it would run, so a revoked grant would
-    // reload an entire backlog only to fail every page of it. A run reaches
-    // here holding a `false` in exactly one configuration: Zotero routing on
-    // *and* the file destination chosen, where the whole run cannot be refused
-    // because the papers in it still file to Zotero. Those tabs were woken to
-    // read their citation data regardless of this grant, so nothing is spent on it.
+    // Answered once per run, in `clipSelectedTabs`, which lets a run through
+    // without the grant when some of its tabs may go elsewhere.
     if (!downloadsHeld) {
       return { kind: "failed", reason: "download-failed", detail: DOWNLOADS_GONE };
     }
@@ -1380,7 +1266,7 @@ async function itemPdfAddress(
   item: LibraryItemData,
 ): Promise<{ url: string; fetchPdf?: (url: string) => Promise<Uint8Array<ArrayBuffer>> }> {
   const plan = pdfAddressPlan(item);
-  if (!plan) throw new Error(unsupportedHostMessage());
+  if (!plan) throw new Error(UNSUPPORTED_PDF_HOST);
   if (plan.kind === "address") return { url: plan.url };
   if (plan.kind === "acm") {
     const tabs = (await queryAllTabs()).flatMap((tab) =>
@@ -1742,7 +1628,7 @@ async function sourceFetchFailure(host: PaperHost, err: unknown): Promise<string
   return `Tabglutton could not reach ${site} to read this paper's citation data (${errorMessage(err)}). Try again once the site answers.`;
 }
 
-type ExtractOutcome = { kind: "ok"; res: ClipCurrentResponse } | { kind: "threw"; err: unknown };
+type ExtractOutcome = { kind: "ok"; res: BridgeExtractResult } | { kind: "threw"; err: unknown };
 
 interface PreparedTab {
   meta: { title: string; url: string };
@@ -1779,7 +1665,7 @@ async function noteClip(
   await recordClip({ url, state, destination }, normalizeOptsFrom(settings));
 }
 
-function clipBlocked(blocked: ClipBlockedReason): ClipSelectedTabsResponse {
+function emptyRun(): ClipSelectedTabsResponse {
   return {
     failed: 0,
     obsidianSaved: 0,
@@ -1789,7 +1675,6 @@ function clipBlocked(blocked: ClipBlockedReason): ClipSelectedTabsResponse {
     zoteroExisting: 0,
     ruleClosed: 0,
     closedBatchIds: [],
-    blocked,
     failures: [],
   };
 }
@@ -1812,7 +1697,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
   // same reason.
   const tabIds = [...new Set(requestedTabIds)];
   const vault = settings.obsidianVault.trim();
-  if (!hasClipDestination(settings)) return clipBlocked("no-destination");
+  if (!hasClipDestination(settings)) return { ...emptyRun(), blocked: "no-destination" };
 
   // Metadata and rules come first: the downloads gate below has to know
   // whether anything in the run could go somewhere other than a file, and a
@@ -1828,26 +1713,19 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
     }),
   );
 
-  // `downloads` is optional and revocable from the browser's own add-on UI, so
-  // the grant the options page collected may be gone. It is run-global, so it
-  // is answered once here — and *before* phase 1, which reloads every discarded
-  // tab in the run. Checked any later, a revoked grant would cost a backlog of
-  // page loads to reach the same answer, and would report it as tens of
-  // identical per-tab failures rather than as the one fact it is.
+  // `downloads` is revocable, and the answer is run-global, so it is asked once
+  // here, before phase 1 reloads every discarded tab in the run.
+  // docs/ENGINEERING.md §Host permissions.
   //
-  // Refusing the whole run needs the stronger claim that nothing in it could
-  // have gone anywhere else. Zotero routing breaks that: a paper files through
-  // Zotero's local API, which needs no `downloads` at all, so a run with
-  // routing on is let through and only its file-bound tabs fail. A site rule
-  // breaks it the same way — a never-devour, auto-close, or zotero disposition
-  // spends nothing on the grant. And only a grant seen to be missing refuses
-  // anything — `unknown` carries on, because a check that threw is not
-  // evidence of a revocation.
+  // The whole run is refused only when nothing in it could go anywhere else: with
+  // Zotero routing or a site rule, it is let through and only its file-bound tabs
+  // fail. `unknown` carries on, because a check that threw is no evidence of a
+  // revocation.
   const downloadsHeld = clipsToFile(settings) ? (await downloadsGrant()) !== "missing" : true;
   const couldGoElsewhere =
     settings.zoteroRoutingEnabled ||
     [...rules.values()].some((rule) => rule !== null && rule.disposition !== "devour");
-  if (!downloadsHeld && !couldGoElsewhere) return clipBlocked("downloads-revoked");
+  if (!downloadsHeld && !couldGoElsewhere) return { ...emptyRun(), blocked: "downloads-revoked" };
 
   // Phase 1: read, wake, route and extract each tab as one per-tab chain,
   // DEVOUR_WAKE_CONCURRENCY of them at a time. There is deliberately no barrier
@@ -1876,7 +1754,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
               {
                 meta,
                 destination,
-                extract: { kind: "ok", res: await clipTab(tabId, { wake: false }) },
+                extract: { kind: "ok", res: await clipTab(tabId) },
               },
             ];
           } catch (err) {
@@ -1917,18 +1795,13 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
     browser.runtime.sendMessage(msg).catch(() => {});
   };
   broadcastProgress(0);
-  let obsidianSaved = 0;
-  let fileSaved = 0;
-  let zoteroSaved = 0;
-  let zoteroPdfMissing = 0;
-  let zoteroExisting = 0;
+  const out = emptyRun();
   // Closed together after the loop, as one undoable batch per origin: the
   // filed tabs (`devour`) and the ones a rule closed unsaved (`rule`). One
   // undo-log write each, not one per tab, and the toast's Undo takes the run
   // back whole.
   const filedIds: number[] = [];
   const ruleIds: number[] = [];
-  const failures: ClipFailure[] = [];
   for (const [i, tabId] of tabIds.entries()) {
     try {
       const entry = prepared.get(tabId);
@@ -1941,7 +1814,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
         detail: string | undefined,
         title = meta.title,
         url = meta.url,
-      ): void => void failures.push({ tabId, title, url, reason, detail });
+      ): void => void out.failures.push({ tabId, title, url, reason, detail });
 
       if (destination.kind === "failed") {
         fail(destination.reason, destination.detail);
@@ -1978,12 +1851,12 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
         }
         // Already in the library counts as handled: the paper is where the user
         // keeps papers, so the tab closes as for a new save.
-        if (receipt.existing) zoteroExisting += 1;
+        if (receipt.existing) out.zoteroExisting += 1;
         // A note is the receipt's word that the page named a PDF the library
         // does not hold: one that failed to attach, or a paper already there
         // without one. Either way the tab closes, so the summary says it.
         if (receipt.pdfNote !== undefined) {
-          zoteroPdfMissing += 1;
+          out.zoteroPdfMissing += 1;
           console.warn(
             "[tabglutton] Zotero item in the library without its PDF for tab",
             tabId,
@@ -1994,7 +1867,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
         // this is a sighting, like a download seen to finish — `verified`.
         await noteClip(meta.url, "verified", "zotero");
         filedIds.push(tabId);
-        zoteroSaved += 1;
+        out.zoteroSaved += 1;
         continue;
       }
 
@@ -2010,10 +1883,13 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
         // row says what happened and its Retry button is worth pressing after
         // the user has cleared the challenge. Nothing is closed either way —
         // this is the same `continue` an extract failure has always taken.
-        fail(res.guarded?.reason ?? "extract-failed", res.error);
+        fail(res.guarded ? "thin-content" : "extract-failed", res.error);
         console.warn("[tabglutton] clip failed for tab", tabId, res.error);
         continue;
       }
+      const { title, url } = res.payload;
+      const failClip = (reason: ClipFailureReason, detail: string): void =>
+        fail(reason, detail, title || meta.title, url || meta.url);
 
       if (destination.kind === "file") {
         let saved: SavedClipFile;
@@ -2026,12 +1902,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
           );
           saved = await saveClipFile(path, markdownForClip(res.payload));
         } catch (err) {
-          fail(
-            "download-failed",
-            await downloadFailureDetail(err),
-            res.payload.title || meta.title,
-            res.payload.url || meta.url,
-          );
+          failClip("download-failed", await downloadFailureDetail(err));
           console.warn("[tabglutton] file save failed for tab", tabId, err);
           continue;
         }
@@ -2041,11 +1912,9 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
           // one. Keep the tab: the whole reason this destination is allowed to
           // close one is that it can normally prove the file exists, and here
           // it cannot. Reported rather than counted, so the run says so.
-          fail(
+          failClip(
             "download-failed",
             "The browser had already forgotten this download, so the file could not be confirmed. The tab was kept — check the download folder.",
-            res.payload.title || meta.title,
-            res.payload.url || meta.url,
           );
           continue;
         }
@@ -2057,7 +1926,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
         // reading the OS clipboard, and this destination touches neither.
         // saveClipFile has now seen the file land, so the close is safe.
         filedIds.push(tabId);
-        fileSaved += 1;
+        out.fileSaved += 1;
         continue;
       }
 
@@ -2086,12 +1955,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
           },
         );
       } catch (err) {
-        fail(
-          "extract-failed",
-          errorMessage(err),
-          res.payload.title || meta.title,
-          res.payload.url || meta.url,
-        );
+        failClip("extract-failed", errorMessage(err));
         console.warn("[tabglutton] format failed for tab", tabId, err);
         continue;
       }
@@ -2099,7 +1963,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
       try {
         await openObsidianUrl(req.url);
       } catch (err) {
-        fail("trigger-failed", errorMessage(err), res.payload.title, res.payload.url);
+        failClip("trigger-failed", errorMessage(err));
         console.warn("[tabglutton] trigger failed for tab", tabId, err);
         continue;
       }
@@ -2110,7 +1974,7 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
 
       await delay(OBSIDIAN_HANDOFF_GAP_MS);
       filedIds.push(tabId);
-      obsidianSaved += 1;
+      out.obsidianSaved += 1;
     } finally {
       broadcastProgress(i + 1);
     }
@@ -2119,11 +1983,10 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
   // A rule close that left its tab open is a failure the summary must carry (a
   // silently dropped tab counts nowhere at all); one already gone owes nothing.
   // A filed tab left open is only logged: the page is filed either way.
-  const closedBatchIds: string[] = [];
   const ruleRun = await closeTabs(ruleIds, { origin: "rule" });
   for (const tabId of [...ruleRun.skipped, ...ruleRun.refused]) {
     const meta = metas.get(tabId) ?? { title: "", url: "" };
-    failures.push({
+    out.failures.push({
       tabId,
       title: meta.title,
       url: meta.url,
@@ -2134,18 +1997,10 @@ async function clipSelectedTabs(requestedTabIds: number[]): Promise<ClipSelected
   const filedRun = await closeTabs(filedIds, { origin: "devour" });
   const leftOpen = [...filedRun.skipped, ...filedRun.refused];
   if (leftOpen.length > 0) console.warn("[tabglutton] filed tabs left open", leftOpen);
-  for (const run of [filedRun, ruleRun]) if (run.batchId) closedBatchIds.push(run.batchId);
-  return {
-    failed: failures.length,
-    obsidianSaved,
-    fileSaved,
-    zoteroSaved,
-    zoteroPdfMissing,
-    zoteroExisting,
-    ruleClosed: ruleRun.closed,
-    closedBatchIds,
-    failures,
-  };
+  for (const run of [filedRun, ruleRun]) if (run.batchId) out.closedBatchIds.push(run.batchId);
+  out.failed = out.failures.length;
+  out.ruleClosed = ruleRun.closed;
+  return out;
 }
 
 /**
@@ -2219,14 +2074,22 @@ const digestActions = new DigestActions({
   moveToTop: moveTabsToTop,
   restoreOrder: restoreTabOrder,
   writeLines: async (request) => {
-    const vault = settings.obsidianVault.trim();
-    const answer = await bridge.request("digest_lines", {
-      ...request,
-      // The same vault `digest_report` offers, under the same condition.
-      ...(settings.clipDestination === "obsidian" && vault ? { vault } : {}),
-    });
+    const reads = request.lines.some(({ want, was }) =>
+      [want, ...was].some((line) => line?.fate === "read"),
+    );
+    // Named only for a page to save, so moving a row out never needs the app.
+    const reading = request.lines.some(({ want }) => want?.fate === "read")
+      ? settings.readingService
+      : "";
+    const answer = await bridge.request(
+      "digest_lines",
+      { ...request, ...notesPlace(settings), ...(reading ? { reading } : {}) },
+      reading ? saveServiceCapability(reading) : reads ? DIGEST_READ_LINES_CAPABILITY : undefined,
+    );
     return answer.ok ? { ok: true, lines: parseDigestLineResults(answer.result) } : answer;
   },
+  readingApp: () => settings.readingApp,
+  readingService: () => settings.readingService,
   pageFacts: readPageFacts,
   focusTab,
   openUrl: async (url) => {
@@ -2266,7 +2129,7 @@ async function buildReopenWatch(): Promise<ReopenWatchState> {
   const onPage = new Map<number, string>();
   if (watched.size > 0) {
     for (const tab of await browser.tabs.query({})) {
-      const key = tab.id !== undefined && tab.url ? normalizeUrl(tab.url, opts) : null;
+      const key = pageKey(tab.url, opts);
       if (tab.id !== undefined && key !== null && watched.has(key)) onPage.set(tab.id, key);
     }
   }
@@ -2288,7 +2151,7 @@ onDigestsWritten(refreshReopenWatch);
 async function noteReopen(tabId: number, tab: browser.tabs.Tab): Promise<void> {
   const state = await reopenWatch;
   if (state.watched.size === 0) return;
-  const key = tab.url && isHttpUrl(tab.url) ? normalizeUrl(tab.url, state.opts) : null;
+  const key = pageKey(tab.url, state.opts);
   const before = state.onPage.get(tabId);
   if (key === null || !state.watched.has(key)) {
     state.onPage.delete(tabId);
@@ -2400,6 +2263,7 @@ async function restoreTabOrder(
 }
 
 const POPUP_URL = browser.runtime.getURL("popup/popup.html");
+const OPTIONS_URL = browser.runtime.getURL("options/options.html");
 
 /**
  * Undo and Recent answer the popup and the full view, and no other page:
@@ -2445,7 +2309,7 @@ async function bookmarkXPost(tabId: number): Promise<XBookmarkOutcome> {
       func: bookmarkPostInPage,
       args: [postId],
     });
-    return outcomeFromPage(readPageState(injection?.result));
+    return outcomeFromPage(injection?.result);
   } catch (err) {
     return { ok: false, reason: "no-access", detail: errorMessage(err) };
   }
@@ -2453,9 +2317,7 @@ async function bookmarkXPost(tabId: number): Promise<XBookmarkOutcome> {
 
 async function focusTab(tabId: number): Promise<void> {
   const tab = await browser.tabs.get(tabId);
-  if (tab.id !== undefined) {
-    await browser.tabs.update(tab.id, { active: true });
-  }
+  await browser.tabs.update(tabId, { active: true });
   if (tab.windowId !== undefined) {
     await browser.windows.update(tab.windowId, { focused: true });
   }
@@ -2467,10 +2329,11 @@ browser.runtime.onMessage.addListener(
     const msg = rawMsg as IncomingMessage;
     switch (msg.type) {
       case "clip-current-result":
-        return finishClipResult(msg);
+        finishClipResult(msg);
+        return undefined;
       case "get-scoped-tabs": {
         const scoped = (await queryScopedTabs(sender.tab?.windowId)).filter(
-          (t) => tabInScope(t) && !(t.id !== undefined && removedTabs.has(t.id)),
+          (t) => t.url && !(t.id !== undefined && removedTabs.has(t.id)),
         );
         // Both read once for the whole listing, not once per tab.
         const memory = await loadClipMemory();
@@ -2528,6 +2391,26 @@ browser.runtime.onMessage.addListener(
         const tabId = msg.tabId;
         if (!Number.isInteger(tabId)) return undefined;
         return xBookmarkPool(() => bookmarkXPost(tabId));
+      }
+      case "save-service": {
+        // It can replace the user's key, so only Settings may ask.
+        if (sender.id !== browser.runtime.id || !isSenderPage(sender.url, OPTIONS_URL)) {
+          return undefined;
+        }
+        if (!isSaveServiceId(msg.service)) return undefined;
+        const params: SaveServiceParams = {
+          service: msg.service,
+          ...(msg.key === undefined ? {} : { key: msg.key }),
+        };
+        const answer = await bridge.request(
+          "save_service",
+          params,
+          saveServiceCapability(msg.service),
+        );
+        const result: SaveServiceResult = answer.ok
+          ? parseSaveServiceResult(answer.result)
+          : { connected: false, reason: answer.reason };
+        return result;
       }
       case "focus-tab":
         await focusTab(msg.tabId);
@@ -2610,8 +2493,6 @@ async function applyGrouping(groups: PlannedGroup[]): Promise<ApplyGroupingRespo
   if (typeof tabsApi.group !== "function" || !tabGroups) {
     return {
       grouped: 0,
-      groupedIds: [],
-      groupsTouched: 0,
       unsupported:
         typeof tabsApi.group !== "function"
           ? "This browser has no tabs.group API (Firefox 138+ / Chrome 88+), so nothing was moved."
@@ -2620,8 +2501,6 @@ async function applyGrouping(groups: PlannedGroup[]): Promise<ApplyGroupingRespo
   }
 
   let grouped = 0;
-  const groupedIds: number[] = [];
-  let groupsTouched = 0;
   for (const plan of groups) {
     const wanted = Array.isArray(plan.tabIds) ? plan.tabIds.filter(Number.isInteger) : [];
     const live: number[] = [];
@@ -2653,8 +2532,6 @@ async function applyGrouping(groups: PlannedGroup[]): Promise<ApplyGroupingRespo
               ...(plan.windowId >= 0 ? { createProperties: { windowId: plan.windowId } } : {}),
             });
       grouped += live.length;
-      groupedIds.push(...live);
-      groupsTouched += 1;
       try {
         await tabGroups.update(groupId, { title: plan.name, color: plan.color });
       } catch (err) {
@@ -2667,18 +2544,15 @@ async function applyGrouping(groups: PlannedGroup[]): Promise<ApplyGroupingRespo
       console.warn("[tabglutton] tabs.group failed for", plan.name, err);
     }
   }
-  return { grouped, groupedIds, groupsTouched };
+  return { grouped };
 }
 
 /**
  * The half of the diagnostics block this page owns.
  *
- * Deliberately assembled field by field out of `settings` rather than spread
- * from it: `Settings` carries `bridgeToken`, a spread would carry it into a
- * block whose whole purpose is to be pasted into a public issue, and a later
- * field added to `Settings` would be published by a spread without anyone
- * deciding to publish it. Same reason `loggableSettings` exists a few lines
- * down. Nothing here reads a tab's URL or title either — `queryScopedTabs`
+ * Assembled field by field, never spread from `settings`, which carries
+ * `bridgeToken` into a block meant for public issues. docs/ENGINEERING.md §Secrets
+ * in logs. Nothing here reads a tab's URL or title either — `queryScopedTabs`
  * returns whole tabs, and only their count leaves this function.
  *
  * The grants are not read here on purpose: `permissions.contains` is a
@@ -2686,17 +2560,17 @@ async function applyGrouping(groups: PlannedGroup[]): Promise<ApplyGroupingRespo
  * and the options page can ask the same question without touching this worker's
  * clock at all.
  */
-async function collectDiagnostics(): Promise<GetDiagnosticsResponse> {
+async function collectDiagnostics(): Promise<DiagnosticsBackgroundFacts> {
   // The message that asked for this may be what woke the page — see
   // `settingsReady`. Reading `settings` before it resolves would report the
   // defaults as though they were the user's configuration.
   await settingsReady;
-  const inScope = (await queryScopedTabs()).filter(tabInScope);
+  const inScope = (await queryScopedTabs()).filter((t) => t.url);
   const all = await browser.tabs.query({});
   // Counted over the same list `tabsInScope` reports, so the two numbers in the
   // block cannot disagree. That still matches the badge: `refreshBadge` groups
-  // the unfiltered scoped list, and the only tabs `tabInScope` drops beyond it
-  // have no URL, which `groupDuplicates` skips anyway.
+  // the unfiltered scoped list, and the tabs dropped here have no URL, which
+  // `groupDuplicates` skips anyway.
   const duplicates = groupDuplicates(
     inScope,
     normalizeOptsFrom(settings),
@@ -2709,7 +2583,9 @@ async function collectDiagnostics(): Promise<GetDiagnosticsResponse> {
       receivedAt: record.receivedAt,
       fates: digestCounts(record.items),
       lines: {
-        written: record.items.filter((i) => i.route?.state === "written").length,
+        written: record.items.filter(
+          (i) => i.route?.state === "written" || i.route?.state === "saved",
+        ).length,
         failed: record.items.filter((i) => i.route?.state === "failed").length,
       },
       ...(receipt ? { receipt } : {}),
@@ -2805,6 +2681,11 @@ browser.commands.onCommand.addListener((name) => {
 });
 
 browser.runtime.onInstalled.addListener(async (details) => {
+  if (details.reason === "update") {
+    const { readingApp } = await browser.storage.local.get("readingApp");
+    const kept = readingAppAfterUpdate(details.previousVersion, readingApp);
+    if (kept !== null) await saveSettings({ readingApp: kept });
+  }
   if (details.reason !== "install") return;
   const current = await loadSettings();
   if (current.onboardingComplete) return;
@@ -2837,12 +2718,8 @@ void (async function init() {
 })();
 
 /**
- * Settings minus its two credentials. The bridge token is the whole of the
- * bridge's authentication — anything holding it can list, read, clip, and close
- * every tab — and the Zotero key writes to the user's library. This line runs on
- * every wake of an event page, so leaving either in prints it continuously into
- * a console whose contents get pasted wholesale into bug reports and agent
- * sessions.
+ * Settings minus its two credentials, the bridge token and the Zotero key. Never
+ * log a `Settings` directly. docs/ENGINEERING.md §Secrets in logs.
  */
 function loggableSettings(current: Settings): Record<string, unknown> {
   return {

@@ -1,19 +1,10 @@
 // The hub that outlives the agent session which needed it.
 //
 // Everything else in Gullet exists inside a session: the harness spawns the
-// process, the process binds a port, the browser finds it, and all of it goes
-// away when the agent does. That lifetime is the reason session start has to
-// *discover* anything at all — and discovery is where the bridge has spent its
-// worst failures, because the first WebSocket dial of a session is a dial into a
-// port that appeared seconds ago, in a browser that may have been idle for
-// hours. (2026-07-29: probe found the sidecar in 180ms, the dial then sat in
-// CONNECTING for the full 120s deadline, twice, with no SYN reaching TCP.
-// docs/BRIDGE.md has the reproduction.)
-//
-// So the first Gullet to find no hub does not become one. It spawns a hub that
-// is nobody's child, attaches to it as a peer — the path every later session
-// already took — and lets the browser hold one long-lived connection to a port
-// that stays answered. Session start becomes a local peer attach.
+// process, the process binds a port, and it goes away when the agent does. So the
+// first Gullet to find no hub spawns one that is nobody's child and attaches to it
+// as a peer, and the browser keeps one long-lived connection to a port that stays
+// answered. docs/ENGINEERING.md §Detached hub.
 //
 // Two properties keep that from being a daemon nobody asked for: it exits after
 // DETACHED_HUB_IDLE_EXIT_MS with no session attached, and it stands aside for a
@@ -86,8 +77,6 @@ export interface SpawnDetachedHubOptions {
   logPath?: string;
   /** Candidates to watch for the child coming up. Injected by tests. */
   candidates?: readonly number[];
-  /** Overrides SPAWN_WAIT_MS. Exists so the give-up path is testable. */
-  waitMs?: number;
 }
 
 /**
@@ -106,6 +95,9 @@ export interface SpawnDetachedHubOptions {
 export function detachedHubArgv(execPath: string, entry: string, port?: number): string[] {
   return [
     execPath,
+    // The entry's own shebang flags: the hub starts in the project's folder too.
+    "--no-env-file",
+    "--config=/dev/null",
     entry,
     "--detached-hub",
     ...(port === undefined ? [] : ["--port", String(port)]),
@@ -119,7 +111,6 @@ export function detachedHubArgv(execPath: string, entry: string, port?: number):
  */
 export async function spawnDetachedHub(options: SpawnDetachedHubOptions): Promise<number | null> {
   const candidates = bridgePortCandidates(options.port, options.candidates);
-  if (candidates.length === 0) return null;
 
   // Losing the log must not lose the hub, so an unwritable directory downgrades
   // to discarding diagnostics rather than failing the spawn.
@@ -156,7 +147,7 @@ export async function spawnDetachedHub(options: SpawnDetachedHubOptions): Promis
     return null;
   }
 
-  return waitForHub(candidates, options.token, options.version, options.waitMs ?? SPAWN_WAIT_MS);
+  return waitForHub(candidates, options.token, options.version);
 }
 
 /**
@@ -165,13 +156,9 @@ export async function spawnDetachedHub(options: SpawnDetachedHubOptions): Promis
  * may skip an occupied port — so this watches the whole set rather than assuming
  * the first.
  *
- * The realm check is what keeps this from answering with somebody else's hub. A
- * rival realm holding an earlier candidate answers a bare probe instantly, well
- * before our child has bound anything, and returning it would send the caller
- * back to the in-process fallback having spent one of its two spawn attempts on
- * a hub that did come up. Two token realms on one machine is supported, and the
- * failure that produces — the second realm never getting a detached hub, for no
- * logged reason — is exactly the kind that is found months later.
+ * The realm check keeps this from answering with somebody else's hub (see
+ * `realmAt`). A rival realm on an earlier candidate answers a bare probe before
+ * our child has bound, which would cost one of the caller's two spawn attempts.
  *
  * A rival is checked once and then remembered, so the poll costs one handshake
  * per foreign hub rather than one per 50ms tick.
@@ -180,9 +167,8 @@ async function waitForHub(
   candidates: readonly number[],
   token: string,
   version: string,
-  waitMs: number,
 ): Promise<number | null> {
-  const deadline = Date.now() + waitMs;
+  const deadline = Date.now() + SPAWN_WAIT_MS;
   const foreign = new Set<number>();
   do {
     for (const port of candidates) {
@@ -246,13 +232,6 @@ async function realmAt(port: number, token: string, version: string): Promise<Re
   }
 }
 
-/** The idle window as the log should say it, at production and test scales alike. */
-function humanMs(ms: number): string {
-  if (ms >= 60 * 60_000) return `${+(ms / (60 * 60_000)).toFixed(1)} hours`;
-  if (ms >= 60_000) return `${Math.round(ms / 60_000)} minutes`;
-  return `${ms}ms`;
-}
-
 export interface DetachedHubOptions {
   token: string;
   port?: number;
@@ -281,10 +260,6 @@ export interface DetachedHubOptions {
  */
 export async function runDetachedHub(options: DetachedHubOptions): Promise<number> {
   const candidates = bridgePortCandidates(options.port, options.candidates);
-  if (candidates.length === 0) {
-    console.error("[gullet] detached hub has no valid port candidate.");
-    return 1;
-  }
 
   // Discovery before binding, same rule and same reason as the Supervisor's: an
   // earlier candidate coming free must not split this token realm away from a
@@ -323,7 +298,7 @@ export async function runDetachedHub(options: DetachedHubOptions): Promise<numbe
     idleTimer = null;
     if (sessions > 0) return;
     idleTimer = setTimeout(
-      () => shutdown(`no agent session for ${humanMs(idleExitMs)}`, 0),
+      () => shutdown(`no agent session for ${idleExitMs / 3_600_000} hours`, 0),
       idleExitMs,
     );
   };

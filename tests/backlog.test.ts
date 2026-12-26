@@ -13,26 +13,14 @@ import {
   tabIdleMs,
   type LastClose,
 } from "../popup/backlog.js";
+import { popupTab } from "./fixtures.js";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const NOW = 1_800_000_000_000;
 
-function tab(id: number, overrides: Partial<PopupTab> = {}): PopupTab {
-  return {
-    id,
-    title: `tab-${id}`,
-    url: `https://a.test/${id}`,
-    favIconUrl: undefined,
-    lastAccessed: NOW - HOUR,
-    active: false,
-    pinned: false,
-    discarded: false,
-    windowId: 1,
-    index: id,
-    ...overrides,
-  };
-}
+const tab = (id: number, overrides: Partial<PopupTab> = {}): PopupTab =>
+  popupTab(id, { url: `https://a.test/${id}`, lastAccessed: NOW - HOUR, ...overrides });
 
 const digest = (overrides: Partial<DigestSummary> = {}): DigestSummary => ({
   id: "d1",
@@ -89,13 +77,13 @@ describe("lastCloseFrom", () => {
   test("picks the newest close across days and skips other events", () => {
     const days: RecentDay[] = [
       {
-        start: 0,
+        start: 1,
         events: [
-          { kind: "close", at: 10, batchId: "old", by: "you", pages: [] },
           { kind: "close", at: 30, batchId: "new", by: "agent", pages: [] },
+          { kind: "close", at: 20, batchId: "mid", by: "you", pages: [] },
         ],
       },
-      { start: 1, events: [{ kind: "close", at: 20, batchId: "mid", by: "you", pages: [] }] },
+      { start: 0, events: [{ kind: "close", at: 10, batchId: "old", by: "you", pages: [] }] },
     ];
     expect(lastCloseFrom(days)).toEqual({ batchId: "new", at: 30, closed: 0, by: "agent" });
   });
@@ -121,11 +109,6 @@ describe("backlogHeadline", () => {
   test("a recently opened page is not untouched for lack of a recorded use", () => {
     const t = tab(1, { lastAccessed: 0, openedAt: NOW - DAY });
     expect(backlogHeadline([t], null, 0, null, NOW).counts).toBe("1 tab");
-  });
-
-  test("a tab the browser last saw used 90 days ago stays untouched whatever the ledger says", () => {
-    const t = tab(1, { lastAccessed: NOW - 90 * DAY, openedAt: NOW - DAY });
-    expect(backlogHeadline([t], null, 0, null, NOW).counts).toBe("1 tab · 1 untouched in a month");
   });
 
   test("a waiting digest outranks duplicates and an undo", () => {

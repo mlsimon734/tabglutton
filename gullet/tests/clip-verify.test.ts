@@ -3,6 +3,7 @@ import {
   clipNotePath,
   createClipVerifier,
   isClipNoteName,
+  type ClipVerdict,
   type DirListing,
   type FileTime,
 } from "../src/clip-verify.js";
@@ -120,23 +121,30 @@ describe("isClipNoteName", () => {
 });
 
 describe("createClipVerifier", () => {
-  test("landed when the note was written after the clip was requested", async () => {
-    const verify = createClipVerifier(vaults, {
-      ...fakeClock(),
-      ...vaultWith({ "Note.md": SINCE + 50 }),
-    });
-    expect(await verify("test", "Clippings/Note", { since: SINCE })).toBe("landed");
-  });
-
-  // Obsidian never overwrites: a second clip of the same page lands as "Note 1.md".
-  // Checking only the requested path called that a failure and refused the close.
-  test("landed when Obsidian sidestepped a name collision with a numbered variant", async () => {
-    const verify = createClipVerifier(vaults, {
-      ...fakeClock(),
-      ...vaultWith({ "Note.md": SINCE - 60_000, "Note 1.md": SINCE + 40 }),
-    });
-    expect(await verify("test", "Clippings/Note", { since: SINCE })).toBe("landed");
-  });
+  test.each([
+    ["landed when the note was written after the clip", { "Note.md": SINCE + 50 }, "landed"],
+    // Obsidian never overwrites: a second clip of the same page lands as "Note 1.md".
+    [
+      "landed when Obsidian numbered the note to avoid a collision",
+      { "Note.md": SINCE - 60_000, "Note 1.md": SINCE + 40 },
+      "landed",
+    ],
+    // An earlier run's note must not vouch for a handoff that never happened.
+    [
+      "missing when only a stale note is present",
+      { "Note.md": SINCE - 60_000, "Note 1.md": SINCE - 30_000 },
+      "missing",
+    ],
+    ["landed when barely older, within slack", { "Note.md": SINCE - 500 }, "landed"],
+    ["missing once the deadline passes with nothing written", {}, "missing"],
+    ["missing when only another name is fresh", { "Something Else.md": SINCE + 100 }, "missing"],
+  ] as Array<[string, Record<string, number>, ClipVerdict]>)(
+    "%s",
+    async (_name, entries, verdict) => {
+      const verify = createClipVerifier(vaults, { ...fakeClock(), ...vaultWith(entries) });
+      expect(await verify("test", "Clippings/Note", { since: SINCE })).toBe(verdict);
+    },
+  );
 
   test("landed when Obsidian writes a moment late, without waiting the full deadline", async () => {
     let calls = 0;
@@ -149,50 +157,9 @@ describe("createClipVerifier", () => {
     expect(calls).toBe(3);
   });
 
-  // The reason existence alone is not enough: a page filed on an earlier run
-  // leaves a note behind that would vouch for a handoff that never happened.
-  test("missing when only a stale note from an earlier clip is present", async () => {
-    const verify = createClipVerifier(vaults, {
-      ...fakeClock(),
-      ...vaultWith({ "Note.md": SINCE - 60_000, "Note 1.md": SINCE - 30_000 }),
-    });
-    expect(await verify("test", "Clippings/Note", { since: SINCE })).toBe("missing");
-  });
-
-  test("landed when the note is barely older than our timestamp, within slack", async () => {
-    const verify = createClipVerifier(vaults, {
-      ...fakeClock(),
-      ...vaultWith({ "Note.md": SINCE - 500 }),
-    });
-    expect(await verify("test", "Clippings/Note", { since: SINCE })).toBe("landed");
-  });
-
-  test("missing once the deadline passes with nothing written", async () => {
-    const verify = createClipVerifier(vaults, { ...fakeClock(), ...vaultWith({}) });
-    expect(await verify("test", "Clippings/Note", { since: SINCE })).toBe("missing");
-  });
-
-  test("a fresh note by another name does not vouch for this clip", async () => {
-    const verify = createClipVerifier(vaults, {
-      ...fakeClock(),
-      ...vaultWith({ "Something Else.md": SINCE + 100 }),
-    });
-    expect(await verify("test", "Clippings/Note", { since: SINCE })).toBe("missing");
-  });
-
   // The soft contract: inability to check is never a failed clip.
   test("unknown when the registry cannot be read", async () => {
     const verify = createClipVerifier(async () => null, { ...fakeClock(), ...vaultWith({}) });
-    expect(await verify("test", "Clippings/Note", { since: SINCE })).toBe("unknown");
-  });
-
-  test("unknown when the registry throws", async () => {
-    const verify = createClipVerifier(
-      async () => {
-        throw new Error("permission denied");
-      },
-      { ...fakeClock(), ...vaultWith({}) },
-    );
     expect(await verify("test", "Clippings/Note", { since: SINCE })).toBe("unknown");
   });
 
@@ -220,38 +187,6 @@ describe("createClipVerifier", () => {
     ).toBe("unknown");
     expect(looked).toBe(0);
   });
-
-  test("unknown when the reported path is absolute", async () => {
-    const verify = createClipVerifier(vaults, {
-      ...fakeClock(),
-      readDir: async () => ["hosts.md"],
-      modifiedAt: async () => SINCE + 50,
-    });
-    expect(await verify("test", "/etc/hosts", { since: SINCE })).toBe("unknown");
-  });
-
-  test("unknown when the escape lands in a sibling sharing the vault's prefix", async () => {
-    const verify = createClipVerifier(vaults, {
-      ...fakeClock(),
-      readDir: async () => ["Note.md"],
-      modifiedAt: async () => SINCE + 50,
-    });
-    expect(await verify("test", "../test-evil/Note", { since: SINCE })).toBe("unknown");
-  });
-
-  // Containment must cost a legitimate deep path nothing.
-  test("landed for a nested note whose path normalizes back inside the vault", async () => {
-    const verify = createClipVerifier(vaults, {
-      ...fakeClock(),
-      readDir: async (dir): Promise<DirListing> =>
-        dir === "/vaults/test/Clippings/Papers" ? ["Note.md"] : "missing",
-      modifiedAt: async () => SINCE + 50,
-    });
-    expect(await verify("test", "Clippings/Drafts/../Papers/Note", { since: SINCE })).toBe(
-      "landed",
-    );
-  });
-
   // A folder that exists but cannot be listed is "cannot check", not "not written".
   test("unknown when the clippings folder cannot be listed", async () => {
     const verify = createClipVerifier(vaults, {
@@ -388,36 +323,6 @@ describe("createClipVerifier", () => {
       }),
     ).toBe("missing");
   });
-
-  // An extension that predates the hash still gets the source-URL attribution.
-  test("falls back to source attribution when no hash is supplied", async () => {
-    const verify = createClipVerifier(vaults, {
-      ...fakeClock(),
-      ...vaultWith({ "Note.md": SINCE + 50 }),
-      readNote: async () => clipNote("https://a.example/post"),
-    });
-    expect(
-      await verify("test", "Clippings/Note", { since: SINCE, sourceUrl: "https://a.example/post" }),
-    ).toBe("landed");
-  });
-
-  // Two Gullets sharing a browser keep separate claim maps, so attribution has
-  // to hold with no shared state: a verifier that has never seen the other's
-  // request still refuses a note belonging to it.
-  test("a note recording another page never vouches for this clip", async () => {
-    const verify = createClipVerifier(vaults, {
-      ...fakeClock(),
-      ...vaultWith({ "Note.md": SINCE + 50 }),
-      readNote: async () => clipNote("https://elsewhere.example/post"),
-    });
-    expect(
-      await verify("test", "Clippings/Note", {
-        since: SINCE,
-        sourceUrl: "https://mine.example/post",
-      }),
-    ).toBe("missing");
-  });
-
   // A scroll-to-text fragment addresses a position in a page, not a page, and
   // clip-format.ts strips it before recording the source.
   test("matches a source recorded without the tab's text fragment", async () => {

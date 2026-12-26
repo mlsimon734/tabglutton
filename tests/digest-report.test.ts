@@ -6,6 +6,8 @@ import {
   DIGEST_LIMITS,
   parseDigestMirrorParams,
   parseDigestReportParams,
+  speaksReadwise,
+  toReadwiseItem,
   sanitizeDigestText,
   type DigestLineOutcome,
 } from "../src/bridge-protocol.js";
@@ -60,7 +62,9 @@ describe("parseDigestReportParams", () => {
     expect(refusal({ items: [] })).toContain("items");
     const many = Array.from({ length: DIGEST_LIMITS.items }, (_, i) => item({ tabId: i }));
     expect(parseDigestReportParams({ items: many }).items).toHaveLength(150);
-    expect(refusal({ items: [...many, item({ tabId: 999 })] })).toContain("limit is 150");
+    expect(refusal({ items: [...many, item({ tabId: 999 })] })).toContain(
+      "limit is 150. A report is one sitting, or one honest group of it",
+    );
   });
 
   test("names the item index and field", () => {
@@ -239,12 +243,12 @@ describe("route fates", () => {
   test("the old fate names are refused, naming the five", () => {
     for (const fate of ["worth-it", "file"]) {
       expect(refusal({ items: [item({ fate })] })).toBe(
-        "items[0].fate must be one of track, readwise, note, close, could-not-read",
+        "items[0].fate must be one of track, read, note, close, could-not-read",
       );
     }
   });
 
-  test("note needs a topic; try, due and readwise belong to one fate each", () => {
+  test("note needs a topic; try, due and savedTo belong to one fate each", () => {
     expect(refusal({ items: [item({ fate: "note" })] })).toContain("topic is required for note");
     const note = parseDigestReportParams({
       items: [item({ fate: "note", topic: "LLM evals", try: true })],
@@ -257,12 +261,40 @@ describe("route fates", () => {
     expect(refusal({ items: [item({ due: "2026-12-20" })] })).toContain(
       "due is only for fate track",
     );
-    expect(refusal({ items: [item({ readwise: "saved" })] })).toContain(
-      "readwise is only for fate readwise",
+    expect(refusal({ items: [item({ savedTo: "Bear" })] })).toContain(
+      "savedTo is only for fate read",
+    );
+    expect(refusal({ items: [item({ fate: "read", savedTo: " " })] })).toContain(
+      "must name the app",
     );
     expect(refusal({ items: [item({ fate: "readwise", readwise: "yes" })] })).toContain(
-      'must be "saved"',
+      "is now savedTo",
     );
+  });
+
+  test("a report from before 0.6.1 is read in today's words, and can be put back in its own", () => {
+    const old = [
+      item({ fate: "readwise", readwise: "saved" }),
+      item({ tabId: 99, fate: "readwise" }),
+      item({ tabId: 98, fate: "close" }),
+    ];
+    const { items } = parseDigestReportParams({ items: old });
+    expect(items.map((i) => [i.fate, i.savedTo])).toEqual([
+      ["read", "Readwise"],
+      ["read", undefined],
+      ["close", undefined],
+    ]);
+    // The id is a hash of these, so a report re-sent across the update keeps it.
+    expect(items.map(toReadwiseItem)).toEqual(old);
+    expect(old.map(speaksReadwise)).toEqual([true, true, false]);
+  });
+
+  test("an older extension is only told of a save to Readwise", () => {
+    const sent = (savedTo?: string) =>
+      toReadwiseItem({ fate: "read", ...(savedTo && { savedTo }) });
+    expect(sent("Readwise Reader")).toEqual({ fate: "readwise", readwise: "saved" });
+    expect(sent("Bear")).toEqual({ fate: "readwise" });
+    expect(sent()).toEqual({ fate: "readwise" });
   });
 
   test("track takes a real ISO date", () => {
@@ -300,10 +332,5 @@ describe("route fates", () => {
     ]) {
       expect(refusal({ items: [item({ topic })] })).toContain("items[0].topic");
     }
-  });
-
-  test("the item cap says how to split a big sitting", () => {
-    const many = Array.from({ length: DIGEST_LIMITS.items + 1 }, (_, i) => item({ tabId: i }));
-    expect(refusal({ items: many })).toContain("one honest group of it");
   });
 });

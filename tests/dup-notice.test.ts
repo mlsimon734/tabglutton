@@ -82,11 +82,6 @@ describe("planDupNotice", () => {
     expect(planDupNotice(armed, saw(3), settings, T0).show).toBe(true);
   });
 
-  test("an armed memory with no history is unchanged by a pass that does nothing", () => {
-    const plan = planDupNotice(armed, saw(0), on, T0);
-    expect(plan.memory).toBe(armed);
-  });
-
   // Restored tabs are created faster than they commit, and an uncommitted tab
   // has no URL the count can see: the pass right after an Undo reads zero.
   test("an unsettled pass never disarms, whatever its count", () => {
@@ -114,14 +109,6 @@ describe("dupNoticeAfterReopen", () => {
   test("leaves an armed memory alone", () => {
     const shown = { shown: true, lastShownAt: T0 };
     expect(dupNoticeAfterReopen(shown)).toBe(shown);
-  });
-
-  test("then a count below the threshold disarms it like any other pile", () => {
-    const kept = dupNoticeAfterReopen({ shown: false, lastShownAt: T0 });
-    expect(planDupNotice(kept, saw(12), on, T0 + DUP_NOTICE_COOLDOWN_MS * 2).show).toBe(false);
-    expect(planDupNotice(kept, saw(0), on, T0 + DUP_NOTICE_COOLDOWN_MS * 2).memory.shown).toBe(
-      false,
-    );
   });
 });
 

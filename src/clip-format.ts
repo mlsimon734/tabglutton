@@ -1,3 +1,4 @@
+import { sourceUrl } from "./normalize.js";
 import type { PageSignals } from "./page-extras.js";
 import type { SiteRule } from "./site-rules.js";
 import { sanitizePathSegment, type FilePlatform } from "./path-segment.js";
@@ -61,20 +62,12 @@ function defaultAuthorProperty(author: string): string {
     .join(",");
 }
 
-function sourceUrl(url: string): string {
-  return url.replace(/#:~:text=[^&]+(&|$)/, "");
-}
-
 /**
  * Mirrors Obsidian Web Clipper's own `sanitizeFileName`, per platform. Matching
  * it is the point: the target user runs both, and a page clipped by each should
  * land on one note rather than two differently-named ones. That is also why the
  * macOS branch strips `/` and `:` with nothing in their place — ugly, but it is
  * the same ugly.
- *
- * Tabglutton applied the macOS branch everywhere until 0.2.0, so a Windows user
- * clipping a title containing `? * " < > \` — or one that happened to be `CON`
- * — handed Obsidian a name Windows cannot write.
  */
 function sanitizeFileName(fileName: string, platform: FilePlatform): string {
   return sanitizePathSegment(fileName, platform) || "Untitled";
@@ -90,13 +83,9 @@ function generateClipperFrontmatter(properties: ClipperProperty[]): string {
           .split(/,(?![^[]*]])/)
           .map((item) => item.trim())
           .filter(Boolean);
-        if (items.length > 0) {
-          frontmatter += "\n";
-          for (const item of items) {
-            frontmatter += `  - "${escapeDoubleQuotes(item)}"\n`;
-          }
-        } else {
-          frontmatter += "\n";
+        frontmatter += "\n";
+        for (const item of items) {
+          frontmatter += `  - "${escapeDoubleQuotes(item)}"\n`;
         }
         break;
       }

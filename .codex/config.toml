@@ -6,7 +6,7 @@
 
 [mcp_servers.tabglutton]
 command = "bun"
-args = ["run", "./gullet/gullet.ts"]
+args = ["--no-env-file", "--config=/dev/null", "./gullet/gullet.ts"]
 startup_timeout_sec = 30
 # A first tool call can legitimately hold ~90s: up to 45s waiting for the
 # browser to dial in (BRIDGE_CONNECT_WAIT_MS) and up to 45s for the browser to

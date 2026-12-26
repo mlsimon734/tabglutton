@@ -2,7 +2,7 @@
   "mcpServers": {
     "tabglutton": {
       "command": "bun",
-      "args": ["run", "./gullet/gullet.ts"]
+      "args": ["--no-env-file", "--config=/dev/null", "./gullet/gullet.ts"]
     }
   }
 }

@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import type { BridgeTab } from "../../src/bridge-protocol.js";
-import { displayUrl, renderTabs, TAB_TITLE_MAX, TAB_URL_MAX } from "../src/tabs-view.js";
+import { displayUrl, TAB_URL_MAX } from "../../src/normalize.js";
+import { renderTabs, TAB_TITLE_MAX } from "../src/tabs-view.js";
 
 function makeTab(fields: Partial<BridgeTab> & Pick<BridgeTab, "id" | "url">): BridgeTab {
   return { title: "", windowId: 1, index: 0, ...fields };
@@ -12,11 +13,6 @@ describe("displayUrl()", () => {
       "https://example.com/post?id=7",
     );
     expect(displayUrl("https://example.com/a/b/")).toBe("https://example.com/a/b");
-  });
-
-  test("keeps the scheme, so the result can still be handed to the user verbatim", () => {
-    expect(displayUrl("http://example.com/x")).toStartWith("http://");
-    expect(displayUrl("https://example.com/x")).toStartWith("https://");
   });
 
   test("keeps a non-default port", () => {

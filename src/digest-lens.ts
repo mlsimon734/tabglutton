@@ -17,7 +17,7 @@ export type DigestLens = (typeof DIGEST_LENSES)[number];
 /** The one name each fate has, everywhere the panel shows it. */
 export const FATE_NAME: Record<DigestFate, string> = {
   track: "Track",
-  readwise: "Readwise",
+  read: "Read",
   note: "Note",
   close: "Close",
   "could-not-read": "Leave open",

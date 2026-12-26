@@ -15,9 +15,11 @@ import {
   groupTabsByDomain,
   isBridgeMethod,
   parseTabClipParams,
+  type TabClipParams,
   parseTabsListParams,
-  parseVaultOverride,
   selectTabs,
+  DIGEST_READ_CAPABILITY,
+  fromReadwiseItem,
   TAB_CLIP_COLLECTION_CAPABILITY,
   TABS_LIST_DOMAIN_CAPABILITY,
   TABS_LIST_DEFAULT_GROUP_LIMIT,
@@ -25,10 +27,13 @@ import {
   TABS_LIST_MAX_LIMIT,
   TABS_LOAD_MAX_BATCH,
   toBridgeError,
+  toReadwiseItem,
   type BridgeError,
   type BridgeTab,
   type BridgeWireMethod,
   type ClipConfirmedBy,
+  type NotesPlace,
+  type ReadingList,
 } from "../../src/bridge-protocol.js";
 import { renderTabs, TAB_TITLE_MAX } from "./tabs-view.js";
 import {
@@ -139,9 +144,10 @@ Closing is the only destructive act, and it happens in two places: tabs_close, a
 with close: true. Both return a batchId that undo_close reverses. Get the user's approval
 before closing tabs they did not ask you to close.
 
-digest_report hands the user a route for every tab of a sitting: track, readwise, note,
+digest_report hands the user a route for every tab of a sitting: track, read, note,
 close or could-not-read. It stores them for the user to edit and approve in Tabglutton's full
-view and closes nothing; Gullet writes the note and track lines once the user approves them.
+view and closes nothing; Gullet writes the note, track and
+reading lines once the user approves them.
 
 zotero_attach_pdf attaches the PDF a Zotero item lacks, from a known paper host its own URL
 or DOI leads to. It opens and wakes no tab; use it after a tab_clip result says the PDF failed
@@ -344,13 +350,13 @@ export const GULLET_TOOLS: readonly McpTool[] = [
       `Hand the user a route for every tab of a sitting, as one report — or, for a sitting of more than ${DIGEST_LIMITS.items} tabs, as one report per honest group of it (one site, or one topic) of at most ${DIGEST_LIMITS.items}. **The extension closes nothing on receipt** — it stores the digest and shows it in Tabglutton's full view (Digest), one section per fate, and the user approves each section with one click they can undo. Nothing you send here is executed; it is shown as text, labelled as an agent's reading of web pages.\n\n` +
       `Every item gets one fate. Pinned and active tabs are never offered, so there is no "keep".\n` +
       `- \`track\` — a deadline, or in progress. Stays open (the user can move it to the top of its window), and its line goes to the tracker note once the user approves it; \`due\` (YYYY-MM-DD) when there is a date.\n` +
-      `- \`readwise\` — the user will read or watch it start to finish. Save it to Readwise yourself with your own Readwise tools, then report \`readwise: "saved"\`. The row closes only with that claim, and the user sees it as your claim, never as checked. Without Readwise tools, or if the save failed, leave \`readwise\` out and the row stays open.\n` +
+      `- \`read\` — the user will read or watch it start to finish. Where it goes is the user's setting, on the browser's row in tabs_list as \`readingList\`. \`{ note }\`: report it and save nothing; its line goes to that note once the user approves it, and the row then closes. \`{ direct }\`: the same, but Tabglutton saves the page to that app itself once the user approves it, with \`reason\` as its note; save nothing, and leave \`savedTo\` out even if you have tools for the app. \`{ app }\`: save the page to that app yourself with your own tools, then report \`savedTo\` with the app's name. The row closes only with that claim, and the user sees it as your claim, never as checked. Without tools for that app, or if the save failed, leave \`savedTo\` out and the row stays open; never save to some other app instead.\n` +
       `- \`note\` — the user might need it again for something they already do. \`topic\` is required: the running note its line goes to, once the user approves it (one note per topic, never per tab), and never the tracker note's name. \`try: true\` makes the line a checkbox, "to try". The row closes only once Gullet has written the line.\n` +
       `- \`close\` — read and judged.\n` +
       `- \`could-not-read\` — the reading never reached the content; add \`unreadable\`. Left open.\n\n` +
       `\`topic\` may be set on any item (the panel will group by it) and is a bare note name: at most ${DIGEST_LIMITS.topic} characters, none of / \\ : * ? " < > | # ^ [ ], no leading dot and no trailing dot or space. Reuse the user's existing topic names. Limits are refused, never truncated: \`reason\` is one line of at most ${DIGEST_LIMITS.reason} characters for every fate (it becomes the note line, which the user can edit first), \`title\` ≤ ${DIGEST_LIMITS.title}, \`quote\` ≤ ${DIGEST_LIMITS.quote}, at most ${DIGEST_LIMITS.items} items and ${DIGEST_LIMITS.paramsBytes / 1000} KB in all. On \`bad-request\`, fix the field it names and send the report again.\n\n` +
       `Each item names the tab you read by \`tabId\` and \`url\` from tabs_list; both must still agree when the user acts, or the item is left alone. Account for each tab exactly once. \`unmatched\` in the result lists items whose tab had changed by the time the report arrived. Re-sending an identical report is safe: it answers \`stored: "duplicate"\`, and writes no line twice.\n\n` +
-      `Gullet writes the digest itself as a markdown note (\`mirror\`). The note and track lines are not written yet: the user edits and approves them in the panel, so never say they are saved. Only an older extension has them written at once; then \`lines\` says per item whether its line was written (\`file\`) or why not. Relay \`next\` to the user, and any failed line.`,
+      `Gullet writes the digest itself as a markdown note (\`mirror\`). The note, track and reading lines are not written yet: the user edits and approves them in the panel, so never say they are saved. Only an older extension has them written at once; then \`lines\` says per item whether its line was written (\`file\`) or why not. Relay \`next\` to the user, and any failed line.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -382,7 +388,7 @@ export const GULLET_TOOLS: readonly McpTool[] = [
               reason: {
                 type: "string",
                 maxLength: DIGEST_LIMITS.reason,
-                description: "One line. For note and track it is the line Gullet writes.",
+                description: "One line. For note, track and read it is the line Gullet writes.",
               },
               quote: { type: "string", maxLength: DIGEST_LIMITS.quote },
               interest: { type: "string", maxLength: DIGEST_LIMITS.interest },
@@ -409,11 +415,11 @@ export const GULLET_TOOLS: readonly McpTool[] = [
                 type: "string",
                 description: "track only: the deadline, YYYY-MM-DD.",
               },
-              readwise: {
+              savedTo: {
                 type: "string",
-                enum: ["saved"],
+                maxLength: DIGEST_LIMITS.app,
                 description:
-                  "readwise only, and only once you have saved the page to Readwise with your own tools.",
+                  "read only, when readingList is `{ app }`: the app's name, and only once you have saved the page there with your own tools.",
               },
             },
             required: ["tabId", "url", "title", "fate", "reason"],
@@ -499,10 +505,8 @@ async function route(
   // should fail in milliseconds rather than after a 45s wait for a browser it
   // was never going to reach. The whole call is parsed first, so `collection`
   // beside `vault` is refused as such rather than as an unknown vault.
-  if (name === "tab_clip") {
-    parseTabClipParams(params);
-    await validateVaultOverride(ctx, params.vault);
-  }
+  const clip = name === "tab_clip" ? parseTabClipParams(params) : undefined;
+  if (clip) await validateVaultOverride(ctx, clip.vault);
   if (name === "digest_report" && ctx.trackerNote !== undefined) {
     const problem = trackerTopicProblem(params.items, ctx.trackerNote);
     if (problem) throw new BridgeRequestError("bad-request", problem);
@@ -514,13 +518,13 @@ async function route(
 
   // Everything else is tab-scoped: ids only mean something inside one browser.
   const conn = selectOne(summaries, target);
-  if (name === "tab_clip") requireCollectionSupport(conn, params.collection);
+  if (clip) requireCollectionSupport(conn, clip.collection);
   if (name === "digest_report") requireRoutesSupport(conn);
   const result =
-    name === "tab_clip"
-      ? await clipAndVerify(ctx, conn.connectionId, params)
+    clip !== undefined
+      ? await clipAndVerify(ctx, conn.connectionId, params, clip)
       : name === "digest_report"
-        ? await reportDigest(ctx, conn.connectionId, params)
+        ? await reportDigest(ctx, conn, params)
         : name === "zotero_attach_pdf"
           ? await attachZoteroPdf(ctx, conn, params)
           : maxChars !== undefined
@@ -558,18 +562,12 @@ async function clipAndVerify(
   ctx: ToolContext,
   connectionId: string,
   params: Record<string, unknown>,
+  { tabId, close: wantsClose }: TabClipParams,
 ): Promise<unknown> {
   // Without a verifier there is nothing to add, and inventing a second round
   // trip would only widen the window in which the tab could change.
   const verify = ctx.verifyClip;
   if (!verify) return ctx.request(connectionId, "tab_clip", params);
-
-  // Parsed before `close` is overwritten, not after: the MCP transport does not
-  // enforce the advertised schema, so a non-boolean `close` would otherwise be
-  // replaced by `false` here and reach the extension as a well-formed clip-only
-  // call instead of the bad-request it is. The rest of the contract stays the
-  // extension's to enforce; this only re-checks what the rewrite would hide.
-  const { tabId, close: wantsClose } = parseTabClipParams(params);
 
   // Sampled before the clip so an already-filed note from an earlier run cannot
   // vouch for this one.
@@ -578,6 +576,10 @@ async function clipAndVerify(
   const result = asRecord(raw);
   if (!result) return raw;
   const file = typeof result.file === "string" ? result.file : "";
+  const leftOpen = (why: string): Record<string, unknown> => ({
+    ...result,
+    ...(wantsClose ? { closed: false, closeSkipped: why } : {}),
+  });
 
   // Only ever an upgrade of what the extension already reported. A file clip
   // arrives `confirmedBy: "browser"` and keeps it; an Obsidian clip arrives
@@ -601,18 +603,11 @@ async function clipAndVerify(
     // consistent with an interrupted write as a finished one — fail-open, so
     // not an error, and not a reason to take the tab either.
     if (result.confirmedBy !== "browser") {
-      return {
-        ...result,
-        ...(wantsClose
-          ? {
-              closed: false,
-              closeSkipped:
-                "The browser could not confirm the file was written — it had already erased the " +
-                "download's record — so the tab was left open. Check the download folder before " +
-                "re-clipping; the note may well be there.",
-            }
-          : {}),
-      };
+      return leftOpen(
+        "The browser could not confirm the file was written — it had already erased the " +
+          "download's record — so the tab was left open. Check the download folder before " +
+          "re-clipping; the note may well be there.",
+      );
     }
   } else if (result.destination !== "zotero") {
     const vault = typeof result.vault === "string" ? result.vault : "";
@@ -621,17 +616,10 @@ async function clipAndVerify(
     // caller who asked for one would otherwise get a result with nothing in it
     // that explains why the tab is still there.
     if (!vault || !file) {
-      return {
-        ...result,
-        ...(wantsClose
-          ? {
-              closed: false,
-              closeSkipped:
-                "The clip result named neither a vault nor a note path, so nothing could confirm " +
-                "it reached Obsidian and the tab was left open.",
-            }
-          : {}),
-      };
+      return leftOpen(
+        "The clip result named neither a vault nor a note path, so nothing could confirm " +
+          "it reached Obsidian and the tab was left open.",
+      );
     }
     upgrade = { confirmedBy: await verifyObsidianClip(verify, result, vault, file, startedAt) };
     if (upgrade.confirmedBy === "gullet") confirmClipMemory(ctx, connectionId, result);
@@ -721,10 +709,14 @@ export function closeSkippedReason(
  */
 async function reportDigest(
   ctx: ToolContext,
-  connectionId: string,
+  conn: ConnectionSummary,
   params: Record<string, unknown>,
 ): Promise<unknown> {
+  const { connectionId } = conn;
   const { reporter: _modelSupplied, ...rest } = params;
+  if (!conn.capabilities?.includes(DIGEST_READ_CAPABILITY) && Array.isArray(rest.items)) {
+    rest.items = rest.items.map(toReadwiseItem);
+  }
   const info = ctx.clientInfo?.() ?? null;
   const reporter = {
     ...(info?.name ? { client: info.name } : {}),
@@ -735,25 +727,25 @@ async function reportDigest(
   const result = asRecord(raw);
   if (!result) return raw;
   // What only Gullet needs never reaches the model's context.
-  const { note, vault, mirror, routesDue, ...visible } = result;
+  const { note: stored, vault, files, mirror, routesDue, ...visible } = result;
+  const kept = asRecord(stored);
+  const note = Array.isArray(kept?.items)
+    ? { ...kept, items: kept.items.map(fromReadwiseItem) }
+    : stored;
+  const counts = asRecord(visible.counts);
+  if (counts && "readwise" in counts) {
+    const { readwise, ...others } = counts;
+    visible.counts = { ...others, read: readwise };
+  }
   if (!isDigestNoteSource(note)) return { ...visible, mirror };
   const where = typeof vault === "string" ? vault : undefined;
+  const place: NotesPlace = where ? { vault: where } : files === true ? { files: true } : {};
 
   const state = asRecord(mirror)?.state;
-  let written:
-    | { state: "written"; file: string }
-    | { state: "failed"; reason: string }
-    | { state: "off" }
-    | undefined;
-  if (ctx.mirrorDigest && (state === "pending" || state === "failed")) {
-    const outcome = await ctx.mirrorDigest(note, where);
-    written =
-      outcome.state === "written"
-        ? { state: "written", file: outcome.file }
-        : outcome.state === "failed"
-          ? { state: "failed", reason: outcome.reason }
-          : { state: "off" };
-  }
+  const written =
+    ctx.mirrorDigest && (state === "pending" || state === "failed")
+      ? await ctx.mirrorDigest(note, place)
+      : undefined;
   const due = Array.isArray(routesDue)
     ? routesDue.filter((i): i is number => Number.isInteger(i))
     : [];
@@ -774,11 +766,8 @@ async function reportDigest(
 /**
  * Tell the extension the note is really there, so its clip memory can say so.
  *
- * This is the only moment the fact exists anywhere: the browser cannot see a
- * vault, and before this the verdict was spent on the close decision and
- * discarded — leaving the extension permanently unable to tell a launched
- * handoff from a landed one for the destination where that gap is the whole
- * problem.
+ * The verdict exists only here, because the browser cannot see a vault.
+ * docs/ENGINEERING.md §Clip memory.
  *
  * Sent but deliberately **not waited for**, and it never rejects. The note is
  * already on disk and the close that follows has its own evidence, so nothing
@@ -788,10 +777,6 @@ async function reportDigest(
  * hold a verified clip's tab open for another 45 seconds. The request still
  * goes out first, because `request` is called before the close is; only its
  * reply is unawaited.
- *
- * The commonest failure is an extension older than the method, which answers
- * `bad-request`. That costs precision — the page keeps the `launched` it already
- * has — and never correctness.
  */
 function confirmClipMemory(
   ctx: ToolContext,
@@ -882,7 +867,7 @@ async function attachZoteroPdf(
 /**
  * Refuse a digest against an extension that does not advertise the route
  * fates, before anything is sent. An older one would refuse `track`, `note`
- * and `readwise` by name — but store a close-only report as if nothing had
+ * and the reading fate by name — but store a close-only report as if nothing had
  * changed, with no route for anything — so the capability, not the fates, is
  * what decides. No BRIDGE_PROTO bump (docs/BRIDGE.md §Wire protocol).
  */
@@ -890,11 +875,25 @@ function requireRoutesSupport(conn: ConnectionSummary): void {
   if (conn.capabilities?.includes(DIGEST_ROUTES_CAPABILITY)) return;
   throw new BridgeRequestError(
     "unsupported",
-    `${conn.label} did not report support for digest routes (track, readwise, note), so ` +
+    `${conn.label} did not report support for digest routes (track, read, note), so ` +
       "nothing was stored. Either its Tabglutton extension is too old, and updating it fixes " +
       "this, or the extension is current and an older Gullet hub is still running, which " +
       '`pkill -f "gullet.*--detached-hub"` stops.',
   );
+}
+
+/**
+ * Where this browser's user sends pages to read. An extension from before the
+ * setting existed takes a save to Readwise and nothing else.
+ */
+function readingListOf(conn: ConnectionSummary, told: unknown): ReadingList | undefined {
+  if (!conn.capabilities?.includes(DIGEST_READ_CAPABILITY)) {
+    return conn.capabilities?.includes(DIGEST_ROUTES_CAPABILITY) ? { app: "Readwise" } : undefined;
+  }
+  const list = asRecord(told);
+  if (typeof list?.app === "string") return { app: list.app };
+  if (typeof list?.direct === "string") return { direct: list.direct };
+  return typeof list?.note === "string" ? { note: list.note } : undefined;
 }
 
 /**
@@ -936,21 +935,10 @@ function requireDomainSupport(targets: readonly ConnectionSummary[]): void {
 }
 
 /** Reject only when a registry we could read proves the requested name is absent. */
-async function validateVaultOverride(ctx: ToolContext, raw: unknown): Promise<void> {
-  // Shared with the extension so trimming, blank rejection, and the path-vs-name
-  // warning cannot drift between the two sides of the same call. Only the vault:
-  // the rest of tab_clip's contract stays the extension's to enforce.
-  const { vault } = parseVaultOverride(raw);
+async function validateVaultOverride(ctx: ToolContext, vault: string | undefined): Promise<void> {
   if (!vault || !ctx.knownObsidianVaults) return;
 
-  let known: readonly string[] | null;
-  try {
-    known = await ctx.knownObsidianVaults();
-  } catch {
-    // Embedders can supply their own lookup. It has the same soft contract as
-    // the built-in filesystem reader: inability to check is never a rejection.
-    return;
-  }
+  const known = await ctx.knownObsidianVaults();
   if (known === null || known.includes(vault)) return;
 
   throw new BridgeRequestError(
@@ -990,18 +978,18 @@ async function tabsList(
         const result = (await ctx.request(conn.connectionId, "tabs_list", params)) as {
           tabs?: BridgeTab[];
           matched?: number;
+          readingList?: unknown;
         };
         // `matched` is kept, not recomputed. A current extension truncates to
         // `limit` before sending, so the tabs that arrive are not the tabs that
         // matched, and its `matched` is the only place the real total survives.
-        // Recomputing it here reported the size of the page as the size of the
-        // result — the agent's one signal that it had not seen everything, lost
-        // exactly when there was more to see. An older extension sends no
+        // An older extension sends no
         // `matched`; that is what `undefined` means, and it is counted below.
         return {
           conn,
           tabs: result?.tabs ?? [],
           matched: typeof result?.matched === "number" ? result.matched : undefined,
+          readingList: readingListOf(conn, result?.readingList),
         };
       } catch (err) {
         const { code, message } = toBridgeError(err);
@@ -1011,7 +999,13 @@ async function tabsList(
           error: code,
           message,
         };
-        return { conn, tabs: [] as BridgeTab[], matched: undefined, failure };
+        return {
+          conn,
+          tabs: [] as BridgeTab[],
+          matched: undefined,
+          readingList: undefined,
+          failure,
+        };
       }
     }),
   );
@@ -1037,11 +1031,12 @@ async function tabsList(
   }
   // Projected rather than passed through: a connection's capabilities are how
   // Gullet decides what to send, not something an agent should reason about.
-  const browsers = targets.map(({ connectionId, browser, label, extVersion }) => ({
-    connectionId,
-    browser,
-    label,
-    extVersion,
+  const browsers = perBrowser.map(({ conn, readingList }) => ({
+    connectionId: conn.connectionId,
+    browser: conn.browser,
+    label: conn.label,
+    extVersion: conn.extVersion,
+    ...(readingList ? { readingList } : {}),
   }));
   const head = { browsers, ...(failures.length > 0 ? { failures } : {}) };
 
@@ -1100,15 +1095,8 @@ function ok(value: unknown): McpToolResult {
  * Name the split when "no browser is connected" is true here and false in the
  * browser, which is what two hubs with different tokens produce.
  *
- * The user sees Tabglutton's badge lit and reports the port it names, while
- * every tool call insists nothing is attached — a pair of facts that reads as a
- * broken bridge rather than as two sidecars that could not join each other. The
- * hub election already handles this correctly (a mismatched token must never be
- * handed a proof, so it binds elsewhere); all that was missing was saying so.
- *
- * Observed for real: an older agent session held 4589 with the token from before
- * a reinstall, this one bound 20317 with the new one, and the browser attached
- * to whichever it found first.
+ * Two sidecars on different tokens cannot join each other, so the browser may be
+ * attached to the other one. docs/BRIDGE.md, Status and diagnostics.
  *
  * Best-effort by construction — the probes are loopback and this is already the
  * failure path, so a throw here must not replace the real error with its own.

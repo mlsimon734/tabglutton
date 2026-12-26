@@ -1,20 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 /**
- * The mark's geometry exists in four files, because nothing can share it: the popup,
- * cockpit, options, onboarding, and duplicate notice fetch `icons/logo-mark.svg` at runtime;
- * the promo tile inlines it so the tile stays a single `file://`-renderable page; and the
- * two app icons duplicate it because an icon is rasterized standalone with no stylesheet.
- *
- * A drifted copy is invisible until someone compares a store listing against the product —
- * which is exactly how the icon came to be a different mark from the extension's own. So the
- * copies are pinned to each other here rather than to a restated copy in this test, which
+ * The mark's geometry exists in four files, because nothing can share it
+ * (docs/ENGINEERING.md §Icons), and a drifted copy is easy to miss. So the copies
+ * are pinned to each other here rather than to a restated copy in this test, which
  * would only prove the test agrees with itself.
  */
-
-async function read(path: string): Promise<string> {
-  return await Bun.file(path).text();
-}
 
 const CANONICAL = "icons/logo-mark.svg";
 
@@ -29,7 +20,9 @@ const FULL = [CANONICAL, "icons/icon-chomp.svg", "docs/media/promo-tile.html"] a
 const SMALL = "icons/icon-chomp-small.svg";
 
 const SOURCES = Object.fromEntries(
-  await Promise.all([...FULL, SMALL].map(async (path) => [path, await read(path)] as const)),
+  await Promise.all(
+    [...FULL, SMALL].map(async (path) => [path, await Bun.file(path).text()] as const),
+  ),
 ) as Record<string, string>;
 
 /** The tab-with-handle silhouette. */

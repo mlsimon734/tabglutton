@@ -4,4 +4,3 @@
 export type BuildTarget = "firefox" | "chrome";
 export const TARGET: BuildTarget = "firefox";
 export const IS_CHROME = (TARGET as string) === "chrome";
-export const IS_FIREFOX = (TARGET as string) === "firefox";

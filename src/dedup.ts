@@ -1,4 +1,4 @@
-import { hasStrippedParams, normalizeUrl, type NormalizeOpts } from "./normalize.js";
+import { hasStrippedParams, pageKey, type NormalizeOpts } from "./normalize.js";
 
 export type Tab = browser.tabs.Tab;
 
@@ -29,20 +29,11 @@ export interface DupGroup<T extends DedupTab = Tab> {
   tabs: T[];
 }
 
-/**
- * Only web pages can be duplicates. Zen's window sync shows many pages' copies
- * in another window as discarded `about:blank` tabs, and closing that copy
- * closes the page; grouping those stand-ins closed every synced page that had
- * no duplicate at all (#117).
- */
-function isWebUrl(url: string | undefined): boolean {
-  return url !== undefined && (url.startsWith("https://") || url.startsWith("http://"));
+/** Whether rank `a` beats `b` at the first place they differ. */
+function outranks(a: number[], b: number[]): boolean {
+  const i = a.findIndex((v, k) => v !== b[k]);
+  return i !== -1 && a[i]! > b[i]!;
 }
-
-function webKey(url: string | undefined, opts: NormalizeOpts): string | null {
-  return isWebUrl(url) ? normalizeUrl(url, opts) : null;
-}
-
 /** Never a `normalizeUrl` key, so it only ever makes an index disagree. */
 const NOT_WEB = "\0not-web";
 
@@ -52,31 +43,29 @@ interface Page<T> {
   tab: T;
 }
 
+/**
+ * Only web pages can be duplicates. Zen's window sync shows many pages' copies
+ * in another window as discarded `about:blank` tabs, and closing that copy
+ * closes the page; grouping those stand-ins closed every synced page that had
+ * no duplicate at all (#117).
+ */
 function tabPages<T extends DedupTab>(tabs: T[], opts: NormalizeOpts): Page<T>[] {
   const pages: Page<T>[] = [];
   for (const tab of tabs) {
-    const key = webKey(tab.url, opts);
+    const key = pageKey(tab.url, opts);
     if (key) pages.push({ key, tab });
   }
   return pages;
 }
 
 /**
- * Zen's window sync (on by default since Zen 1.18) shows every tab of a space
- * in every window. Each window's copy has its own tab id, closing any copy
- * closes the page in every window, and nothing the extension can read names the
- * page a copy belongs to (#117). What the copies share is their position: Zen
- * replays every open, move, pin and group into each window, so a page sits at
- * the same index everywhere. Measured on Zen 1.23.3b across fresh, discarded,
- * moved, selected, reloaded, navigated, space-switched and session-restored
- * windows; the URL, title and last-access time each disagreed somewhere.
+ * Zen's window sync shows every tab of a space in every window. Each copy has its
+ * own tab id, and closing any copy closes the page in every window. What the
+ * copies share is their index.
  *
  * So the web tabs at one index are one page, standing in as the copy
- * `pickKeeper` would keep. A copy can still report the address its page has since left (Zen
- * never updates a background copy's URL), and closing that copy would close
- * whatever the page shows now; a page whose copies disagree is left out. Every
- * mistaken pairing (an unsynced window, windows on different spaces) can only
- * hide a duplicate, never close a page that has none.
+ * `pickKeeper` would keep. A page whose copies disagree is left out, so a mistaken
+ * pairing can only hide a duplicate. docs/ENGINEERING.md §Zen window sync.
  */
 function syncedPages<T extends DedupTab>(
   tabs: T[],
@@ -85,7 +74,7 @@ function syncedPages<T extends DedupTab>(
 ): Page<T>[] {
   const keysAt = new Map<number, Set<string>>();
   const note = (tab: SyncedTab): string | null => {
-    const key = webKey(tab.url, opts);
+    const key = pageKey(tab.url, opts);
     // `about:blank` is what a stand-in copy reports, so it says nothing about
     // the page. Any other address that is not a web page is the page itself
     // (it navigated to `about:addons`, say) and disagrees with a stale copy.
@@ -117,14 +106,12 @@ function syncedPages<T extends DedupTab>(
 export type StandInTab = Pick<DedupTab, "id" | "url" | "index"> & { windowId?: number };
 
 /**
- * The ids of Zen's stand-in copies among every window's tabs: the copy of a
- * page in a window that is not showing it, which reports `about:blank` (most
- * often discarded, always titled as the page) while the page itself sits at
- * the same index in another window (see `syncedPages`). Closing a stand-in
- * closes the page, and its undo record could only say `about:blank` (#117), so
- * a stand-in is never offered or closed. A blank tab with no other window
- * showing something at its index is the user's own. Pass every window's tabs,
- * and only on Zen.
+ * The ids of Zen's stand-in copies: the copy of a page in a window that is not
+ * showing it, which reports `about:blank` while the page itself sits at the same
+ * index in another window. Closing a stand-in closes the page, and undo could only
+ * reopen `about:blank`, so one is never offered or closed. A blank tab with nothing
+ * at its index elsewhere is the user's own. Pass every window's tabs, and only on
+ * Zen. docs/ENGINEERING.md §Zen window sync.
  */
 export function zenStandIns(windows: readonly StandInTab[]): Set<number> {
   const shownAt = new Map<number, Set<number | undefined>>();
@@ -148,22 +135,12 @@ export type MirrorTab = StandInTab &
   Pick<DedupTab, "active" | "lastAccessed"> & { discarded?: boolean };
 
 /**
- * The ids of Zen's mirrored copies that a listing should leave out, so each
- * page is listed once. Pinned, discarded and grouped pages' copies report the
- * page's real URL rather than `about:blank` (docs/ENGINEERING.md §Zen window
- * sync), so `zenStandIns` cannot see them, and a listing of every window
- * counted each such page once per window — and an agent pairing by URL took the
- * copies for duplicates, when closing either closes the page everywhere.
- *
- * Dedup's pairing, applied to a listing: the web tabs at one index across
- * windows are one page when every copy there normalizes to one key. The copy
- * kept is the one an agent can do most with — the active one, then a loaded
- * one, then the most recently used — and the rest are left out. Since every
- * copy reports the same page, the kept one's URL is what a close of it records.
- * An index whose copies disagree (one shows the address its page has left, or
- * a page outside the web) is left whole, as Dedup leaves it: listing a page
- * twice is the safe mistake. `about:blank` copies are stand-ins and say
- * nothing. Pass every window's tabs, and only on Zen.
+ * The ids of Zen's mirrored copies that a listing should leave out, so each page is
+ * listed once: closing any copy closes the page everywhere. The copy kept is the
+ * active one, then a loaded one, then the most recently used. An index whose copies
+ * disagree is left whole, since listing a page twice is the safe mistake.
+ * `about:blank` copies are stand-ins and say nothing. Pass every window's tabs, and
+ * only on Zen. docs/ENGINEERING.md §Zen window sync.
  */
 export function zenMirrorCopies(windows: readonly MirrorTab[], opts: NormalizeOpts): Set<number> {
   const atIndex = new Map<number, MirrorTab[]>();
@@ -181,15 +158,9 @@ export function zenMirrorCopies(windows: readonly MirrorTab[], opts: NormalizeOp
   const ids = new Set<number>();
   for (const copies of atIndex.values()) {
     if (copies.length < 2) continue;
-    const keys = new Set(copies.map((t) => webKey(t.url, opts) ?? NOT_WEB));
+    const keys = new Set(copies.map((t) => pageKey(t.url, opts) ?? NOT_WEB));
     if (keys.size !== 1 || keys.has(NOT_WEB)) continue;
-    let kept = copies[0]!;
-    for (const t of copies) {
-      const r = rank(t);
-      const best = rank(kept);
-      const i = r.findIndex((v, k) => v !== best[k]);
-      if (i !== -1 && r[i]! > best[i]!) kept = t;
-    }
+    const kept = copies.reduce((best, t) => (outranks(rank(t), rank(best)) ? t : best));
     for (const t of copies) if (t !== kept) ids.add(t.id!);
   }
   return ids;
@@ -262,15 +233,5 @@ export function pickKeeper<T extends DedupTab>(tabs: T[], opts: NormalizeOpts): 
     hasStrippedParams(t.url, opts) ? 0 : 1,
     t.lastAccessed ?? 0,
   ];
-  let best = tabs[0]!;
-  let bestRank = rank(best);
-  for (const t of tabs) {
-    const r = rank(t);
-    const i = r.findIndex((v, k) => v !== bestRank[k]);
-    if (i !== -1 && r[i]! > bestRank[i]!) {
-      best = t;
-      bestRank = r;
-    }
-  }
-  return best;
+  return tabs.reduce((best, t) => (outranks(rank(t), rank(best)) ? t : best));
 }

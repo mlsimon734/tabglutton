@@ -13,11 +13,8 @@ import { sanitizePathSegment } from "./path-segment.js";
 import { vaultWarningFor } from "./vault-warning.js";
 
 // Protocol 3 binds the token proof to the endpoint and the role it is presented
-// as (see deriveProof). It is a hard cut with no negotiated downgrade, because
-// the whole point of the change is that a protocol-2 proof is relayable and a
-// fallback would keep that reachable — an attacker who can imitate the marker
-// can also claim to be old. Protocol 2 made tabs_list's default limit and
-// tab_clip's vault override mandatory on both ends.
+// as (see deriveProof). There is no downgrade, because a protocol-2 proof is
+// relayable: docs/BRIDGE.md.
 export const BRIDGE_PROTO = 3;
 
 /**
@@ -152,14 +149,9 @@ export const BRIDGE_HEARTBEAT_MS = 20_000;
  * Heartbeat cadence while no agent session is attached to the hub — see
  * `sessions` on the hello-ack for what that means and why it exists.
  *
- * It has to sit comfortably above *both* engines' background-idle timeouts
- * (~30s), because on Chrome a WebSocket message is itself activity: a beat every
- * 20s into an idle detached hub's browser connection would reset the MV3 idle
- * timer forever and pin the service worker for nobody, which is the exact cost
- * the entitlement exists to avoid. Five minutes is far past that line while
- * still noticing a hung browser eventually. The resolution loss is bounded and
- * deliberate: a hub with no session has nothing in flight to protect, and the
- * fast cadence is restored the instant one attaches.
+ * It has to exceed *both* engines' background-idle timeouts (~30s): on Chrome a
+ * WebSocket message is itself activity, so a faster beat would never let the
+ * service worker suspend. docs/ENGINEERING.md §Detached hub.
  */
 export const BRIDGE_IDLE_HEARTBEAT_MS = 5 * 60_000;
 
@@ -175,30 +167,10 @@ export const BRIDGE_HANDSHAKE_TIMEOUT_MS = 5_000;
  * Deadline for the dial itself — getting a socket open at all. Deliberately
  * enormous next to the handshake, because a connect is not ours to schedule.
  *
- * Gecko delays reconnects to an endpoint that has been refusing
- * (`network.websocket.delay-failed-reconnects`), and applies that delay *before*
- * issuing the TCP connect — so the socket sits in CONNECTING with nothing for
- * `lsof` to see, and any deadline shorter than the delay aborts every attempt
- * before it can land. Both earlier values were shorter and both wedged the
- * bridge completely: verified on Zen against a sidecar answering `curl` in
- * 0.47ms with a 101, while the extension dialled and timed out at a flat 25s
- * forever. The tell that it is this and not a dead server: the browser reaches
- * the same port fine over plain HTTP (`http://127.0.0.1:4588/` renders Gullet's
- * 403), and the timeout is suspiciously *constant* — a real connect failure
- * varies, a deadline does not.
- *
- * 120s is twice the worst case the browser can impose, which is worth stating
- * exactly because the number looks arbitrary otherwise. The backoff is
- * `FailDelayManager` in `netwerk/protocol/websocket/WebSocketChannel.cpp`:
- * `kWSReconnectMaxDelay` caps it at 60s, reached by growing x1.5 per failed
- * connect from 200-400ms, so ~14 consecutive failures hit the ceiling. It is
- * measured from the *last* failure, and a successful connect drops the record
- * outright — so it only ever bites a bridge that has been dialling an empty port
- * for minutes, which is what BridgeClient's probe now avoids.
- *
- * What this bounds, then, is the pathological socket that neither opens nor
- * errors at all, which would otherwise pin the client in "connecting" for the
- * life of the page. Every other path resolves long before it.
+ * Gecko delays reconnects to an endpoint that has been refusing, by up to 60s and
+ * *before* the TCP connect, so a deadline shorter than the delay aborts every
+ * attempt before it can land. 120s is twice that cap: do not shorten it.
+ * docs/ENGINEERING.md §FailDelay.
  */
 export const BRIDGE_DIAL_TIMEOUT_MS = 120_000;
 
@@ -210,15 +182,8 @@ export const BRIDGE_DIAL_TIMEOUT_MS = 120_000;
  * full period before there is any socket. Answering "no browser is connected"
  * inside that window reports a scheduling artefact as a missing browser.
  *
- * 45s = one 30s alarm period plus the slop that sits on top of it, none of
- * which is small at this project's scale: alarm delivery jitter, waking and
- * re-running `init()` over ~1000 tabs on the page's single thread, then
- * probe + dial + handshake. The previous 35s left 5s for all of that and lost
- * the race often enough that "first call fails, immediate retry succeeds" was
- * the observed session-start signature. The awake path does not need the
- * margin at all — `IDLE_PROBE_MS` in bridge-client typically lands the
- * connect within a few seconds — so the full wait is only ever served when
- * the page really was suspended, or no browser is running.
+ * 45s = one 30s alarm period plus alarm jitter, `init()` over a large backlog, then
+ * probe, dial and handshake. docs/BRIDGE.md has the measurements.
  */
 export const BRIDGE_CONNECT_WAIT_MS = 45_000;
 
@@ -286,16 +251,24 @@ export const TAB_CLIP_COLLECTION_CAPABILITY = "tab_clip.collection";
 export const TABS_LIST_DOMAIN_CAPABILITY = "tabs_list.domain";
 /**
  * `digest_report.routes`: `digest_report` takes the five route fates (`track`,
- * `readwise`, `note`, `close`, `could-not-read`) with `topic`, `try`, `due` and
- * `readwise`, answers `routesDue` (always empty since 0.6.0, when lines began
+ * `readwise` (`read` since 0.6.1), `note`, `close`, `could-not-read`) with
+ * `topic`, `try`, `due` and `readwise`, answers `routesDue` (always empty since 0.6.0, when lines began
  * to wait for the user), and `digest_mirror` records each line's outcome. An older extension knows four other fates and would store a
  * close-only report with no route at all.
  */
 export const DIGEST_ROUTES_CAPABILITY = "digest_report.routes";
+/**
+ * `digest_report.read`: the reading fate is `read`, with `savedTo` naming the
+ * app, and `tabs_list` says where the user's reading goes (`readingList`). An
+ * older extension knows it as `readwise`, for that one app: Gullet translates
+ * (`toReadwiseItem`) rather than refusing the report.
+ */
+export const DIGEST_READ_CAPABILITY = "digest_report.read";
 export const EXTENSION_CAPABILITIES: readonly string[] = [
   TAB_CLIP_COLLECTION_CAPABILITY,
   TABS_LIST_DOMAIN_CAPABILITY,
   DIGEST_ROUTES_CAPABILITY,
+  DIGEST_READ_CAPABILITY,
 ];
 
 /**
@@ -304,9 +277,39 @@ export const EXTENSION_CAPABILITIES: readonly string[] = [
  * the hub did not name, because an older hub drops the frame without answering.
  *
  * `digest_lines`: write, replace and remove a digest's lines on the user's
- * approval. The one hub method, and the only traffic that starts in the browser.
+ * approval.
+ *
+ * `digest_lines.read`: it takes `read` lines too. An older one refuses the
+ * whole request over one, so the extension does not send it.
  */
-export const GULLET_CAPABILITIES: readonly string[] = ["digest_lines"];
+export const DIGEST_READ_LINES_CAPABILITY = "digest_lines.read";
+
+/**
+ * The apps Gullet saves pages to itself, on the user's press. This list and one
+ * `SaveService` in gullet/src/save-services.ts are all an app is: Settings, the
+ * panel, the wire and the stored key are driven by the id. See docs/BRIDGE.md
+ * §Save services.
+ */
+export const SAVE_SERVICES = {
+  readwise: { name: "Readwise", keyUrl: "https://readwise.io/access_token" },
+} as const satisfies Record<string, { name: string; keyUrl: string }>;
+export type SaveServiceId = keyof typeof SAVE_SERVICES;
+export const SAVE_SERVICE_IDS = Object.keys(SAVE_SERVICES) as SaveServiceId[];
+
+export function isSaveServiceId(value: unknown): value is SaveServiceId {
+  return (SAVE_SERVICE_IDS as readonly unknown[]).includes(value);
+}
+
+/** What a hub that can save to `service` advertises: `save_service`, and `reading` on `digest_lines`. */
+export function saveServiceCapability(service: SaveServiceId): string {
+  return `save_service.${service}`;
+}
+
+export const GULLET_CAPABILITIES: readonly string[] = [
+  "digest_lines",
+  DIGEST_READ_LINES_CAPABILITY,
+  ...SAVE_SERVICE_IDS.map(saveServiceCapability),
+];
 
 export interface ChallengeMessage {
   type: "challenge";
@@ -374,17 +377,11 @@ export const RETIRING_FOR_NEWER_PEER = "retiring-for-newer-peer";
  * A version with any non-numeric component is unreadable, and an unreadable one
  * compares as **equal** rather than being coerced into an ordering. That is the
  * only safe direction for the single thing this decides: whether a running hub
- * should shut itself down for an arriving peer. Coercing the unreadable part to
- * zero looks harmless and is not — it makes `1.0.0-beta.2` parse as a *fourth*
- * component and outrank `1.0.0`, so a prerelease would retire the release.
+ * should shut itself down for an arriving peer. Reading the unreadable part as zero
+ * would let `1.0.0-beta.2` retire `1.0.0`.
  *
- * The arguments are typed `string` and one of them is not: `gullet` on the hello
- * is JSON off a socket, and `parseMessage` narrows the frame's `type` and
- * nothing else. A number there reached `value.split` and threw out of
- * `completeHandshake` — after the handshake reaper had been disarmed, so the
- * socket then sat open forever with nothing left to close it. Not a string is
- * the most unreadable a version gets, and gets the answer that already exists
- * for unreadable.
+ * The arguments are typed `string`, but `gullet` on the hello is unvalidated JSON
+ * off a socket, so a non-string counts as unreadable too.
  */
 export function compareGulletVersions(a: string, b: string): number {
   const parts = (value: string): number[] | null => {
@@ -426,17 +423,12 @@ export interface HelloAckMessage {
 }
 
 /**
- * How many agent sessions the hub is serving, sent on every transition through
- * zero. This is the extension's entitlement to hold its background page awake.
+ * How many agent sessions the hub is serving, sent after every change. This is the
+ * extension's entitlement to hold its background page awake.
  *
- * A session-scoped hub is spawned by an agent harness and dies with it, so a
- * live socket was itself proof that somebody was waiting on the browser — which
- * is what justified `KEEPALIVE_PING_MS` pinning the event page. A **detached**
- * hub outlives every session, so that proof is gone: staying connected around
- * the clock would mean never suspending, spending wakeups on nobody. The hub
- * knows the answer (it counts its attached peers, plus its own MCP half when it
- * has one) and says so; the extension keeps the page awake only while the count
- * is above zero, and otherwise lets itself suspend and redial on the next wake.
+ * A detached hub outlives every session, so a live socket no longer proves that
+ * somebody is waiting; the extension keeps the page awake only while the count is
+ * above zero. docs/ENGINEERING.md §Detached hub.
  *
  * Deliberately a count rather than a flag: it costs the same and it is the
  * number a user staring at a bridge that will not stay connected wants to see.
@@ -514,25 +506,10 @@ export type ProofRole = "browser" | "peer" | "probe" | "server";
  * role the prover is claiming and the loopback port the proof is being
  * presented at. Both sides derive it identically.
  *
- * The channel binding is the whole of protocol 3, and it exists because without
- * it the mutual proof was **relayable**. Proto 2 hashed only the token and the
- * nonce, in one direction-agnostic function, and every honest client proves
- * first, on demand, to anything that answers the marker probe. So a local
- * process that knew no token could bind a free candidate port, wait for the
- * extension's rotation or a sidecar's election sweep to dial it, forward the
- * *real* hub's challenge nonce as its own, and replay the answer to that hub as
- * a peer hello. Measured against the real Hub: full tool access — list, read,
- * clip, close — plus a `gullet` version high enough to retire a detached hub and
- * take its port for good. SECURITY-REVIEW.md carries the exploit and the
- * before/after.
- *
- * Binding the port is what breaks it: the honest client's proof names the port
- * it dialled, which is the attacker's, and the hub only accepts one naming its
- * own. Binding the role is cheaper still and independently worth it — a relayed
- * browser proof can never be spent as a peer, so any future gap in the port
- * binding degrades to impersonating a browser rather than owning the tool
- * surface. Direction alone would not have been enough: the extension and the
- * attacker are both *clients*, so a client/server split leaves the relay intact.
+ * Do not drop either binding. Without the port, a local process that knows no token
+ * can relay an honest client's proof to the real hub; naming the dialled port breaks
+ * that. The role keeps a relayed browser proof from being spent as a peer.
+ * SECURITY-REVIEW.md §1.
  *
  * Token and nonce are both length-prefixed. The token always was — without it
  * ("a:b", "c") and ("a", "b:c") hash the same bytes — and the nonce joins it now
@@ -552,7 +529,7 @@ export async function deriveProof(
   return toHex(new Uint8Array(digest));
 }
 
-function toHex(bytes: Uint8Array): string {
+export function toHex(bytes: Uint8Array): string {
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
@@ -606,16 +583,9 @@ export function isBridgeMethod(value: unknown): value is BridgeMethod {
  * Methods the sidecar issues on its own behalf, which are deliberately **not**
  * agent tools.
  *
- * `BRIDGE_METHODS` doubles as Gullet's MCP routing table (`route` in
- * gullet/src/tools.ts admits exactly the names it holds), so anything added
- * there becomes callable by a model. `clip_confirm` must not be: it writes into
- * the user's clip memory, and the one thing that gives the `verified` state its
- * meaning is that only a filesystem check can produce it. An agent able to
- * assert it could mark a page as provably filed by saying so.
- *
- * A separate list keeps that distinction structural rather than a guard someone
- * later reads as redundant, and leaves `route`'s "the method list is the tool
- * list" invariant literally true.
+ * `BRIDGE_METHODS` doubles as Gullet's MCP routing table, so anything added there
+ * becomes callable by a model. `clip_confirm` must not be: only a filesystem check
+ * may produce `verified`. docs/ENGINEERING.md §Clip memory.
  *
  * `digest_mirror` is the same kind of fact: whether a digest's note reached the
  * disk, which only Gullet — the party that wrote it — can say. A model able to
@@ -640,8 +610,7 @@ export function isBridgeWireMethod(value: unknown): value is BridgeWireMethod {
  * Methods the hub serves to the extension, and to nothing else: a peer's frames
  * go to another parser, and none of these is an agent tool.
  */
-export const BRIDGE_HUB_METHODS = ["digest_lines"] as const;
-export type BridgeHubMethod = (typeof BRIDGE_HUB_METHODS)[number];
+export type BridgeHubMethod = "digest_lines" | "save_service";
 
 /**
  * How well a page's filing is known, for a page the extension remembers filing.
@@ -663,10 +632,7 @@ export type ClipMark = "launched" | "verified";
 /**
  * Tell the extension a clip it recorded as `launched` was found on disk.
  *
- * The verdict exists in Gullet and nowhere else — the browser cannot see a
- * vault — and before this it was spent on the close decision and then thrown
- * away, leaving the extension permanently unable to distinguish its two states
- * for the destination where the distinction matters most.
+ * Only Gullet can see the vault: docs/ENGINEERING.md §Clip memory.
  *
  * Identified by the clipped page's URL rather than by the note path: the
  * extension keys its memory by normalized URL, and the path is a fact about a
@@ -684,10 +650,8 @@ export function parseClipConfirmParams(raw: unknown): ClipConfirmParams {
 
 /**
  * One tab as an agent sees it. Every field that is false or unknown is
- * **omitted**, not sent — this object is repeated once per tab into a model's
- * context, and on a real backlog the boilerplate outweighed the signal:
- * measured over 874 tabs, `discarded`/`hidden`/`active`/`pinned` cost 17.6% of
- * a 306 KB listing while carrying eleven true values between them. Absent means
+ * **omitted**, not sent, because this object is repeated once per tab into a
+ * model's context (measured in docs/BRIDGE.md). Absent means
  * false; absent `lastAccessed` means the browser did not report one.
  */
 export interface BridgeTab {
@@ -752,12 +716,8 @@ export interface BridgeTab {
 export type TabsListSort = "recent" | "oldest" | "window";
 
 /**
- * Default ceiling on tabs returned. A listing is the one bridge result whose
- * size scales with the user's backlog, and it lands whole in a model's context:
- * 874 tabs came back as 306 KB and blew past the client's tool-result limit, so
- * the agent got nothing at all. Truncating is strictly better than that — and
- * always reported, via `matched` and `truncated`, so an agent can see it did not
- * get everything and narrow with `query` instead of guessing.
+ * Default ceiling on tabs returned, since a listing lands whole in a model's
+ * context. Truncation is always reported, via `matched` and `truncated`.
  */
 export const TABS_LIST_DEFAULT_LIMIT = 200;
 
@@ -766,11 +726,8 @@ export const TABS_LIST_MAX_LIMIT = 2000;
 
 /**
  * Default ceiling on `groupBy: "domain"` rows, which is much tighter than the
- * tab default because a domain histogram has a long, uninformative tail. A real
- * 874-tab backlog held 298 distinct domains, and everything past roughly the
- * fiftieth was a single tab — 250 rows of noise around the ~20 that describe the
- * backlog. `domains` still reports the true count, so the tail is visible
- * without being spelled out.
+ * tab default because a domain histogram has a long, uninformative tail. `domains`
+ * still reports the true count.
  */
 export const TABS_LIST_DEFAULT_GROUP_LIMIT = 50;
 
@@ -807,7 +764,15 @@ export interface ResolvedTabsListParams extends TabsListParams {
   limit: number;
 }
 
+/**
+ * Where pages to read go, by the user's setting: a note Gullet writes, an app
+ * the agent saves to, or (`direct`) an app Gullet saves to once the user approves.
+ */
+export type ReadingList = { note: string } | { app: string } | { direct: string };
+
 export interface TabsListResult {
+  /** Told with the listing, which every digest starts from. Absent from an older extension. */
+  readingList?: ReadingList;
   tabs: BridgeTab[];
   /** Tabs matching `query` before `limit` was applied. */
   matched: number;
@@ -840,11 +805,8 @@ export interface TabsListGroupResult {
 }
 
 /**
- * The domain a tab is filed under for `groupBy`. Deliberately the hostname
- * rather than the registrable domain: eTLD+1 needs the Public Suffix List,
- * which is a dependency this protocol module cannot take and a table that goes
- * stale, and for triage `docs.google.com` vs `mail.google.com` is the
- * distinction that matters anyway.
+ * The domain a tab is filed under for `groupBy`: the hostname, not the registrable
+ * domain, for the reasons in docs/BRIDGE.md.
  */
 export function tabDomain(url: string): string {
   let parsed: URL;
@@ -885,14 +847,8 @@ function compareTabs(sort: TabsListSort): (a: BridgeTab, b: BridgeTab) => number
 /**
  * The `query` and `includeHidden` cut, on its own.
  *
- * Split out of `selectTabs` because `groupBy` needs the same filter but none of
- * the sorting or truncation, and folding it into `selectTabs` meant the grouping
- * path silently skipped it: `tabs_list { query: "x.com", groupBy: "domain" }`
- * counted the whole backlog. Caught against a real 874-tab browser, where the
- * extension was older than Gullet and so did not pre-filter — which is exactly
- * the version skew the second pass exists to cover, so a newer extension would
- * have hidden the bug rather than prevented it. Returns a new array; callers
- * sort it in place.
+ * Split out of `selectTabs` because `groupBy` needs the filter without the sorting
+ * or truncation. Returns a new array; callers sort it in place.
  */
 export function filterTabs(tabs: readonly BridgeTab[], params: TabsListParams): BridgeTab[] {
   const includeHidden = params.includeHidden ?? true;
@@ -968,11 +924,8 @@ export const TABS_LOAD_MAX_BATCH = 20;
 
 /**
  * Wall-clock budget for one `tabs_load` call, deliberately under
- * BRIDGE_REQUEST_TIMEOUT_MS. A batch that overran the request timeout would be
- * reported to the agent as a plain timeout even though most of its tabs had in
- * fact loaded — the worst outcome available, since the agent would then repeat
- * work the browser already did. Stopping first lets the call answer for every
- * tab, marking the ones it did not reach as pending.
+ * BRIDGE_REQUEST_TIMEOUT_MS, so the call can still answer for every tab, marking
+ * the ones it did not reach as pending.
  */
 export const TABS_LOAD_DEADLINE_MS = 30_000;
 
@@ -1330,21 +1283,65 @@ export interface UndoCloseResult {
  *
  * - `track` — a deadline, or in progress. Stays open, offered a Move to top,
  *   and gets a line in the tracker note (with `due` when there is one).
- * - `readwise` — the user will read or watch it start to finish. The agent saves
- *   it with its own Readwise tools and says so with `readwise: "saved"`; the
- *   row closes only on that claim, which nothing here checks.
+ * - `read` — the user will read or watch it start to finish. The user's setting
+ *   says where it goes: a line in the reading note, closed once Gullet has
+ *   written it, or an app the agent saves to with its own tools and names in
+ *   `savedTo`; then the row closes only on that claim, which nothing here checks.
  * - `note` — might be needed again for something the user already does. One
  *   line in the running note named by `topic`, then closed once Gullet has
  *   written the line. `try` makes the line a checkbox.
  * - `close` — read, judged, and offered for one undoable close.
  * - `could-not-read` — the reading never reached the content; left open.
  */
-export const DIGEST_FATES = ["track", "readwise", "note", "close", "could-not-read"] as const;
+export const DIGEST_FATES = ["track", "read", "note", "close", "could-not-read"] as const;
 export type DigestFate = (typeof DIGEST_FATES)[number];
 
-/** The fates that get a line on disk: `note` in its topic note, `track` in the tracker. */
-export function fateHasLine(fate: DigestFate): fate is "note" | "track" {
-  return fate === "note" || fate === "track";
+/** The fates that can get a line on disk. */
+export type DigestLineFate = "note" | "track" | "read";
+
+/** `note` in its topic note, `track` in the tracker, `read` in the reading note. */
+export function fateHasLine(fate: unknown): fate is DigestLineFate {
+  return fate === "note" || fate === "track" || fate === "read";
+}
+
+/** The note `read` lines go to, by name, beside the topic notes. */
+export const READING_NOTE = "Reading";
+
+/** What the `read` fate was called before 0.6.1, when Readwise was the only app. */
+const READWISE = "Readwise";
+
+/**
+ * A digest item in today's words, whichever it came in: `readwise` is `read`,
+ * and `readwise: "saved"` is `savedTo: "Readwise"`. Anything else is untouched,
+ * so the parser still sees, and refuses, what is wrong with it.
+ */
+export function fromReadwiseItem(raw: unknown): unknown {
+  const item = asRecord(raw);
+  if (!item || !speaksReadwise(item)) return raw;
+  const { readwise, ...rest } = item;
+  return {
+    ...rest,
+    ...(item.fate === "readwise" ? { fate: "read" } : {}),
+    ...(readwise === "saved" ? { savedTo: READWISE } : readwise === undefined ? {} : { readwise }),
+  };
+}
+
+/**
+ * The same item for a peer from before 0.6.1. Its one claim is a save to
+ * Readwise, so a save to any other app is not passed on, and the row stays open.
+ */
+export function toReadwiseItem(raw: unknown): unknown {
+  const item = asRecord(raw);
+  if (!item || item.fate !== "read") return raw;
+  const { savedTo, ...rest } = item;
+  const saved = typeof savedTo === "string" && /^readwise( reader)?$/i.test(savedTo.trim());
+  return { ...rest, fate: "readwise", ...(saved ? { readwise: "saved" } : {}) };
+}
+
+/** Whether an item is in the words used before 0.6.1. */
+export function speaksReadwise(raw: unknown): boolean {
+  const item = asRecord(raw);
+  return item !== null && (item.fate === "readwise" || "readwise" in item);
 }
 
 /** Why a `could-not-read` item could not be read. Required for that fate, refused for the others. */
@@ -1388,8 +1385,8 @@ export interface DigestReportItem {
   try?: true;
   /** `track` only: an ISO date, `YYYY-MM-DD`. */
   due?: string;
-  /** `readwise` only: the agent says it saved the page to Readwise. Its claim; never checked. */
-  readwise?: "saved";
+  /** `read` only: the app the agent says it saved the page to. Its claim; never checked. */
+  savedTo?: string;
 }
 
 /** Why an item's line was not written. A closed set: it is stored and shown. */
@@ -1406,6 +1403,17 @@ export const DIGEST_ROUTE_FAILURES = [
   "edited",
   /** The topic names the tracker note, where only track lines go. */
   "tracker-topic",
+  // A page that goes to an app Gullet saves to (`SAVE_SERVICES`), not to a note.
+  /** Gullet holds no key for the app. */
+  "not-connected",
+  /** The app no longer accepts the key. */
+  "key-rejected",
+  /** The app's rate limit, or more pages than one press has time for. Pressing again goes on. */
+  "app-busy",
+  /** No answer from the app. The page may or may not be there; saving it again is safe. */
+  "app-unreachable",
+  /** The app answered and did not confirm the save. */
+  "app-refused",
   // The rest are the extension's own: the request never got an answer.
   /** The agent bridge is switched off. */
   "bridge-off",
@@ -1437,6 +1445,8 @@ export type DigestRoute =
       /** Why the latest attempt to change or remove it did not. */
       problem?: DigestRouteFailure;
     }
+  /** The app confirmed it has the page. `noted`: the row's line is on it too. */
+  | { state: "saved"; service: SaveServiceId; noted: boolean; at: number }
   | { state: "failed"; reason: DigestRouteFailure; at: number };
 
 /** One line's outcome, as Gullet reports it over `digest_mirror`. */
@@ -1446,7 +1456,7 @@ export type DigestLineOutcome =
 
 /** What a line is made of: the fields `routeLine` prints, and the fate that picks its note. */
 export interface DigestLineItem {
-  fate: "note" | "track";
+  fate: DigestLineFate;
   url: string;
   title: string;
   reason: string;
@@ -1467,16 +1477,68 @@ export interface DigestLineChange {
   was: DigestLineItem[];
 }
 
-/** Extension → hub, once the user has approved: see `BRIDGE_HUB_METHODS`. */
-export interface DigestLinesParams {
-  digestId: string;
-  /** As `DigestReportResult.vault`. */
+/**
+ * Where Gullet's folders are when its config names no absolute one: `vault`,
+ * the user's Obsidian vault, when clips go to Obsidian and one is set; `files`,
+ * when clips go to Markdown files, for the notes folder Gullet keeps for that.
+ * Neither: an Obsidian destination with no vault yet, and nothing is written.
+ * The browser never names a path.
+ */
+export interface NotesPlace {
   vault?: string;
+  files?: true;
+}
+
+/** Extension → hub, once the user has approved: see `BridgeHubMethod`. */
+export interface DigestLinesParams extends NotesPlace {
+  digestId: string;
+  /** Save `read` items to this app instead of writing them in the reading note. */
+  reading?: SaveServiceId;
   lines: DigestLineChange[];
 }
 
-/** `removed`: no line of ours for this item is on disk any more. */
-export type DigestLineResult = DigestLineOutcome | { index: number; state: "removed" };
+/** `removed`: no line of ours for this item is on disk any more. `saved`: see `DigestRoute`. */
+export type DigestLineResult =
+  | DigestLineOutcome
+  | { index: number; state: "saved"; service: SaveServiceId; noted: boolean }
+  | { index: number; state: "removed" };
+
+/**
+ * Extension → hub, from Settings: connect an app with the user's key, forget
+ * the key (`null`), or, with no `key`, ask whether the stored one works. Gullet
+ * keeps the key; the browser never does and is never told it.
+ */
+export interface SaveServiceParams {
+  service: SaveServiceId;
+  key?: string | null;
+}
+
+export type SaveServiceResult =
+  | { connected: true }
+  /** Whatever was stored before stands, except after `key: null`. */
+  | { connected: false; reason: DigestRouteFailure };
+
+/** Longer than any token an app hands out. */
+const SAVE_KEY_MAX = 512;
+
+export function parseSaveServiceParams(raw: unknown): SaveServiceParams {
+  const obj = asRecord(raw);
+  if (!isSaveServiceId(obj?.service)) badRequest("service is not one this Gullet saves to");
+  const { service, key } = obj;
+  if (key === undefined || key === null) return { service, ...(key === null ? { key } : {}) };
+  // One printable word: it goes into a header.
+  if (typeof key !== "string" || key.length > SAVE_KEY_MAX || !/^[\x21-\x7e]+$/.test(key)) {
+    badRequest("key must be one word of printable text");
+  }
+  return { service, key };
+}
+
+export function parseSaveServiceResult(raw: unknown): SaveServiceResult {
+  const obj = asRecord(raw);
+  if (obj?.connected === true) return { connected: true };
+  const reason = DIGEST_ROUTE_FAILURES.find((r) => r === obj?.reason);
+  return { connected: false, reason: reason ?? "no-answer" };
+}
 
 /**
  * Who wrote the report, as Gullet heard it from the MCP client's own
@@ -1525,11 +1587,12 @@ export interface DigestNoteSource {
   items: DigestNoteItem[];
 }
 
-export interface DigestReportResult {
+export interface DigestReportResult extends NotesPlace {
   digestId: string;
   /** `duplicate`: an identical report is already held, and nothing was stored twice. */
   stored: "new" | "duplicate";
-  counts: Record<DigestFate, number>;
+  /** By fate. */
+  counts: Record<string, number>;
   /**
    * Item indices whose `tabId` was not open on that `url` when the report
    * arrived. Stored anyway — the panel says so on the row, and an action later
@@ -1544,12 +1607,7 @@ export interface DigestReportResult {
    * reads the empty list and writes nothing unreviewed. Gullet strips it.
    */
   routesDue: number[];
-  /**
-   * Where the note goes when Gullet's config names no absolute folder: the
-   * user's configured Obsidian vault, present only when clips go to Obsidian and
-   * one is set. Gullet strips it (and `note`) before the agent sees the result.
-   */
-  vault?: string;
+  /** Gullet strips it, and the `NotesPlace` fields, before the agent sees the result. */
   note: DigestNoteSource;
   /** One sentence for the agent to relay. */
   next: string;
@@ -1559,14 +1617,14 @@ export interface DigestReportResult {
 export function digestCounts(
   items: ReadonlyArray<{ fate: DigestFate }>,
 ): Record<DigestFate, number> {
-  const counts = { track: 0, readwise: 0, note: 0, close: 0, "could-not-read": 0 };
+  const counts = { track: 0, read: 0, note: 0, close: 0, "could-not-read": 0 };
   for (const item of items) counts[item.fate] += 1;
   return counts;
 }
 
 /** What `digest_report` tells the agent to tell the user. */
 export const DIGEST_REPORT_NEXT =
-  "The digest is in Tabglutton's full view, under Digest (the popup offers Review digest). Nothing was moved, closed or written to a topic or tracker note: the user edits and approves the lines there.";
+  "The digest is in Tabglutton's full view, under Digest (the popup offers Review digest). Nothing was moved, closed or written to a topic, tracker or reading note: the user edits and approves the lines there.";
 
 /**
  * Gullet → extension: what became of the note (`state`, see
@@ -1625,10 +1683,6 @@ export class BridgeRequestError extends Error {
     this.name = "BridgeRequestError";
     this.code = code;
   }
-
-  toBridgeError(): BridgeError {
-    return { code: this.code, message: this.message };
-  }
 }
 
 /** Message of an arbitrary throw. Both ends surface these to a model verbatim. */
@@ -1642,7 +1696,7 @@ export function errorMessage(err: unknown): string {
  */
 export function toBridgeError(err: unknown): BridgeError {
   return err instanceof BridgeRequestError
-    ? err.toBridgeError()
+    ? { code: err.code, message: err.message }
     : { code: "internal", message: errorMessage(err) };
 }
 
@@ -1860,6 +1914,7 @@ export const DIGEST_LIMITS = {
   interest: 80,
   topic: 60,
   label: 80,
+  app: 40,
   sources: 8,
   reporterField: 60,
 } as const;
@@ -1958,7 +2013,7 @@ export function digestTopicProblem(topic: string): string | null {
 
 function parseDigestItem(raw: unknown, index: number): DigestReportItem {
   const where = `items[${index}]`;
-  const obj = asRecord(raw);
+  const obj = asRecord(fromReadwiseItem(raw));
   if (!obj) badRequest(`${where} must be an object`);
   const tabId = obj.tabId;
   if (typeof tabId !== "number" || !Number.isInteger(tabId)) {
@@ -2010,11 +2065,14 @@ function parseDigestItem(raw: unknown, index: number): DigestReportItem {
       badRequest(`${where}.due must be a date written YYYY-MM-DD`);
     }
   }
-  const readwise = obj.readwise;
-  if (readwise !== undefined) {
-    if (itemFate !== "readwise") badRequest(`${where}.readwise is only for fate readwise`);
-    if (readwise !== "saved") {
-      badRequest(`${where}.readwise must be "saved", and only once you have saved it to Readwise`);
+  if (obj.readwise !== undefined) {
+    badRequest(`${where}.readwise is now savedTo: the app you saved the page to, by name`);
+  }
+  const savedTo = digestString(obj, "savedTo", where, DIGEST_LIMITS.app, false);
+  if (savedTo !== undefined) {
+    if (itemFate !== "read") badRequest(`${where}.savedTo is only for fate read`);
+    if (!savedTo) {
+      badRequest(`${where}.savedTo must name the app, and only once you have saved the page there`);
     }
   }
   return {
@@ -2030,7 +2088,7 @@ function parseDigestItem(raw: unknown, index: number): DigestReportItem {
     ...(typeof topic === "string" ? { topic } : {}),
     ...(tryIt === true ? { try: true as const } : {}),
     ...(typeof due === "string" ? { due } : {}),
-    ...(readwise === "saved" ? { readwise: "saved" as const } : {}),
+    ...(savedTo ? { savedTo } : {}),
   };
 }
 
@@ -2130,7 +2188,7 @@ function parseLineItem(raw: unknown, where: string): DigestLineItem {
   const obj = asRecord(raw);
   if (!obj) badRequest(`${where} must be an object`);
   const fate = obj.fate;
-  if (fate !== "note" && fate !== "track") badRequest(`${where}.fate must be note or track`);
+  if (!fateHasLine(fate)) badRequest(`${where}.fate must be note, track or read`);
   const url = digestUrl(obj, "url", where, true, LINE_URL_MAX) as string;
   const title = digestString(obj, "title", where, DIGEST_LIMITS.title, true) as string;
   const reason = digestString(obj, "reason", where, DIGEST_LIMITS.reason, true) as string;
@@ -2157,18 +2215,22 @@ function parseLineItem(raw: unknown, where: string): DigestLineItem {
 export function parseDigestLinesParams(raw: unknown): DigestLinesParams {
   const obj = asRecord(raw);
   if (!obj) badRequest("params must be an object");
-  const { digestId, vault, lines } = obj;
+  const { digestId, vault, files, reading, lines } = obj;
   if (typeof digestId !== "string" || !/^[0-9a-f]{32}$/.test(digestId)) {
     badRequest("digestId must be a digest id");
   }
   if (vault !== undefined && typeof vault !== "string") badRequest("vault must be a string");
+  if (reading !== undefined && !isSaveServiceId(reading)) {
+    badRequest("reading is not an app this Gullet saves to");
+  }
   if (!Array.isArray(lines) || lines.length === 0 || lines.length > DIGEST_LIMITS.items) {
     badRequest(`lines must hold 1 to ${DIGEST_LIMITS.items} entries`);
   }
   const seen = new Set<number>();
   return {
     digestId,
-    ...(vault ? { vault } : {}),
+    ...(vault ? { vault } : files === true ? { files: true as const } : {}),
+    ...(reading ? { reading } : {}),
     lines: lines.map((entry, i): DigestLineChange => {
       const where = `lines[${i}]`;
       const line = asRecord(entry);
@@ -2197,6 +2259,10 @@ export function parseDigestLineResults(raw: unknown): DigestLineResult[] {
     if (obj?.state === "removed" && Number.isInteger(obj.index)) {
       return [{ index: obj.index as number, state: "removed" }];
     }
+    if (obj?.state === "saved" && Number.isInteger(obj.index) && isSaveServiceId(obj.service)) {
+      const { index, service, noted } = obj;
+      return [{ index: index as number, state: "saved", service, noted: noted === true }];
+    }
     try {
       return [parseLineOutcome(entry, i)];
     } catch {
@@ -2219,14 +2285,11 @@ function parseLineOutcome(raw: unknown, i: number): DigestLineOutcome {
     return { index, state: "written", file, ...(obj.created === true ? { created: true } : {}) };
   }
   if (obj.state === "failed") {
-    const reason = obj.reason;
-    if (
-      typeof reason !== "string" ||
-      !(DIGEST_ROUTE_FAILURES as readonly string[]).includes(reason)
-    ) {
+    const reason = DIGEST_ROUTE_FAILURES.find((r) => r === obj.reason);
+    if (!reason) {
       badRequest(`${where}.reason must be one of ${DIGEST_ROUTE_FAILURES.join(", ")}`);
     }
-    return { index, state: "failed", reason: reason as DigestRouteFailure };
+    return { index, state: "failed", reason };
   }
   badRequest(`${where}.state must be "written" or "failed"`);
 }

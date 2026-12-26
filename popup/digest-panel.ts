@@ -16,7 +16,7 @@
 // off as a different site.
 //
 // The one place that holds the user's own words is the line editor in the
-// preview: what a Note or Track row will leave in the vault. Editing it writes
+// preview: what a Track, Read or Note row will leave in its note. Editing it writes
 // nothing; the section's button approves its rows' lines and then acts.
 //
 // Nothing here acts on a tab by itself. The verdict sections' buttons send the
@@ -27,6 +27,9 @@
 import {
   DIGEST_FATES,
   DIGEST_LIMITS,
+  fateHasLine,
+  READING_NOTE,
+  SAVE_SERVICES,
   type DigestFate,
   type DigestRouteFailure,
 } from "../src/bridge-protocol.js";
@@ -47,6 +50,7 @@ import {
   type DigestLineView,
   type DigestSummary,
   type DigestView,
+  exclusionFor,
 } from "../src/digest.js";
 import {
   countsText,
@@ -60,6 +64,8 @@ import {
 } from "../src/digest-lens.js";
 import { receiptSegments, REOPEN_WINDOW_MS, type DigestReceipt } from "../src/digest-receipt.js";
 import { quoteRepeatsDescription, shortPublished } from "../src/page-facts.js";
+import { plural } from "./backlog.js";
+import { button, el } from "./dom.js";
 import {
   clockRange,
   createFocusClaim,
@@ -69,6 +75,7 @@ import {
   type FocusClaim,
 } from "./lib.js";
 import { mountFateDrag, type FateDrag } from "./fate-drag.js";
+import { stepFocus } from "./tab-rows.js";
 
 export interface DigestPanelHost {
   /** Show a result, with Undo when `undo` is given. */
@@ -78,11 +85,20 @@ export interface DigestPanelHost {
 }
 
 /** What each verdict section's button does and what stays open, behind the badge in its head. */
+function sectionInfo(fate: DigestFate, view: DigestView | null): string {
+  if (fate === "read" && view?.readingService) {
+    const { name } = SAVE_SERVICES[view.readingService];
+    return `Saves each page to ${name} with its line as the note, then closes the tab. Nothing is saved before you press the button. A tab stays open unless ${name} confirms the save.`;
+  }
+  const readingApp = view?.readingApp;
+  if (fate !== "read" || !readingApp) return SECTION_INFO[fate];
+  return `Closes the tabs the agent says it saved to ${readingApp}. Tabglutton has not checked. The others stay open.`;
+}
+
 const SECTION_INFO: Record<DigestFate, string> = {
   track:
     "These stay open. The button writes each line to your tracker note, then moves the tabs to the top of their window.",
-  readwise:
-    "Closes the tabs the agent says it saved to Readwise. Tabglutton has not checked. The others stay open.",
+  read: `Writes each line to your ${READING_NOTE} note, then closes the tab. Nothing is written before you press the button. A tab whose line fails stays open.`,
   note: "Writes each line to its note, then closes the tab. Nothing is written before you press the button. A tab whose line fails stays open.",
   close: "Closes these as one batch. Undo brings them back.",
   "could-not-read": "The agent could not read these, or you moved them here. They stay open.",
@@ -103,6 +119,11 @@ const ROUTE_FAILURE: Record<DigestRouteFailure, string> = {
   "write-error": "could not write the file",
   edited: "you changed it in the note",
   "tracker-topic": "that is the tracker note’s name",
+  "not-connected": "connect it in Settings",
+  "key-rejected": "it refused your token, so connect it again in Settings",
+  "app-busy": "it can’t take more right now, so press again in a minute",
+  "app-unreachable": "it did not answer",
+  "app-refused": "it did not accept the page",
   "bridge-off": "the agent bridge is off",
   offline: "Gullet is not running",
   outdated: "update Gullet first",
@@ -129,8 +150,8 @@ function basename(path: string): string {
 
 /**
  * What is known about a row's route, in words, or null when it has none to
- * speak of. The expected case has none: a line still to be written, or a
- * Readwise save the agent claims, is explained once in the section's badge. A
+ * speak of. The expected case has none: a line still to be written, or a save
+ * the agent claims, is explained once in the section's badge. A
  * line is named only when Gullet said it wrote it.
  */
 export function routeLabel(row: DigestItemView): StatusPart | null {
@@ -143,16 +164,24 @@ export function routeLabel(row: DigestItemView): StatusPart | null {
     };
   }
   const fate = row.effectiveFate;
-  if (fate === "readwise") {
-    return row.gate === "not-saved"
-      ? {
-          text: "not saved",
-          tone: "held",
-          title: "The agent did not say it saved this to Readwise, so Close leaves it open.",
-        }
-      : null;
+  if (row.route?.state === "saved") {
+    const { name } = SAVE_SERVICES[row.route.service];
+    return {
+      text: `saved to ${name}`,
+      tone: "quiet",
+      title: row.route.noted
+        ? `${name} confirmed the save. The line is its note there.`
+        : `${name} confirmed it has the page. The line was not added: the page was already there, or ${name} did not take the note.`,
+    };
   }
-  if (fate !== "note" && fate !== "track") return null;
+  if (row.gate === "not-saved") {
+    return {
+      text: "not saved",
+      tone: "held",
+      title: "The agent did not say it saved this, so Close leaves it open.",
+    };
+  }
+  if (!fateHasLine(fate)) return null;
   const route = row.route;
   if (route?.state === "written" && !row.line?.pending) {
     return {
@@ -162,11 +191,19 @@ export function routeLabel(row: DigestItemView): StatusPart | null {
     };
   }
   const problem = route?.state === "failed" ? route.reason : route?.problem;
+  if (problem && row.line?.service) {
+    const { name } = SAVE_SERVICES[row.line.service];
+    return {
+      text: `not saved to ${name}: ${ROUTE_FAILURE[problem]}`,
+      tone: "failed",
+      title: `Not saved to ${name}: ${ROUTE_FAILURE[problem]}. Its tab stays open.`,
+    };
+  }
   if (problem) {
     return {
       text: `line failed: ${ROUTE_FAILURE[problem]}`,
       tone: "failed",
-      title: `This row's line was not written: ${ROUTE_FAILURE[problem]}.${fate === "note" ? " Its tab stays open." : ""}`,
+      title: `This row's line was not written: ${ROUTE_FAILURE[problem]}.${fate === "track" ? "" : " Its tab stays open."}`,
     };
   }
   // Never written is the expected case, and the section's button says it.
@@ -199,16 +236,6 @@ const OUTCOME_LABEL: Partial<Record<DigestItemOutcome, string>> = {
   failed: "could not be changed",
 };
 
-/** A closed row with no tab open on its page: folded after Close. */
-/** Whether a verdict-lens row carries the agent's reason itself; a brief row does not. */
-export function rowSaysReason(fate: DigestFate): boolean {
-  return fate === "track" || fate === "note" || fate === "readwise";
-}
-
-function isClosed(row: DigestItemView): boolean {
-  return row.outcome === "closed" && row.live === "gone";
-}
-
 /**
  * A row's status, at most two short parts: what the latest action did to it or
  * why it was left alone, then its route. Most rows have none. Plain text in every
@@ -218,7 +245,7 @@ export function rowStatus(row: DigestItemView): StatusPart[] {
   const parts: StatusPart[] = [];
   if (row.outcome === "moved" && row.live === "open") {
     parts.push({ text: "moved to top", tone: "done" });
-  } else if (isClosed(row)) {
+  } else if (row.locked) {
     parts.push({ text: "closed", tone: "quiet" });
   } else if (row.outcome && OUTCOME_LABEL[row.outcome]) {
     const text = OUTCOME_LABEL[row.outcome] ?? "";
@@ -244,24 +271,13 @@ export function rowStatus(row: DigestItemView): StatusPart[] {
   } else if (row.pinned) {
     parts.push({ text: "pinned", tone: "quiet", title: "Pinned tabs are left alone." });
   }
-  if (isClosed(row)) return parts;
+  if (row.locked) return parts;
   const route = routeLabel(row);
   if (route) parts.push(route);
   else if (row.effectiveFate === "could-not-read" && row.unreadable) {
     parts.push({ text: UNREADABLE[row.unreadable], tone: "quiet" });
   }
   return parts.slice(0, 2);
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
 }
 
 /**
@@ -294,17 +310,6 @@ export function provenance(view: Pick<DigestView, "reporter" | "mirror">): strin
   return `${by}${via}. An agent’s reading of web pages: check a verdict before trusting it.${note}`;
 }
 
-function button(className: string, text: string, title?: string): HTMLButtonElement {
-  const b = el("button", className, text);
-  b.type = "button";
-  if (title) b.title = title;
-  return b;
-}
-
-function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
 /** host + path of an outbound link, in mono — shown, never linked. */
 function shortLink(url: string): string {
   try {
@@ -333,8 +338,9 @@ export function actionSummary(action: DigestAction, record: DigestActionRecord):
   const n = (o: DigestItemOutcome): number => counts.get(o) ?? 0;
   const parts: string[] = [];
   if (record.wrote) parts.push(`Wrote ${plural(record.wrote, "line")}`);
+  if (record.saved) parts.push(`Saved ${plural(record.saved, "page")}`);
   const did = n(action === "top" ? "moved" : "closed");
-  if (did > 0 || !record.wrote) {
+  if (did > 0 || !(record.wrote || record.saved)) {
     parts.push(action === "top" ? `Moved ${did} to the top` : `Closed ${did}`);
   }
   if (n("pinned")) parts.push(`${n("pinned")} pinned, left in place`);
@@ -354,7 +360,10 @@ export function actionSummary(action: DigestAction, record: DigestActionRecord):
 /** What a press could not write, for its toast, or null. */
 export function linesProblem(lines: DigestLinesDone | undefined): string | null {
   if (!lines || lines.failed === 0) return null;
-  return `${plural(lines.failed, "line")} not written: ${ROUTE_FAILURE[lines.reason ?? "no-answer"]}`;
+  const why = ROUTE_FAILURE[lines.reason ?? "no-answer"];
+  return lines.service
+    ? `${plural(lines.failed, "page")} not saved to ${SAVE_SERVICES[lines.service].name}: ${why}`
+    : `${plural(lines.failed, "line")} not written: ${why}`;
 }
 
 /**
@@ -373,10 +382,16 @@ function writable(items: DigestItemView[]): DigestItemView[] {
 }
 
 /** What the section's button says: the lines first, when there are any to write. */
-export function actLabel(action: DigestAction, writes: number, acts: number): string {
+export function actLabel(
+  action: DigestAction,
+  writes: number,
+  acts: number,
+  saves = false,
+): string {
   const act = action === "top" ? "Move to top" : "Close";
   if (writes === 0) return act;
-  return acts === 0 ? "Write" : `Write and ${act.toLowerCase()}`;
+  const verb = saves ? "Save" : "Write";
+  return acts === 0 ? verb : `${verb} and ${act.toLowerCase()}`;
 }
 
 /**
@@ -390,9 +405,7 @@ function actionable(items: DigestItemView[], action: DigestAction): DigestItemVi
     (i) =>
       (i.gate === undefined || i.line?.pending) &&
       i.live === "open" &&
-      !i.pinned &&
-      !(action === "close" && i.active) &&
-      !(action === "top" && (i.hidden || i.grouped)),
+      exclusionFor(i, action) === null,
   );
 }
 
@@ -444,9 +457,9 @@ function renderArt(row: DigestItemView, tagged = false): HTMLElement {
 }
 
 /** The page's own site line: favicon, site, author, date, and the cheap extras. */
-function renderSiteLine(row: DigestItemView, withFavicon = true): HTMLElement {
+function renderSiteLine(row: DigestItemView): HTMLElement {
   const line = el("div", "dk-site");
-  if (withFavicon) line.append(renderFavicon(row));
+  line.append(renderFavicon(row));
   const page = row.page;
   const parts: Array<[string, string]> = [["dk-site-name", page?.site ?? row.host]];
   if (page?.author && page.author !== page.site) parts.push(["", page.author]);
@@ -485,6 +498,7 @@ function renderAgent(row: DigestItemView, clamp?: "clamp2", withReason = true): 
   const tags: string[] = [];
   if (row.unreadable) tags.push(UNREADABLE[row.unreadable]);
   if (row.topic && !row.line?.topic) tags.push(`topic: ${row.topic}`);
+  if (row.savedTo) tags.push(`says saved to ${row.savedTo}, not checked`);
   if (row.try) tags.push("to try");
   if (row.due) tags.push(`due ${row.due}`);
   if (row.interest) tags.push(row.interest);
@@ -656,7 +670,7 @@ export class DigestPanel {
     return at !== null && this.root.contains(at) && at.closest(".dk-note") !== null;
   }
 
-  /** The rows the current lens shows: closed rows fold away in the verdict lens unless shown. */
+  /** The rows the current lens shows. */
   private groups(): LensGroup[] {
     const view = this.view;
     if (!view) return [];
@@ -861,7 +875,7 @@ export class DigestPanel {
     const list = el("ul", "digest-rows");
     if (!group.fate) list.classList.add("lens-rows");
     const folding = group.fate !== undefined && sectionAction(group.fate) === "close";
-    const closed = folding ? group.rows.filter(isClosed) : [];
+    const closed = folding ? group.rows.filter((r) => r.locked) : [];
     for (const row of group.rows) {
       if (closed.includes(row) && !this.showClosed) continue;
       list.append(group.fate ? this.renderRow(row) : this.renderLensRow(row));
@@ -890,12 +904,13 @@ export class DigestPanel {
     const targets = action ? actionable(rows, action) : [];
     const writes = action ? writable(rows) : [];
     const pressed = new Set([...targets, ...writes]).size;
+    const saves = writes.some((r) => r.line?.service);
     let note: string;
     if (action && record) note = actionSummary(action, record);
     else if (action && pressed === 0 && rows.every((r) => r.live !== "open")) {
       note = "none open in this workspace";
     } else note = sectionNote(rows);
-    head.append(infoBadge(SECTION_INFO[fate], fate), el("span", "section-note", note));
+    head.append(infoBadge(sectionInfo(fate, view), fate), el("span", "section-note", note));
     if (!action) return;
 
     const acts = el("span", "section-acts");
@@ -928,9 +943,9 @@ export class DigestPanel {
           : "Close these tabs as one batch — Undo brings them back";
       const act = button(
         action === "top" ? "primary digest-act" : "danger digest-act",
-        actLabel(action, writes.length, targets.length),
+        actLabel(action, writes.length, targets.length, saves),
         writes.length > 0
-          ? `Write ${plural(writes.length, "line")} to your vault as they read here${targets.length > 0 ? `, then: ${does}` : "."}`
+          ? `${saves ? `Save ${plural(writes.length, "page")}` : `Write ${plural(writes.length, "line")} to your vault`} as they read here${targets.length > 0 ? `, then: ${does}` : "."}`
           : does,
       );
       act.append(el("span", "count-badge", String(pressed)));
@@ -988,12 +1003,9 @@ export class DigestPanel {
     li.tabIndex = 0;
     if (row.index === this.focusedIndex) li.classList.add("focused");
     if (row.live !== "open") li.classList.add("is-gone");
-    if (isClosed(row)) li.classList.add("is-closed");
+    if (row.locked) li.classList.add("is-closed");
     if (row.locked) li.classList.add("is-locked");
-    li.addEventListener("click", (e) => {
-      if ((e.target as HTMLElement).closest("button")) return;
-      this.focus(row.index);
-    });
+    li.addEventListener("click", () => this.focus(row.index));
     return li;
   }
 
@@ -1006,7 +1018,7 @@ export class DigestPanel {
   /** A row in the verdict lens, tiered by its section. */
   private renderRow(row: DigestItemView): HTMLLIElement {
     const fate = row.effectiveFate;
-    const routed = fate === "note" || fate === "readwise";
+    const routed = fate === "note" || fate === "read";
     const tier = fate === "track" ? "is-rich" : routed ? "is-file" : "is-brief";
     const li = this.rowShell(row, tier);
     const status = rowStatus(row);
@@ -1082,7 +1094,8 @@ export class DigestPanel {
     if (description) {
       body.append(el("p", "dk-excerpt", description));
     }
-    const onRow = inline && this.lens === "verdict" && rowSaysReason(row.effectiveFate);
+    // A brief row (close, could-not-read) leaves the reason to this detail.
+    const onRow = inline && this.lens === "verdict" && fateHasLine(row.effectiveFate);
     if (row.line) {
       body.append(this.renderLine(row, row.line));
       // The agent's words are in the editor, and on its Reset once changed.
@@ -1147,8 +1160,12 @@ export class DigestPanel {
 
     const foot = el("div", "dk-note-foot");
     let topic: HTMLInputElement | undefined;
-    if (line.topic === undefined) foot.append(el("span", undefined, "Goes to your tracker note"));
-    else {
+    if (line.topic === undefined) {
+      const goes = line.service
+        ? `Goes to ${SAVE_SERVICES[line.service].name}, as the page’s note`
+        : `Goes to your ${row.effectiveFate === "read" ? READING_NOTE : "tracker"} note`;
+      foot.append(el("span", undefined, goes));
+    } else {
       const label = el("label", undefined, "Goes to");
       topic = el("input", "field");
       topic.type = "text";
@@ -1413,7 +1430,9 @@ export class DigestPanel {
       actionSummary(action, {
         startedAt: 0,
         outcomes: res.outcomes,
-        ...(res.lines?.written ? { wrote: res.lines.written } : {}),
+        ...(res.lines?.written
+          ? { [res.lines.service ? "saved" : "wrote"]: res.lines.written }
+          : {}),
       }),
       linesProblem(res.lines),
     ]
@@ -1428,49 +1447,42 @@ export class DigestPanel {
     this.host.toast(summary, undo);
   }
 
-  private async undo(): Promise<void> {
-    if (!this.view || this.busy) return;
-    this.busy = true;
-    const res = await sendMessage<{ ok: boolean; restored: number; failed: number }>({
-      type: "digest-undo",
-      digestId: this.view.id,
-    });
-    this.busy = false;
-    await this.refresh();
-    if (res?.ok) {
-      this.host.toast(
-        res.failed > 0
-          ? `Reopened ${res.restored} · ${res.failed} could not be reopened`
-          : `Reopened ${res.restored}`,
-      );
-    }
+  private undo(): Promise<void> {
+    return this.sendUndo("digest-undo", ({ restored, failed = 0 }) =>
+      failed > 0
+        ? `Reopened ${restored} · ${failed} could not be reopened`
+        : `Reopened ${restored}`,
+    );
   }
 
-  private async undoMove(): Promise<void> {
+  private undoMove(): Promise<void> {
+    return this.sendUndo("digest-undo-move", ({ restored, skipped = 0 }) =>
+      skipped > 0
+        ? `Put ${restored} back · ${skipped} had moved or closed, left where they are`
+        : `Put ${restored} back where they were`,
+    );
+  }
+
+  private async sendUndo(
+    type: "digest-undo" | "digest-undo-move",
+    said: (res: { restored: number; failed?: number; skipped?: number }) => string,
+  ): Promise<void> {
     if (!this.view || this.busy) return;
     this.busy = true;
-    const res = await sendMessage<{ ok: boolean; restored: number; skipped: number }>({
-      type: "digest-undo-move",
+    const res = await sendMessage<{ ok: boolean; restored: number }>({
+      type,
       digestId: this.view.id,
     });
     this.busy = false;
     await this.refresh();
-    if (res?.ok) {
-      this.host.toast(
-        res.skipped > 0
-          ? `Put ${res.restored} back · ${res.skipped} had moved or closed, left where they are`
-          : `Put ${res.restored} back where they were`,
-      );
-    }
+    if (res?.ok) this.host.toast(said(res));
   }
 
   /** Rows in reading order for j/k: the lens's groups in turn, folded closed rows skipped. */
   private orderedIndices(): number[] {
     return this.groups().flatMap((g) =>
       g.rows
-        .filter(
-          (r) => !g.fate || sectionAction(g.fate) !== "close" || this.showClosed || !isClosed(r),
-        )
+        .filter((r) => !g.fate || sectionAction(g.fate) !== "close" || this.showClosed || !r.locked)
         .map((r) => r.index),
     );
   }
@@ -1496,12 +1508,12 @@ export class DigestPanel {
     const order = this.orderedIndices();
     if (order.length === 0) return false;
     if (key === "j" || key === "ArrowDown" || key === "k" || key === "ArrowUp") {
-      const step = key === "j" || key === "ArrowDown" ? 1 : -1;
-      const at = this.focusedIndex === null ? -1 : order.indexOf(this.focusedIndex);
-      const next =
-        at === -1 ? (step > 0 ? 0 : order.length - 1) : (at + step + order.length) % order.length;
-      const index = order[next];
-      if (index === undefined) return false;
+      const index = stepFocus(
+        order,
+        this.focusedIndex,
+        key === "j" || key === "ArrowDown" ? 1 : -1,
+      );
+      if (index === null) return false;
       this.moveTo(index);
       return true;
     }

@@ -4,8 +4,7 @@
 // `citation_*` meta tags publishers emit for Google Scholar, read from the tab
 // the user already has open (`readCitationSnapshot` in background.ts). A page
 // that carries `citation_title` is a paper; one that does not is not, and goes
-// to the note destinations. That replaced the Zotero Connector's translator
-// verdict, which an extension can no longer ask for — see docs/ZOTERO_POC.md.
+// to the note destinations. docs/ENGINEERING.md §Zotero.
 //
 // Everything here is page-controlled text, so it is shape-checked and capped
 // before it becomes an item, and nothing in it is ever rendered as markup.
@@ -102,12 +101,7 @@ export function citationFromSnapshot(
   const title = first(meta, "citation_title");
   if (!title) return null;
 
-  let host = "";
-  try {
-    host = new URL(pageUrl).hostname;
-  } catch {
-    // An unparseable page URL only costs the arXiv host signal.
-  }
+  const host = URL.canParse(pageUrl) ? new URL(pageUrl).hostname : "";
   const itemType = itemTypeFor(meta, host);
   const arxivId = first(meta, "citation_arxiv_id");
   const item: ZoteroItemData = {
@@ -120,7 +114,10 @@ export function citationFromSnapshot(
     url: httpUrl(first(meta, "citation_abstract_html_url"), pageUrl) ?? pageUrl,
     accessDate,
   };
-
+  const set = (key: string, ...tags: string[]): void => {
+    const value = first(meta, ...tags);
+    if (value) item[key] = field(value);
+  };
   const date = first(meta, "citation_publication_date", "citation_date", "citation_online_date");
   if (date) item.date = normalizeDate(date);
   // arXiv registers a DataCite DOI for every paper and states the identifier
@@ -129,10 +126,8 @@ export function citationFromSnapshot(
   if (doi) item.DOI = field(bareDoi(doi));
   const abstract = first(meta, "citation_abstract", "dc.description") ?? snapshot.abstract;
   if (abstract) item.abstractNote = abstract.slice(0, MAX_ABSTRACT_CHARS);
-  const language = first(meta, "citation_language", "dc.language");
-  if (language) item.language = field(language);
-  const volume = first(meta, "citation_volume");
-  if (volume) item.volume = field(volume);
+  set("language", "citation_language", "dc.language");
+  set("volume", "citation_volume");
   const firstPage = first(meta, "citation_firstpage");
   const lastPage = first(meta, "citation_lastpage");
   if (firstPage) item.pages = field(lastPage ? `${firstPage}-${lastPage}` : firstPage);
@@ -145,40 +140,27 @@ export function citationFromSnapshot(
       const conference = first(meta, "citation_conference_title", "citation_conference");
       if (conference && conference !== proceedings) item.conferenceName = field(conference);
       if (publisher) item.publisher = field(publisher);
-      const isbn = first(meta, "citation_isbn");
-      if (isbn) item.ISBN = field(isbn);
+      set("ISBN", "citation_isbn");
       break;
     }
-    case "journalArticle": {
-      const journal = first(meta, "citation_journal_title");
-      if (journal) item.publicationTitle = field(journal);
-      const abbreviation = first(meta, "citation_journal_abbrev");
-      if (abbreviation) item.journalAbbreviation = field(abbreviation);
-      const issue = first(meta, "citation_issue");
-      if (issue) item.issue = field(issue);
-      const issn = first(meta, "citation_issn");
-      if (issn) item.ISSN = field(issn);
+    case "journalArticle":
+      set("publicationTitle", "citation_journal_title");
+      set("journalAbbreviation", "citation_journal_abbrev");
+      set("issue", "citation_issue");
+      set("ISSN", "citation_issn");
       break;
-    }
     case "preprint": {
       const repository = host.endsWith("arxiv.org") ? "arXiv" : publisher;
       if (repository) item.repository = field(repository);
       if (arxivId) item.archiveID = field(`arXiv:${arxivId}`);
       break;
     }
-    case "thesis": {
-      const university = first(meta, "citation_dissertation_institution");
-      if (university) item.university = field(university);
+    case "thesis":
+      set("university", "citation_dissertation_institution");
       break;
-    }
-    case "report": {
-      const institution = first(meta, "citation_technical_report_institution");
-      if (institution) item.institution = field(institution);
-      const number = first(meta, "citation_technical_report_number");
-      if (number) item.reportNumber = field(number);
-      break;
-    }
-    default:
+    case "report":
+      set("institution", "citation_technical_report_institution");
+      set("reportNumber", "citation_technical_report_number");
       break;
   }
 
@@ -202,12 +184,7 @@ export function webpageCitation(
   pageUrl: string,
   accessDate: string,
 ): ZoteroCitation {
-  let site = "";
-  try {
-    site = new URL(pageUrl).hostname;
-  } catch {
-    // No website title, then.
-  }
+  const site = URL.canParse(pageUrl) ? new URL(pageUrl).hostname : "";
   return {
     item: {
       itemType: "webpage",
@@ -232,7 +209,6 @@ export function pruneToSchema(item: ZoteroItemData, fields: ReadonlySet<string>)
     creators: item.creators,
   };
   for (const [name, value] of Object.entries(item)) {
-    if (name === "itemType" || name === "title" || name === "creators") continue;
     if (name === "tags" || fields.has(name)) kept[name] = value;
   }
   return kept;

@@ -6,11 +6,6 @@
 import type { BridgeTab, ClipMark } from "../../src/bridge-protocol.js";
 import { clipText as clip, displayUrl } from "../../src/normalize.js";
 
-// The listing's URL form lives beside `normalizeUrl` because the extension has to
-// recognise it too: a `digest_report` item carries the URL exactly as a listing
-// showed it, clipped or not (`observeReport`).
-export { displayUrl, TAB_URL_MAX } from "../../src/normalize.js";
-
 /**
  * Titles are clipped, not summarised. 120 is where the curve turns: measured
  * over a real 874-tab backlog the mean title is ~104 characters, so there is no

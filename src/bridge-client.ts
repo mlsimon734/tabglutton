@@ -56,15 +56,9 @@ const RECONNECT_PERIOD_MINUTES = 0.5;
  * Extra dials between alarm ticks, to close the gap after a socket drops without
  * waiting out a whole alarm period.
  *
- * Only ever armed after losing a connection we actually had, never after a dial
- * that failed to land. That distinction is the whole point. Gecko penalises
- * repeated failed WebSocket connections to one endpoint by delaying the next
- * attempt (see BRIDGE_DIAL_TIMEOUT_MS), so retrying hard into a port with
- * nothing behind it manufactures precisely the delay that then stops us
- * connecting when a sidecar finally does appear: eight retries per wake is ~9
- * failures per 30s, which reaches the 60s ceiling inside a minute, where the
- * alarm alone would take ~7. Retrying is only justified when we have proof the
- * other end exists — and having just been connected to it is that proof.
+ * Only armed after losing a connection we actually had, never after a dial that
+ * failed to land: repeated failed dials feed the reconnect penalty.
+ * docs/ENGINEERING.md §FailDelay.
  *
  * Best-effort even then: a pending timer does not keep a suspended background
  * page alive, so these only fire while something else is holding it up — in
@@ -91,22 +85,12 @@ const FAST_RETRIES_PER_WAKE = 8;
  * timer) and took a further ~30s to return, so a third of the time there was no
  * bridge and tool calls answered "no browser is connected".
  *
- * The fix is to touch a real API on a timer, for as long as an agent session is
- * attached. Tying this to *requests* instead — the first shape of it — kept the
- * page awake only for a few minutes after each tool call, which left the
- * connect-then-idle gap uncovered: the socket came up, nothing was asked of it,
- * the page suspended, and the agent's first real call found no browser. The
- * linger below now governs only how long we stay awake *after* a socket drops,
- * which is the window a redial has to land in.
- *
- * **A live socket used to be the entitlement, and is not any more.** It was a
- * sound proxy while every hub was spawned by an agent harness and died with it:
- * a connection could only exist because a session did. A hub that outlives its
- * sessions (docs/BRIDGE.md) breaks that inference in the expensive direction —
- * staying connected around the clock would mean never suspending, spending
- * wakeups on nobody — so the hub now says how many sessions it is serving and
- * `sessions` below is what gates this. An older hub sends no count, and absent
- * still means entitled, because for that hub the old inference is still true.
+ * So a real API is touched on a timer for as long as an agent session is attached,
+ * not per request: that left connect-then-idle uncovered, and the page suspended
+ * before the agent's first call. The linger below covers the window after a socket
+ * drops, in which a redial has to land. The hub says how many sessions it serves
+ * (`sessions` below); an absent count, from an older hub, means entitled.
+ * docs/ENGINEERING.md §Detached hub.
  */
 const KEEPALIVE_PING_MS = 20_000;
 const KEEPALIVE_LINGER_MS = 5 * 60_000;
@@ -117,66 +101,23 @@ const KEEPALIVE_LINGER_MS = 5 * 60_000;
  * listening — the status is irrelevant, we are asking "is a server there", not
  * "is it well" — and a port with nothing behind it refuses in microseconds.
  *
- * This exists to keep Gecko's reconnect penalty at zero rather than merely
- * survivable. That penalty is fed by failed *WebSocket* connects
- * (`FailDelayManager`, see BRIDGE_DIAL_TIMEOUT_MS); an HTTP request is not one,
- * so an extension left switched on with no sidecar running now accumulates
- * nothing, and the socket it eventually opens connects at full speed. Without
- * it, the steady state after ~7 idle minutes is the 60s ceiling, and since the
- * ceiling is measured from the last failure while we re-dial every 30s, the
- * first connection of a session lands somewhere in 0-60s. That is the "stuck on
- * Connecting…" that this whole area kept producing while every part of the
- * bridge was in fact healthy.
- *
- * The probe is an optimisation and must never become a gate. If `fetch` were
- * blocked for a reason we have not anticipated — a future local-network
- * restriction is the plausible one — a bridge that consequently refused to dial
- * at all would be a far worse failure than the seconds this saves. So a run of
- * misses dials anyway: the degraded case is the old behaviour, not a dead
- * bridge.
+ * An HTTP request does not feed Gecko's reconnect penalty, and a failed WebSocket
+ * dial does. The probe must never become a gate: if `fetch` were blocked, a run of
+ * misses dials anyway. docs/ENGINEERING.md §FailDelay.
  */
 const PROBE_TIMEOUT_MS = 2_000;
 const PROBE_MISSES_BEFORE_DIALLING_BLIND = 4;
 
 /**
- * How often to re-probe while the page is awake and the bridge is idle. This is
- * what closes the session-start race: discovery used to be strictly
- * alarm-cadenced, and one 30s period against BRIDGE_CONNECT_WAIT_MS left an
- * agent's first call a few seconds of margin — which alarm jitter and the wake
- * cost of `init()` at ~1000 tabs regularly ate, producing "first call fails,
- * retry succeeds". A probe is a plain HTTP fetch: it does not feed Gecko's
- * `FailDelayManager` (only failed *WebSocket* connects do — see
- * PROBE_TIMEOUT_MS), and a refused loopback connect resolves in microseconds,
- * so asking every few seconds costs nothing that matters and dials nothing
- * until a server actually answers.
+ * How often to re-probe while the page is awake and the bridge is idle, so a
+ * session's first call need not wait for the 30s alarm. The timer dies with page
+ * suspension, and the alarm remains the guaranteed wake.
  *
- * Two deliberate limits. The loop is best-effort: its timer dies with page
- * suspension (on either engine), so the alarm remains the guaranteed wake and
- * the degraded case is exactly the old cadence. And a miss here never counts
- * toward PROBE_MISSES_BEFORE_DIALLING_BLIND — only ticks from outside the
- * loop do (the alarm, a page wake, `sync()`, a fast retry), with a counting
- * tick that lands mid-probe carried over rather than dropped. Blind dials are
- * failed WebSocket connects, the one thing that *does* feed the reconnect
- * penalty; inheriting this loop's cadence would fire one every ~12s and
- * rebuild the very ceiling the probe exists to avoid, so the escape valve
- * keeps its tick-paced schedule — ~2 minutes when only the alarm is ticking.
- *
- * The miss counter is deliberately instance-only, and it must stay that way.
- * It was made durable once (`storage.session`, so the valve would fire
- * "reliably" across suspensions) and reverted the same session: with every
- * wake's probe miss accumulating, the valve fired often enough that its
- * failed connects rebuilt a near-ceiling penalty inside ~15 minutes —
- * observed live as `bridge socket open after 48129ms` against a sidecar
- * answering HTTP in microseconds. (The same browser was later caught failing
- * socket creation browser-wide — its own Push service logging
- * `NS_ERROR_SOCKET_CREATE_FAILED` — so the counter may not own that 48s
- * alone; see docs/BRIDGE.md. Either way the mechanism stands: blind dials are the
- * only thing we control that feeds the penalty.) Suspension resetting the
- * count is not a reliability bug in the valve; it is what keeps blind dials
- * rare. The valve
- * still fires where it can help: a page held awake by real use counts to
- * four inside ~2 minutes, and active use is the only world where escaping a
- * blocked `fetch` matters anyway.
+ * A miss here never counts toward PROBE_MISSES_BEFORE_DIALLING_BLIND. Only ticks
+ * from outside the loop do (the alarm, a page wake, `sync()`, a fast retry), with a
+ * counting tick that lands mid-probe carried over rather than dropped. The miss
+ * counter is instance-only and must stay that way: a durable one made blind dials
+ * frequent enough to rebuild the penalty. docs/ENGINEERING.md §FailDelay.
  */
 const IDLE_PROBE_MS = 3_000;
 
@@ -259,7 +200,6 @@ export class BridgeClient {
   private idleProbeTimer: ReturnType<typeof setTimeout> | null = null;
   /** A counting tick landed while a probe was in flight; the probe consumes it. */
   private countedTickPending = false;
-  /** Latched by the probe when a stranger holds the port; see setPortConflict. */
   /**
    * What the probe last found holding a candidate, latched because the evidence
    * is gone by the time `status` is asked. `"foreign"` is some other program;
@@ -279,9 +219,6 @@ export class BridgeClient {
    * The last few failures, for the options page's diagnostics block. Recorded
    * beside each `console.warn` that already reports one, so there is one list
    * of what counts as a bridge failure rather than two that drift.
-   *
-   * Dies with the page, which on Chrome MV3 means a report filed after the
-   * service worker has idled out shows an empty log — see `BridgeErrorLog`.
    */
   private readonly errorLog = new BridgeErrorLog();
   private label = IS_CHROME ? "Chrome" : "Firefox";
@@ -431,9 +368,14 @@ export class BridgeClient {
   /**
    * Ask the hub for something and wait for its answer. Never rejects, and sends
    * nothing to a hub that does not advertise the method: an older one drops the
-   * frame, which would read as a Gullet that hung.
+   * frame, which would read as a Gullet that hung. `needs` is the capability to
+   * look for when these params ask for more than the method itself.
    */
-  async request(method: BridgeHubMethod, params: unknown): Promise<HubAnswer> {
+  async request(
+    method: BridgeHubMethod,
+    params: unknown,
+    needs: string = method,
+  ): Promise<HubAnswer> {
     if (!this.isConfigured(this.deps.getSettings())) return { ok: false, reason: "bridge-off" };
     if (this.phase !== "open") {
       this.tick();
@@ -452,7 +394,7 @@ export class BridgeClient {
     if (this.phase !== "open" || !socket || socket.readyState !== WebSocket.OPEN) {
       return { ok: false, reason: "offline" };
     }
-    if (!this.hubCapabilities.includes(method)) return { ok: false, reason: "outdated" };
+    if (!this.hubCapabilities.includes(needs)) return { ok: false, reason: "outdated" };
     const id = crypto.randomUUID();
     return new Promise((resolve) => {
       const settle = (answer: HubAnswer): void => {
@@ -833,12 +775,7 @@ export class BridgeClient {
             void saveBridgeLastPort(this.socketPort);
           }
         }
-        // On connect, not on first request — waiting for a request left the gap
-        // that actually bit: connect, sit idle, get suspended out from under the
-        // socket before the agent's first call, and answer that call with "no
-        // browser is connected" after the full connect wait. What connecting no
-        // longer settles is whether anyone is *there*; `syncKeepalive` asks the
-        // count for that.
+        // On connect, not on first request: see KEEPALIVE_PING_MS.
         this.syncKeepalive();
         console.log(
           "[tabglutton] bridge connected as",
@@ -865,7 +802,7 @@ export class BridgeClient {
         // the redial linger has nothing to cover, because there is no session
         // left to be waiting on the reconnect.
         this.syncKeepalive();
-        this.syncHeartbeat(socket);
+        this.startHeartbeat(socket);
         return;
       }
       case "hello-error":
@@ -949,29 +886,16 @@ export class BridgeClient {
     else this.stopKeepalive();
   }
 
-  /**
-   * Run our own heartbeat only while entitled.
-   *
-   * On Gecko this is merely tidy — WebSocket traffic resets no idle timer there,
-   * which is the whole reason the keepalive above has to make a real API call.
-   * On Chrome it is the other half of the entitlement: a sent or received
-   * WebSocket message *is* activity for an MV3 worker, so a 20s beat into an
-   * idle detached hub would keep the worker resident forever and hand back
-   * exactly the cost the count was added to avoid. Incoming pings are still
-   * answered either way — a `pong` we owe is not ours to withhold, and the hub
-   * drops to its own slow cadence for the same reason we stop here.
-   */
-  private syncHeartbeat(socket: WebSocket): void {
-    if (this.entitled) this.startHeartbeat(socket);
-    else this.stopHeartbeat();
-  }
-
   // Application-level ping rather than a WebSocket control frame, so that a
   // half-open socket is detected here rather than being answered by the browser
   // itself. It does *not* keep the background page alive — see the keepalive
   // constants above; assuming it did is what hid the reconnect churn.
   private startHeartbeat(socket: WebSocket): void {
     this.stopHeartbeat();
+    // Only while entitled. On Gecko this is merely tidy, since WebSocket traffic
+    // resets no idle timer there. On Chrome a sent or received WebSocket message
+    // *is* activity for an MV3 worker, so a 20s beat into an idle detached hub
+    // would keep the worker resident forever. Incoming pings are answered either way.
     if (!this.entitled) return;
     this.awaitingPong = false;
     this.heartbeat = setInterval(() => {
@@ -1104,19 +1028,10 @@ export class BridgeClient {
     this.hubCapabilities = [];
     this.phase = "closed";
     for (const settle of this.asked.values()) settle({ ok: false, reason: "no-answer" });
-    if (socket && socket.readyState <= WebSocket.OPEN) {
-      try {
-        socket.close();
-      } catch {
-        // Already closing; nothing to do.
-      }
-    }
+    socket?.close();
     this.deps.onStatusChange(this.status, this.connectedPort);
-    // Every failed dial and every dropped connection lands here, but only the
-    // second earns an immediate retry — see FAST_RETRY_MS. A dial that never
-    // landed waits for the alarm instead, so we stop bidding up the browser's
-    // own reconnect delay. No-ops once the bridge is switched off, or once this
-    // wake's budget is spent.
+    // Only a dropped connection earns an immediate retry: see FAST_RETRY_MS. No-op
+    // once the bridge is off or this wake's budget is spent.
     const settings = this.deps.getSettings();
     if (wasConnected) this.scheduleFastRetry();
     else if (settings.bridgePortMode === "auto" && this.isConfigured(settings)) {

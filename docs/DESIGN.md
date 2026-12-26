@@ -122,13 +122,11 @@ One bundled face, and it exists for one string.
   else and silently substituted glyphs in the wordmark. The global `tnum` went with it:
   `font-variant-numeric: tabular-nums` is declared at each of the ten sites that actually
   hold an updating number, which is the only place it belongs.
-- Scale (fixed px, product-appropriate): micro 10 · tiny 11 · small 12 · body 13 · lead 15
+- Scale (fixed px, product-appropriate): tiny 11 · small 12 · body 13 · lead 15
   · display 20 · hero 28. Headings that used to be serif carry 600 in the sans; body stays
   450–500.
-- Tracking is tokenised, because it was the main tell that nobody owned the type. Six
-  uppercase micro-labels across three surfaces each picked their own value (0.06 / 0.10 /
-  0.14 / 0.16 / 0.18em); they now all use `--track-label` (0.1em). Display sizes tighten as
-  they grow via `--track-lead` / `--track-display` / `--track-hero`.
+- Tracking is tokenised, because it was the main tell that nobody owned the type. Display
+  sizes tighten as they grow via `--track-lead` / `--track-display` / `--track-hero`.
 - Page headers show the Tabglutton wordmark without a redundant surface label. The document title
   still identifies Settings or Devour where browser chrome needs that context.
 
@@ -266,7 +264,7 @@ takes the fill; in the full view Dedup is never filled.
   24rem measure, so switching lens moves neither the head nor the pane. The head
   is the sitting's label, a `.seg.digest-lens` (Verdict | Site | Topic) and the Earlier
   select, then one meta line. **Verdict lens:** rows tiered by section, Track rows with a
-  16:9 thumbnail, Readwise and Note rows two lines, Close and Leave open rows one
+  16:9 thumbnail, Read and Note rows two lines, Close and Leave open rows one
   line. A row drags into any section on screen (`.is-drop`); the fates without one wait as
   `.fate-bucket`s in a small `.fate-rail` to the right of the list, level with the lifted row, over the preview pane
   (`popup/fate-drag.ts`), so sections are a move up or down and buckets a move across. Below the
@@ -278,13 +276,13 @@ takes the fill; in the full view Dedup is never filled.
   a long one from the end, an ordinary status ellipsizes and a failed or held one wraps; and the head of the group being worked in (focused,
   hovered or holding focus) swaps its counts for "All N to" and five `.group-move-btn`s, by
   opacity only. **The expected case is silent.** What explains the
-  panel (what a section's button does, who reported the digest, that a Readwise save is only
+  panel (what a section's button does, who reported the digest, that a save to a reading app is only
   the agent's word) sits behind an `.info-badge`, an "i" in a circle that shows its text on
   hover and keyboard focus; what the user may act on (a failure, a row held open, a result)
   stays visible. A row waiting for its first write, or one the user moved, has no status. **Statuses are text, never chips:** `.dk-status` is quiet `--muted`;
   `.st-held` (ink, 550) only for a row Close will leave open, `.st-failed` (`--danger`) only
   for a failed line, `.st-done` (`--success`) for "moved to top". Section titles are sentence
-  case with a plain count. Fate names come from one table (`FATE_NAME`): Track, Readwise,
+  case with a plain count. Fate names come from one table (`FATE_NAME`): Track, Read,
   Note, Close, Leave open. The strip colours are accent / success / `--muted` /
   `--muted-soft` / hairline, so Close is not red. **Two voices, visibly apart:** upright text and
   images are the page's own (recorded by the extension), italic text behind a dashed rule
@@ -308,14 +306,12 @@ takes the fill; in the full view Dedup is never filled.
   count beside "Undo".
 - Chrome stacks — `.chrome` positions and insets; in the **popup** the stack owns the
   material (`.u-glass` + `.u-glass-top` / `.u-glass-bottom`), in the **cockpit** the capsules
-  inside it do (`.u-glass-float` for the all-round rim, since a detached object shows all
-  four edges). Either way the bars dropped the `background: var(--paper)` and hairline
+  inside it do (an all-round rim, since a detached object shows all four edges). Either way the bars dropped the `background: var(--paper)` and hairline
   borders they used to draw themselves.
 - Cockpit action bar — two floating capsules: `[Devour · Copy URLs · Dedup | Close]` and the
   keyboard legend. Close sits inside the first behind an `.action-divider` so a destructive
-  control still reads as separate without being a third floating object; `order` places it
-  after the actions visually while leaving it last in the DOM, where it belongs in the tab
-  sequence. **`.action-bar` is `pointer-events: none` with its capsules `auto`** — it still
+  control still reads as separate without being a third floating object, and it is last in
+  the DOM, where it belongs in the tab sequence. **`.action-bar` is `pointer-events: none` with its capsules `auto`** — it still
   spans the full width while only two capsules are visible, and would otherwise swallow every
   click on the rows behind that empty space. Detaching chrome means its box stops matching
   what you can see of it, and anything else added there needs the same treatment.
@@ -332,7 +328,14 @@ takes the fill; in the full view Dedup is never filled.
   fast 120 / base 180 / slow 320.
 - Patterns: surface fade-in on open; staggered group-in on first load (~20–24ms step);
   hover/selection background transitions; devour progress via a `::before` width fill;
-  toast slide-up. No bounce, no decorative motion.
+  toast slide-up. No bounce, no decorative motion, with one exception, the wordmark.
+- **The wordmark may play.** When the pointer reaches it or the mark beside it, the word opens
+  into toothed jaws and snaps shut on a tab, once, in 1.35s (`src/wordmark.ts`, styles in
+  `controls.css`). At rest it is plain text. Each tooth is one of the letters' own strokes,
+  sharpened as the mouth opens: teeth anywhere else hang in the gaps between strokes and look
+  pasted on. The tab is already moving when the mouth starts to open, so the jaws never hold
+  open waiting for it. It starts only on hover, blocks nothing, and does not play under
+  reduced motion.
 - A row must not change size on hover. The cockpit used to unclamp a truncated `.tab-title`
   to a full wrap on `:hover`, which grew the row and shoved every row below it out from under
   the cursor — in a list built for fast keyboard triage, the one place a layout must not

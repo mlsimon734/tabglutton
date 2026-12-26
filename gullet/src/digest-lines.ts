@@ -1,6 +1,7 @@
 // The user's side of a digest's lines: write, replace or take out exactly the
 // ones the full view asks for, once the user has approved them there
-// (`digest_lines`, the one request that starts in the browser).
+// (`digest_lines`). A page that goes to an app instead is saved by
+// `save-services.ts`; `createLineServer` is where both start.
 //
 // A line is found by its `^tg-` marker (`digest-routes.ts`) and changed only
 // while it still reads as Tabglutton wrote it. One the user has edited, ticked
@@ -10,10 +11,12 @@ import { randomBytes } from "node:crypto";
 import { readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import {
-  BRIDGE_HUB_METHODS,
   BridgeRequestError,
   digestTopicProblem,
   parseDigestLinesParams,
+  parseSaveServiceParams,
+  type BridgeHubMethod,
+  type DigestLineChange,
   type DigestLineItem,
   type DigestLineResult,
   type DigestLinesParams,
@@ -29,34 +32,27 @@ import {
   routeNoteName,
   sameNoteName,
   type DigestRoutesConfig,
-  type DigestRoutesFs,
 } from "./digest-routes.js";
 import type { BrowserServer } from "./hub.js";
 import type { ObsidianVaultPaths } from "./obsidian-vaults.js";
+import type { SaveServices } from "./save-services.js";
 
-export interface DigestLinesFs extends DigestRoutesFs {
-  /** Replace the file's content with `next` in one step, or answer false when it no longer holds `was`. */
-  swap: (path: string, was: string, next: string) => Promise<boolean>;
+/** Replace the file's content with `next` in one step, or answer false when it no longer holds `was`. */
+async function swap(path: string, was: string, next: string): Promise<boolean> {
+  // Through a symlink, so a linked note stays a link.
+  const real = await realpath(path);
+  const temp = join(dirname(real), `.${basename(real)}.${randomBytes(6).toString("hex")}.tmp`);
+  const { mode } = await stat(real);
+  try {
+    await writeFile(temp, next, { encoding: "utf8", flag: "wx", mode });
+    // The last look: Obsidian may have saved while the copy was written.
+    if ((await readFile(real, "utf8")) !== was) return false;
+    await rename(temp, real);
+    return true;
+  } finally {
+    await unlink(temp).catch(() => {});
+  }
 }
-
-const nodeLinesFs: DigestLinesFs = {
-  ...nodeRoutesFs,
-  swap: async (path, was, next) => {
-    // Through a symlink, so a linked note stays a link.
-    const real = await realpath(path);
-    const temp = join(dirname(real), `.${basename(real)}.${randomBytes(6).toString("hex")}.tmp`);
-    const { mode } = await stat(real);
-    try {
-      await writeFile(temp, next, { encoding: "utf8", flag: "wx", mode });
-      // The last look: Obsidian may have saved while the copy was written.
-      if ((await readFile(real, "utf8")) !== was) return false;
-      await rename(temp, real);
-      return true;
-    } finally {
-      await unlink(temp).catch(() => {});
-    }
-  },
-};
 
 /** One line of one note: what it should read, and what it may read now. */
 export interface LineEdit {
@@ -108,16 +104,15 @@ async function editNote(
   dir: string,
   file: string,
   edits: readonly LineEdit[],
-  fs: DigestLinesFs,
 ): Promise<{ verdicts: LineVerdict[]; created: boolean }> {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const content = await fs.read(file);
+    const content = await nodeRoutesFs.read(file);
     const { next, verdicts } = editLines(content ?? "", edits);
     if (next === (content ?? "")) return { verdicts, created: false };
     if (content === null) {
-      await fs.mkdir(dir);
+      await nodeRoutesFs.mkdir(dir);
       try {
-        await createExclusive(dir, file, next, fs);
+        await createExclusive(dir, file, next, nodeRoutesFs);
         return { verdicts, created: true };
       } catch (err) {
         if ((err as { code?: unknown }).code !== "EEXIST") throw err;
@@ -126,25 +121,24 @@ async function editNote(
     }
     // A plain append touches nothing already there, so it needs no swap.
     if (next.startsWith(content)) {
-      await fs.append(file, next.slice(content.length));
+      await nodeRoutesFs.append(file, next.slice(content.length));
       return { verdicts, created: false };
     }
-    if (await fs.swap(file, content, next)) return { verdicts, created: false };
+    if (await swap(file, content, next)) return { verdicts, created: false };
   }
   throw Object.assign(new Error("note kept changing"), { code: "EAGAIN" });
 }
 
 /**
- * Bring each item's line to what was approved. Lines leave the notes they no
- * longer belong in first, then the wanted ones are written, so an item is never
- * in two notes at once. A line the user edited in a note it is leaving stays
- * there, and does not stop the new one.
+ * Bring each item's line to what was approved. The wanted lines are written
+ * first, and only then do older ones leave the notes they no longer belong in,
+ * so a write that fails never costs the user the line they had. A line the user
+ * edited in a note it is leaving stays there, and does not stop the new one.
  */
 export async function applyDigestLines(
-  { digestId, vault, lines }: DigestLinesParams,
+  { digestId, vault, files, lines }: DigestLinesParams,
   config: DigestRoutesConfig,
   vaultPaths: ObsidianVaultPaths,
-  fs: DigestLinesFs = nodeLinesFs,
 ): Promise<DigestLineResult[]> {
   const results = new Map<number, DigestLineResult>();
   const fail = (index: number, reason: DigestRouteFailure): void => {
@@ -160,7 +154,7 @@ export async function applyDigestLines(
     for (const l of lines) fail(l.index, "off");
     return answer();
   }
-  const target = await vaultFolder(config.folder, "routes.folder", vault, vaultPaths);
+  const target = await vaultFolder(config.folder, "routes.folder", { vault, files }, vaultPaths);
   if ("reason" in target) {
     for (const l of lines) fail(l.index, target.failure);
     return answer();
@@ -188,7 +182,6 @@ export async function applyDigestLines(
           dir,
           file,
           list.map((j) => j.edit),
-          fs,
         );
         list.forEach((j, i) => done(j.index, verdicts[i] ?? "edited", file, created));
       } catch {
@@ -213,9 +206,13 @@ export async function applyDigestLines(
       fail(index, "tracker-topic");
       continue;
     }
-    const home = want ? noteOf(want) : null;
-    for (const name of new Set(was.map(noteOf))) {
-      if (name === home) continue;
+    const old = [...new Set(was.map(noteOf))];
+    // `evals` and `Evals` are one file on macOS and Windows, where taking the
+    // old line out second would take out the new one: stay in the note it has.
+    const wanted = want ? noteOf(want) : null;
+    const home = wanted && (old.find((name) => sameNoteName(name, wanted)) ?? wanted);
+    for (const name of old) {
+      if (home !== null && sameNoteName(name, home)) continue;
       const edit = { marker, want: null, was: was.map(print) };
       add(leaving, name, { index, edit });
     }
@@ -224,17 +221,7 @@ export async function applyDigestLines(
     }
   }
 
-  const wanted = new Set(lines.filter((l) => l.want).map((l) => l.index));
-  await run(leaving, (index, verdict) => {
-    if (verdict === "edited" && !wanted.has(index)) fail(index, "edited");
-  });
-  // A line that could not be taken out of its old note is not written twice.
-  for (const [name, list] of arriving) {
-    arriving.set(
-      name,
-      list.filter((j) => !results.has(j.index)),
-    );
-  }
+  const staying = new Set(lines.filter((l) => l.want).map((l) => l.index));
   await run(arriving, (index, verdict, file, created) => {
     if (verdict === "edited") return fail(index, "edited");
     results.set(index, {
@@ -244,26 +231,76 @@ export async function applyDigestLines(
       ...(created ? { created: true } : {}),
     });
   });
+  // A new line that was not written keeps its old one where it is.
+  for (const [name, list] of leaving) {
+    leaving.set(
+      name,
+      list.filter((j) => results.get(j.index)?.state !== "failed"),
+    );
+  }
+  await run(leaving, (index, verdict) => {
+    if (verdict === "edited" && !staying.has(index)) fail(index, "edited");
+  });
   for (const { index, want } of lines) {
     if (want === null && !results.has(index)) results.set(index, { index, state: "removed" });
   }
   return answer();
 }
 
-/** The hub's answer to a browser: `digest_lines`, one request at a time. */
+/**
+ * Save the pages that go to an app, and bring the other lines to their notes.
+ * A page's older line leaves its note only once the app has the page, so a
+ * failed save keeps it; one that cannot leave (edited, or its vault is gone)
+ * does not undo the save.
+ */
+export async function applyApproved(
+  params: DigestLinesParams,
+  config: DigestRoutesConfig,
+  vaultPaths: ObsidianVaultPaths,
+  services: Pick<SaveServices, "save">,
+): Promise<DigestLineResult[]> {
+  const { reading, ...rest } = params;
+  const toApp = reading ? params.lines.filter((l) => l.want?.fate === "read") : [];
+  if (!reading || toApp.length === 0) {
+    return applyDigestLines(rest, config, vaultPaths);
+  }
+  const saving = new Set(toApp.map((l) => l.index));
+  const saved = await services.save(
+    reading,
+    toApp.flatMap(({ index, want }) => (want ? [{ index, page: want }] : [])),
+  );
+  const held = new Set(saved.flatMap((r) => (r.state === "saved" ? [r.index] : [])));
+  const lines = params.lines.flatMap((l): DigestLineChange[] =>
+    !saving.has(l.index)
+      ? [l]
+      : held.has(l.index) && l.was.length > 0
+        ? [{ ...l, want: null }]
+        : [],
+  );
+  const written =
+    lines.length > 0 ? await applyDigestLines({ ...rest, lines }, config, vaultPaths) : [];
+  return [...written.filter((r) => !saving.has(r.index)), ...saved];
+}
+
+/** The hub's answers to a browser. `digest_lines` runs one request at a time. */
 export function createLineServer(
   routes: () => Promise<DigestRoutesConfig>,
   vaultPaths: ObsidianVaultPaths,
-  fs: DigestLinesFs = nodeLinesFs,
+  services: SaveServices,
 ): BrowserServer {
   const queue = createTaskQueue();
   return async (method, params) => {
-    if (!(BRIDGE_HUB_METHODS as readonly unknown[]).includes(method)) {
-      throw new BridgeRequestError("bad-request", "Unknown method.");
+    switch (method as BridgeHubMethod) {
+      case "digest_lines": {
+        const parsed = parseDigestLinesParams(params);
+        return queue(async () => ({
+          lines: await applyApproved(parsed, await routes(), vaultPaths, services),
+        }));
+      }
+      case "save_service":
+        return services.manage(parseSaveServiceParams(params));
+      default:
+        throw new BridgeRequestError("bad-request", "Unknown method.");
     }
-    const parsed = parseDigestLinesParams(params);
-    return queue(async () => ({
-      lines: await applyDigestLines(parsed, await routes(), vaultPaths, fs),
-    }));
   };
 }

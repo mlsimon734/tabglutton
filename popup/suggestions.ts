@@ -9,11 +9,7 @@ import type { NormalizeOpts } from "../src/normalize.js";
 import { GRACE_PERIOD_MS, lastTouched } from "../src/page-ledger.js";
 import type { Settings } from "../src/storage.js";
 import { xPostId } from "../src/x-bookmark.js";
-import { ageWords } from "./backlog.js";
-
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
-
+import { ageWords, DAY, MINUTE } from "./backlog.js";
 /** An X post untouched this long is old. */
 export const OLD_POST_MS = 7 * DAY;
 /** Fewer than this is quicker to close by hand than to be told about. */

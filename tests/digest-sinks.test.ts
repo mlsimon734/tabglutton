@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 const SINKS =
   /\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|createContextualFragment)\b/;
 const FILES = [
+  "popup/dom.ts",
   "popup/digest-panel.ts",
   "popup/fate-drag.ts",
   "popup/recent-panel.ts",

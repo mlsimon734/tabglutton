@@ -83,8 +83,17 @@ tools appear under that namespace, and the token is `TABGLUTTON_TOKEN`. `GULLET_
    To run an unpublished checkout while developing, replace the command with:
 
    ```sh
-   bun run /path/to/tabglutton/gullet/gullet.ts
+   bun --no-env-file --config=/dev/null /path/to/tabglutton/gullet/gullet.ts
    ```
+
+   Keep both flags. Clients start Gullet in the project you are working in, and without them
+   Bun loads that project's `.env` and `bunfig.toml`, which can run commands as you. The
+   published package sets them itself.
+
+   `bunx` and `npx` run a project's own `node_modules/.bin/tabglutton-gullet` if it has one.
+   If you open projects you don't trust, install the package once with
+   `bun add -g tabglutton-gullet` and use the full path of the installed command (in the
+   folder `bun pm bin -g` prints) in place of `bunx tabglutton-gullet`.
 
 4. **Start a session.** The agent spawns Gullet, which attaches to the background hub —
    starting one on an approved port if none is running yet (see _The background hub_ below).
@@ -103,7 +112,7 @@ The tools let an agent work your tabs; the `/digest` skill, which ships in this 
 what teaches it to triage them the way Tabglutton is built for: keep a tab only for a reason
 it can check, settle most tabs from facts before reading any, ask you a few questions per
 run about the rest, and hand you a route for every tab with `digest_report`. It reads and
-appends to one file of yours, an `Interests.md` note in your Obsidian vault, and only with
+appends to one file of yours, an `Interests.md` note in your Obsidian vault or in `~/Tabglutton`, and only with
 your own answers, shown to you first; it asks where that note is when it cannot find
 exactly one.
 
@@ -168,11 +177,11 @@ Automatic mode uses the ordered candidate set shared with the extension: `4589`,
 multiple Claude Code and Codex sessions converge even if an earlier candidate later frees up.
 
 Each `digest_report` is also written as a markdown note, by Gullet, straight to disk:
-into `Digests/` in the Obsidian vault Tabglutton files clips into, named
-`<date> <feed hosts>.md`. The note is written once — a re-sent report finds its own note by
+into `Digests/`, named `<date> <feed hosts>.md`. That folder is in the Obsidian vault Tabglutton
+files clips into, or in `~/Tabglutton` when clips go to Markdown files. A vault that cannot be
+found is reported, never swapped for `~/Tabglutton`. The note is written once — a re-sent report finds its own note by
 the `digest_id` in its frontmatter — and never overwrites a note that is already there.
-`digestMirror` in `config.json` turns it off or moves it; an absolute `folder` needs no vault
-at all, which is the way to keep digests when clips go to the download folder:
+`digestMirror` in `config.json` turns it off or moves it; an absolute `folder` is used as it is, with or without a vault:
 
 ```jsonc
 {
@@ -180,21 +189,21 @@ at all, which is the way to keep digests when clips go to the download folder:
 }
 ```
 
-A digest's lines go to the same vault, but only after you approve them. In the Digest panel
+A digest's lines go to the same place, but only after you approve them. In the Digest panel
 you can edit each line and the note it goes to; the section's button then has Gullet write
 them. A Note row's line goes to its topic note (`Routes/<topic>.md`, created if it is new), a
-Track row's to the tracker note (`Routes/Tracker.md`): a link to the page and the one-line
-reason, a checkbox for "to try" and for tracked items (with the due date),
+Track row's to the tracker note (`Routes/Tracker.md`), and a Read row's to `Routes/Reading.md`
+when the reading list in Tabglutton's settings is a note: a link to the page and the one-line
+reason, a checkbox for "to try", for reading and for tracked items (with the due date),
 and a block id such as `^tg-0123456789ab-4` that lets Gullet find its own line again, to
-replace it when you edit it or take it out when you move the row. A line you changed in
-Obsidian is left alone. Lines are built from the report's checked fields with every markup character
+replace it when you edit it or take it out when you move the row. A line you changed yourself is left alone. Lines are built from the report's checked fields with every markup character
 escaped, never from markdown the agent wrote, and a topic that is not a bare note name is
-refused, and so is a `note` topic that is the tracker note's name. Gullet tells the extension which lines it wrote, and a Note row in the Digest panel
-closes only once its line is written. Approving needs a running Gullet: the background hub below stays
+refused, and so is a `note` topic that is the tracker note's name. Gullet tells the extension which lines it wrote, and a Note or Read row in the Digest panel closes only once its line
+is written. Approving needs a running Gullet: the background hub below stays
 up for six hours after your last agent session, and until one runs the rows say so and stay
 open. An extension older than 0.6.0 has no approval step, so for it Gullet still writes the
 lines as the report arrives. `routes` follows `digestMirror`: `enabled` and `folder`
-mean the same, in the same vault, and `tracker` names the tracker note:
+mean the same, in the same place, and `tracker` names the tracker note:
 
 ```jsonc
 {
@@ -203,6 +212,18 @@ mean the same, in the same vault, and `tracker` names the tracker note:
 ```
 
 With `routes.enabled: false` nothing is appended, and Note rows stay open with the reason.
+
+If the reading list is **Readwise**, the Read section's button has Gullet save each page there,
+with its line as the page's note, and the tab closes once Readwise confirms. This needs no vault.
+Connect it in Tabglutton's settings with a token from
+[readwise.io/access_token](https://readwise.io/access_token). Gullet checks the token, then keeps
+it in `~/.config/tabglutton/services/readwise` (mode `0600`); the browser does not store it. A page
+already in Readwise counts as saved and keeps the note it has. Readwise takes about 50 pages a
+minute, so a long list can need a second press: the pages left over stay open and say so.
+
+If it is another app, your agent saves pages there with its own tools and says so in the report
+(`savedTo`). Gullet cannot check that, and the panel says "not checked". `tabs_list` tells the
+agent which of these you chose.
 
 Diagnostics go to **stderr**; stdout is the MCP transport and carries nothing else.
 
@@ -236,7 +257,7 @@ hub's diagnostics then come out on that process's stderr with everything else.
 | `tab_clip`          | Files a tab exactly as the popup's Devour does — into Obsidian or as a markdown file, per your setting. Reports which, and who confirmed it. Optionally closes it after.                                                                                                                                                                                                  |
 | `tabs_close`        | Closes tabs. Records the batch first and returns a `batchId`.                                                                                                                                                                                                                                                                                                             |
 | `undo_close`        | Reopens a recorded batch.                                                                                                                                                                                                                                                                                                                                                 |
-| `digest_report`     | Hands Tabglutton a route for every tab of a sitting (track / readwise / note / close / could not read), at most 150 tabs a report. Stored and shown in the full view's Digest panel; nothing is closed on receipt. Gullet writes the digest as a note and the track and note lines (above).                                                                               |
+| `digest_report`     | Hands Tabglutton a route for every tab of a sitting (track / read / note / close / could not read), at most 150 tabs a report. Stored and shown in the full view's Digest panel; nothing is closed on receipt. Gullet writes the digest as a note and the approved lines (above).                                                                                         |
 | `zotero_attach_pdf` | Attaches the PDF a Zotero item lacks, from its address or DOI on arXiv, OpenReview, ACL Anthology, PMLR or ACM (ACM needs the paper loaded in a tab). Never adds a second PDF or opens a tab. Needs Route papers to Zotero on.                                                                                                                                            |
 
 Deliberately absent: navigate, click, type, evaluate. The agent can read what you already

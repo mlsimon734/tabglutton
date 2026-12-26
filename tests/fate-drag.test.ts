@@ -6,7 +6,7 @@ describe("which fates wait in the rail", () => {
   test("the ones off screen, in section order", () => {
     expect(bucketFates("close", new Set(["note", "close"]))).toEqual([
       "track",
-      "readwise",
+      "read",
       "could-not-read",
     ]);
   });

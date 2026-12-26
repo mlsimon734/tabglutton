@@ -1,8 +1,6 @@
-import type {
-  BridgeStatusChangedMessage,
-  GetBridgeStatusResponse,
-  GetDiagnosticsResponse,
-} from "../src/background.js";
+import { strokeIcon } from "../popup/dom.js";
+import { sendMessage } from "../popup/lib.js";
+import type { BridgeStatusChangedMessage, GetBridgeStatusResponse } from "../src/background.js";
 import type { BridgeStatus } from "../src/bridge-client.js";
 import {
   CONFIG_DIR_NAME,
@@ -10,6 +8,13 @@ import {
   DEFAULT_TOKEN_FILE_NAME,
   generateToken,
   isBridgePort,
+  isSaveServiceId,
+  SAVE_SERVICE_IDS,
+  SAVE_SERVICES,
+  type ClipDestination,
+  type DigestRouteFailure,
+  type SaveServiceId,
+  type SaveServiceResult,
 } from "../src/bridge-protocol.js";
 import {
   agentSnippets,
@@ -17,8 +22,13 @@ import {
   gulletLaunchCommand,
   type StatusLine,
 } from "../src/bridge-setup.js";
-import { renderDiagnostics, type DiagnosticsGrants } from "../src/diagnostics.js";
+import {
+  renderDiagnostics,
+  type DiagnosticsBackgroundFacts,
+  type DiagnosticsGrants,
+} from "../src/diagnostics.js";
 import { DEFAULT_DUP_NOTICE_THRESHOLD, isDupNoticeThreshold } from "../src/dup-notice.js";
+import { loadLogoMark } from "../src/logo-mark.js";
 import {
   BRIDGE_ACCESS_REFUSED,
   BRIDGE_ORIGINS,
@@ -43,10 +53,10 @@ import {
   type TabGroupColor,
 } from "../src/site-rules.js";
 import {
+  defaults,
   loadSettings,
   saveSettings,
   type BridgePortMode,
-  type ClipDestination,
   type ClipMode,
   type ScopeMode,
 } from "../src/storage.js";
@@ -60,7 +70,8 @@ import {
   zoteroReachability,
 } from "../src/zotero.js";
 
-const FALLBACK_SCOPE: ScopeMode = IS_CHROME ? "current-window" : "hidden-false";
+/** What a reading list radio's value starts with when it names an app Gullet saves to. */
+const SERVICE_VALUE = "service:";
 
 // Framed means the browser's own extension-settings panel is hosting us, and it
 // draws its own frame, heading and padding. CSP forbids an inline script, so
@@ -90,6 +101,24 @@ const clipModeRadios = document.querySelectorAll<HTMLInputElement>('input[name="
 const clipDestinationRadios = document.querySelectorAll<HTMLInputElement>(
   'input[name="clipDestination"]',
 );
+const saveServiceCard = document.getElementById("saveServiceCard") as HTMLTemplateElement;
+for (const id of SAVE_SERVICE_IDS) {
+  const card = saveServiceCard.content.cloneNode(true) as DocumentFragment;
+  (card.querySelector("input") as HTMLInputElement).value = `${SERVICE_VALUE}${id}`;
+  (card.querySelector("strong") as HTMLElement).textContent = SAVE_SERVICES[id].name;
+  saveServiceCard.before(card);
+}
+const saveServiceBlock = document.getElementById("saveServiceBlock") as HTMLDivElement;
+const saveServiceStatus = document.getElementById("saveServiceStatus") as HTMLParagraphElement;
+const saveServiceKey = document.getElementById("saveServiceKey") as HTMLInputElement;
+const saveServiceConnect = document.getElementById("saveServiceConnect") as HTMLButtonElement;
+const saveServiceForget = document.getElementById("saveServiceForget") as HTMLButtonElement;
+const saveServiceHint = document.getElementById("saveServiceHint") as HTMLElement;
+const saveServiceKeyLink = document.getElementById("saveServiceKeyLink") as HTMLAnchorElement;
+const readingListRadios = document.querySelectorAll<HTMLInputElement>('input[name="readingList"]');
+const readingApp = document.getElementById("readingApp") as HTMLInputElement;
+const readingWarning = document.getElementById("readingWarning") as HTMLParagraphElement;
+const notesFolder = document.getElementById("notesFolder") as HTMLSpanElement;
 const obsidianVaultBlock = document.getElementById("obsidianVaultBlock") as HTMLDivElement;
 const clipModeBlock = document.getElementById("clipModeBlock") as HTMLDivElement;
 const optionsInTabRadios = document.querySelectorAll<HTMLInputElement>(
@@ -138,17 +167,29 @@ async function load(): Promise<void> {
   extraStripParams.value = (settings.extraStripParams ?? []).join(", ");
   obsidianVault.value = settings.obsidianVault;
   clippingsBaseFolder.value = settings.clippingsBaseFolder;
+  readingApp.value = settings.readingApp;
+  const reading = settings.readingService
+    ? `${SERVICE_VALUE}${settings.readingService}`
+    : settings.readingApp
+      ? "app"
+      : "note";
+  for (const radio of readingListRadios) radio.checked = radio.value === reading;
+  // A stored choice was connected when it was made, so it is not undone by a
+  // Gullet that is not running now.
+  serviceChosen = settings.readingService;
+  updateReadingList();
+  if (settings.readingService) void askSaveService();
   groupingSkipList.value = settings.groupingSkipList.join(", ");
   zoteroRoutingEnabled.checked = settings.zoteroRoutingEnabled;
   zoteroCollection.value = settings.zoteroCollection;
   zoteroKeyHeld = settings.zoteroApiKey.length > 0;
-  // Routing writes through the loopback grant, which Chrome lets the user take
-  // back. Same shape as the notice and the file destination: revert, say why,
-  // persist, so the switch is off and clickable — the whole recovery path. Only
-  // for a grant seen to be missing.
+  // A choice whose grant was taken back is reverted, explained and persisted, so
+  // its control is clickable again. Only for a grant seen to be missing: a check
+  // that threw is no reason to overwrite the user's choice.
+  // docs/ENGINEERING.md §Host permissions.
   if (settings.zoteroRoutingEnabled && (await originsGrant(ZOTERO_ORIGINS)) === "missing") {
     zoteroRoutingEnabled.checked = false;
-    setZoteroWarning(ZOTERO_ACCESS_REVOKED);
+    zoteroWarning.textContent = ZOTERO_ACCESS_REVOKED;
     await saveSettings({ zoteroRoutingEnabled: false });
   }
   renderZoteroStatus();
@@ -162,14 +203,9 @@ async function load(): Promise<void> {
   dupNoticeThreshold.value = String(settings.dupNoticeThreshold);
   suggestOldPosts.checked = settings.suggestOldPosts;
   suggestSittings.checked = settings.suggestSittings;
-  // The notice is injected into web pages, so it is only real while the site
-  // grant behind it is — and on Chrome that grant is optional and revocable.
-  // Same shape as the file destination below: revert, say why, persist, so the
-  // switch is off and clickable, which is the whole recovery path. Only for a
-  // grant seen to be missing; a check that threw is not evidence.
   if (settings.dupNoticeEnabled && (await originsGrant(CLIP_ORIGINS)) === "missing") {
     dupNoticeEnabled.checked = false;
-    setDupNoticeWarning(SITES_REVOKED_FOR_NOTICE);
+    dupNoticeWarning.textContent = SITES_REVOKED_FOR_NOTICE;
     await saveSettings({ dupNoticeEnabled: false });
   }
   updateDupNotice();
@@ -179,17 +215,6 @@ async function load(): Promise<void> {
   for (const radio of clipDestinationRadios) {
     radio.checked = radio.value === settings.clipDestination;
   }
-  // A stored file destination is only real while the grant behind it is, and
-  // that grant can be taken back from the browser's own extension settings.
-  // Rendering it as a working choice would leave every clip failing with the
-  // page saying nothing — and re-selecting the already-checked radio fires no
-  // `change`, so this page would have no way to ask for it back either. Revert,
-  // say why, and persist: the radio is then unchecked and clickable, which is
-  // the whole recovery path. Same answer onboarding's `init` gives.
-  //
-  // Only for a grant seen to be missing. This branch *writes*, so a
-  // `permissions.contains` that merely threw would rewrite the destination the
-  // user chose on the strength of a question we failed to ask.
   if (settings.clipDestination === "file" && (await downloadsGrant()) === "missing") {
     selectObsidian();
     setDownloadsWarning(DOWNLOADS_REVOKED);
@@ -236,7 +261,7 @@ function flashStatus(msg: string): void {
 async function save(): Promise<void> {
   if (!loaded) return;
   const checked = [...scopeRadios].find((r) => r.checked);
-  const scope: ScopeMode = (checked?.value as ScopeMode) ?? FALLBACK_SCOPE;
+  const scope: ScopeMode = (checked?.value as ScopeMode) ?? defaults().scope;
   const checkedClipMode = [...clipModeRadios].find((r) => r.checked);
   const clipMode: ClipMode = (checkedClipMode?.value as ClipMode) ?? "clipboard";
   const bridgePortMode = selectedBridgePortMode();
@@ -250,6 +275,16 @@ async function save(): Promise<void> {
     clipDestination,
     obsidianVault: obsidianVault.value.trim(),
     clippingsBaseFolder: clippingsBaseFolder.value.trim(),
+    // An app with no name, or not connected, is not a choice yet, so the last one stands.
+    ...(readsToApp()
+      ? readingApp.value.trim()
+        ? { readingApp: readingApp.value.trim(), readingService: "" }
+        : {}
+      : readsToService() === ""
+        ? { readingApp: "", readingService: "" }
+        : readsToService() === serviceChosen
+          ? { readingApp: "", readingService: serviceChosen }
+          : {}),
     groupingSkipList: parseParams(groupingSkipList.value),
     clipMode,
     zoteroRoutingEnabled: zoteroRoutingEnabled.checked,
@@ -274,26 +309,19 @@ async function save(): Promise<void> {
 
 function parsePort(raw: string): number {
   // Fall back rather than persist a value the sidecar could never listen on.
-  const value = raw.trim();
-  const port = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  const port = Number(raw);
   return isBridgePort(port) ? port : DEFAULT_BRIDGE_PORT;
 }
 
 /** Fall back rather than persist a threshold no count could ever reach. */
 function parseThreshold(raw: string): number {
-  const value = raw.trim();
-  const threshold = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  const threshold = Number(raw);
   return isDupNoticeThreshold(threshold) ? threshold : DEFAULT_DUP_NOTICE_THRESHOLD;
 }
 
 /** The threshold only means something while the notice is on. */
 function updateDupNotice(): void {
   dupNoticeThresholdRow.hidden = !dupNoticeEnabled.checked;
-}
-
-/** Like `setDownloadsWarning`: never `hidden`, so it is a live region when the text lands. */
-function setDupNoticeWarning(message: string): void {
-  dupNoticeWarning.textContent = message;
 }
 
 function selectedClipDestination(): ClipDestination {
@@ -309,7 +337,108 @@ function selectedClipDestination(): ClipDestination {
 function updateClipDestination(): void {
   const file = selectedClipDestination() === "file";
   obsidianVaultBlock.hidden = file;
+  notesFolder.textContent = file ? "~/Tabglutton" : "your vault";
   clipModeBlock.hidden = file;
+}
+
+function selectedReadingList(): string {
+  return [...readingListRadios].find((radio) => radio.checked)?.value ?? "note";
+}
+
+function readsToApp(): boolean {
+  return selectedReadingList() === "app";
+}
+
+/** The app Gullet is to save to, by the radio alone: it may not be connected yet. */
+function readsToService(): SaveServiceId | "" {
+  const id = selectedReadingList().slice(SERVICE_VALUE.length);
+  return selectedReadingList().startsWith(SERVICE_VALUE) && isSaveServiceId(id) ? id : "";
+}
+
+/** The app `save()` may store: the stored one, or one Gullet has said is connected. */
+let serviceChosen: SaveServiceId | "" = "";
+/** The newest question to Gullet, so an older answer never paints over it. */
+let serviceAsk = 0;
+
+const SERVICE_PROBLEM: Partial<Record<DigestRouteFailure, string>> = {
+  "key-rejected": "It did not accept that token.",
+  "app-busy": "It is limiting requests. Try again in a minute.",
+  "app-unreachable": "Gullet could not reach it.",
+  "app-refused": "It gave an answer Gullet does not understand.",
+  "write-error": "Gullet could not store the token.",
+  "bridge-off": "Turn on the bridge first.",
+  offline: "Gullet is not running. Start an agent session, then try again.",
+  outdated: "Update Gullet first.",
+  "no-answer": "Gullet did not answer.",
+};
+
+/**
+ * Ask Gullet about the selected app: whether its stored key works (no `key`),
+ * to keep this one, or to forget it (`null`). A choice is stored once connected,
+ * and stays stored after that until the user picks something else.
+ */
+async function askSaveService(key?: string | null): Promise<void> {
+  const service = readsToService();
+  if (!service) return;
+  const ask = ++serviceAsk;
+  const paint = (tone: string, text: string, connected: boolean): void => {
+    saveServiceStatus.dataset.tone = tone;
+    saveServiceStatus.textContent = text;
+    saveServiceKey.hidden = saveServiceConnect.hidden = saveServiceHint.hidden = connected;
+    saveServiceForget.hidden = !connected;
+    saveServiceConnect.disabled = saveServiceForget.disabled = false;
+  };
+  saveServiceConnect.disabled = saveServiceForget.disabled = true;
+  saveServiceStatus.dataset.tone = "off";
+  saveServiceStatus.textContent = key === undefined ? "Checking…" : "Asking Gullet…";
+  const { name } = SAVE_SERVICES[service];
+  let result: SaveServiceResult | undefined;
+  try {
+    result = (await browser.runtime.sendMessage({
+      type: "save-service",
+      service,
+      ...(key === undefined ? {} : { key }),
+    })) as SaveServiceResult | undefined;
+  } catch {
+    // The background page is gone; the same as no answer.
+  }
+  if (ask !== serviceAsk || readsToService() !== service) return;
+  if (result?.connected) {
+    saveServiceKey.value = "";
+    paint("live", `Connected to ${name}.`, true);
+    if (serviceChosen === service) return;
+    serviceChosen = service;
+    await save();
+    return;
+  }
+  const reason = result?.reason ?? "no-answer";
+  if (reason === "not-connected") {
+    const chosen = serviceChosen === service;
+    paint(
+      "off",
+      chosen
+        ? "Not connected. Pages stay open until you connect it."
+        : "Connect it to save this choice.",
+      false,
+    );
+    return;
+  }
+  paint("fault", SERVICE_PROBLEM[reason] ?? "Gullet did not answer.", false);
+}
+
+/** The app's name, or its key, is only asked for when that app is chosen. */
+function updateReadingList(): void {
+  const service = readsToService();
+  saveServiceBlock.hidden = !service;
+  if (service) {
+    const { name, keyUrl } = SAVE_SERVICES[service];
+    saveServiceKey.placeholder = `${name} access token`;
+    saveServiceKey.setAttribute("aria-label", `${name} access token`);
+    saveServiceKeyLink.href = keyUrl;
+  }
+  readingApp.hidden = !readsToApp();
+  readingWarning.textContent =
+    readsToApp() && !readingApp.value.trim() ? "Name the app to save this choice." : "";
 }
 
 function selectedBridgePortMode(): BridgePortMode {
@@ -348,7 +477,7 @@ function selectObsidian(): void {
  * The region is never `hidden`. A `role="status"` element that is hidden until
  * it has text is not in the accessibility tree when the text arrives, so a
  * screen-reader user would have their destination reverted with nothing spoken.
- * Empty, it collapses to no height — see the `:empty` rule in options.css.
+ * Empty, it collapses to no height — see the `:empty` rule in controls.css.
  */
 function setDownloadsWarning(message: string): void {
   downloadsWarning.textContent = message;
@@ -395,11 +524,11 @@ dupNoticeEnabled.addEventListener("change", () => {
     // First await in the handler; see requestOrigins on why nothing may precede it.
     if (dupNoticeEnabled.checked && !(await requestOrigins(CLIP_ORIGINS))) {
       dupNoticeEnabled.checked = false;
-      setDupNoticeWarning(SITES_REFUSED_FOR_NOTICE);
+      dupNoticeWarning.textContent = SITES_REFUSED_FOR_NOTICE;
       updateDupNotice();
       return;
     }
-    setDupNoticeWarning("");
+    dupNoticeWarning.textContent = "";
     updateDupNotice();
     await save();
   })();
@@ -458,6 +587,29 @@ obsidianVault.addEventListener("input", () => {
   queueSave();
 });
 clippingsBaseFolder.addEventListener("input", queueSave);
+readingApp.addEventListener("input", () => {
+  updateReadingList();
+  queueSave();
+});
+for (const radio of readingListRadios) {
+  radio.addEventListener("change", () => {
+    if (readsToService() !== serviceChosen) serviceChosen = "";
+    updateReadingList();
+    if (readsToApp()) readingApp.focus();
+    if (readsToService()) void askSaveService();
+    else void save();
+  });
+}
+function connectSaveService(): void {
+  const key = saveServiceKey.value.trim();
+  if (key) void askSaveService(key);
+  else saveServiceKey.focus();
+}
+saveServiceConnect.addEventListener("click", connectSaveService);
+saveServiceKey.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing && !saveServiceConnect.disabled) connectSaveService();
+});
+saveServiceForget.addEventListener("click", () => void askSaveService(null));
 groupingSkipList.addEventListener("input", queueSave);
 zoteroCollection.addEventListener("input", queueSave);
 
@@ -465,11 +617,6 @@ zoteroCollection.addEventListener("input", queueSave);
 
 /** Whether a key is stored. The key itself never reaches this page's DOM. */
 let zoteroKeyHeld = false;
-
-/** Like `setDupNoticeWarning`: never `hidden`, so it is a live region when the text lands. */
-function setZoteroWarning(message: string): void {
-  zoteroWarning.textContent = message;
-}
 
 function renderZoteroStatus(waiting = false): void {
   zoteroStatusEl.dataset.tone = waiting ? "wait" : zoteroKeyHeld ? "live" : "off";
@@ -489,7 +636,7 @@ function renderZoteroStatus(waiting = false): void {
 async function checkZoteroReachable(): Promise<void> {
   const reach = await zoteroReachability();
   if (reach !== "ready" && !zoteroWarning.textContent) {
-    setZoteroWarning(zoteroFailureMessage(reach));
+    zoteroWarning.textContent = zoteroFailureMessage(reach);
   }
 }
 
@@ -502,12 +649,10 @@ zoteroRoutingEnabled.addEventListener("change", () => {
     // First await in the handler; see requestOrigins on why nothing may precede it.
     if (zoteroRoutingEnabled.checked && !(await requestOrigins(ZOTERO_ORIGINS))) {
       zoteroRoutingEnabled.checked = false;
-      setZoteroWarning(ZOTERO_ACCESS_REFUSED);
-      renderZoteroStatus();
+      zoteroWarning.textContent = ZOTERO_ACCESS_REFUSED;
       return;
     }
-    setZoteroWarning("");
-    renderZoteroStatus();
+    zoteroWarning.textContent = "";
     await save();
     if (zoteroRoutingEnabled.checked) await checkZoteroReachable();
   })();
@@ -521,11 +666,11 @@ zoteroConnect.addEventListener("click", () => {
     // First await in the handler, for the same reason as the switch: the grant
     // may have been revoked since routing was switched on.
     if (!(await requestOrigins(ZOTERO_ORIGINS))) {
-      setZoteroWarning(ZOTERO_ACCESS_REFUSED);
+      zoteroWarning.textContent = ZOTERO_ACCESS_REFUSED;
       return;
     }
     zoteroConnect.disabled = true;
-    setZoteroWarning("");
+    zoteroWarning.textContent = "";
     renderZoteroStatus(true);
     try {
       const result = await connectZotero();
@@ -533,12 +678,11 @@ zoteroConnect.addEventListener("click", () => {
         await saveSettings({ zoteroApiKey: result.key });
         zoteroKeyHeld = true;
       } else {
-        setZoteroWarning(ZOTERO_ALLOWED_ONCE);
+        zoteroWarning.textContent = ZOTERO_ALLOWED_ONCE;
       }
     } catch (err) {
-      setZoteroWarning(
-        err instanceof ZoteroError ? err.message : zoteroFailureMessage("unreachable"),
-      );
+      zoteroWarning.textContent =
+        err instanceof ZoteroError ? err.message : zoteroFailureMessage("unreachable");
     } finally {
       zoteroConnect.disabled = false;
       renderZoteroStatus();
@@ -575,19 +719,13 @@ function saveRules(): void {
   // trailing space the user has not finished with yet. A group whose name
   // trims away is no group.
   void saveSettings({
-    siteRules: rules.map((rule) => {
-      const clone: SiteRule = {
+    siteRules: rules.map(({ group, ...rule }) => {
+      const name = group?.name.trim();
+      return {
         ...rule,
-        hostMatches: [...rule.hostMatches],
         subfolder: rule.subfolder.trim(),
+        ...(group && name ? { group: { ...group, name } } : {}),
       };
-      const groupName = rule.group?.name.trim();
-      if (rule.group && groupName) {
-        clone.group = { name: groupName, color: rule.group.color };
-      } else {
-        delete clone.group;
-      }
-      return clone;
     }),
   }).then(() => flashStatus("Saved"));
 }
@@ -595,26 +733,6 @@ function saveRules(): void {
 function queueRulesSave(): void {
   if (rulesSaveTimer) clearTimeout(rulesSaveTimer);
   rulesSaveTimer = setTimeout(saveRules, 400);
-}
-
-const RULE_ICON_NS = "http://www.w3.org/2000/svg";
-
-/** House glyph style: 16-unit viewBox, 1.4px stroke, round caps. */
-function ruleIcon(d: string): SVGSVGElement {
-  const svg = document.createElementNS(RULE_ICON_NS, "svg");
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("width", "13");
-  svg.setAttribute("height", "13");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(RULE_ICON_NS, "path");
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.4");
-  path.setAttribute("stroke-linecap", "round");
-  path.setAttribute("stroke-linejoin", "round");
-  path.setAttribute("d", d);
-  svg.append(path);
-  return svg;
 }
 
 function ruleActionButton(
@@ -629,7 +747,7 @@ function ruleActionButton(
   btn.title = label;
   btn.setAttribute("aria-label", label);
   btn.disabled = disabled;
-  btn.append(ruleIcon(d));
+  btn.append(strokeIcon(d));
   btn.addEventListener("click", onClick);
   return btn;
 }
@@ -836,10 +954,6 @@ bridgeTokenReveal.addEventListener("click", () => {
   setTokenRevealed(bridgeToken.type === "password");
 });
 
-function tokenRevealed(): boolean {
-  return bridgeToken.type === "text";
-}
-
 function setTokenRevealed(reveal: boolean): void {
   bridgeToken.type = reveal ? "text" : "password";
   bridgeTokenReveal.setAttribute("aria-pressed", String(reveal));
@@ -908,7 +1022,8 @@ function updateBridgeSnippet(): void {
   const code = bridgeSnippet.querySelector("code");
   if (code) {
     code.textContent =
-      bridgeSnippetText(!tokenRevealed()) ?? "Generate or paste a token in step 1 first.";
+      bridgeSnippetText(bridgeToken.type === "password") ??
+      "Generate or paste a token in step 1 first.";
   }
   const mode = selectedBridgePortMode();
   const port = parsePort(bridgePort.value);
@@ -1042,14 +1157,7 @@ async function diagnosticsGrants(): Promise<DiagnosticsGrants> {
  */
 async function diagnosticsText(): Promise<string> {
   const grants = await diagnosticsGrants();
-  let facts: GetDiagnosticsResponse | undefined;
-  try {
-    facts = (await browser.runtime.sendMessage({ type: "get-diagnostics" })) as
-      | GetDiagnosticsResponse
-      | undefined;
-  } catch (err) {
-    console.warn("[tabglutton] diagnostics request failed", err);
-  }
+  const facts = await sendMessage<DiagnosticsBackgroundFacts>({ type: "get-diagnostics" });
   return renderDiagnostics(
     {
       version: browser.runtime.getManifest().version,
@@ -1074,27 +1182,10 @@ diagnosticsCopy.addEventListener("click", () => {
 
 const rerunButton = document.getElementById("rerunOnboarding") as HTMLButtonElement | null;
 rerunButton?.addEventListener("click", async () => {
-  await browser.storage.local.set({ onboardingComplete: false });
   await browser.tabs.create({ url: browser.runtime.getURL("onboarding/onboarding.html") });
 });
 
-const logoMark = document.getElementById("logo-mark");
-if (logoMark) {
-  void (async () => {
-    try {
-      const res = await fetch(browser.runtime.getURL("icons/logo-mark.svg"));
-      if (!res.ok) return;
-      const text = await res.text();
-      const doc = new DOMParser().parseFromString(text, "image/svg+xml");
-      const svg = doc.documentElement;
-      if (svg && svg.nodeName.toLowerCase() === "svg") {
-        logoMark.replaceChildren(document.importNode(svg, true));
-      }
-    } catch (err) {
-      console.warn("[tabglutton] logo load failed", err);
-    }
-  })();
-}
+void loadLogoMark();
 
 // Sequenced, not fired in parallel: refreshBridgeStatus() falls back to reading
 // the rendered settings when the background is asleep, which is the normal case

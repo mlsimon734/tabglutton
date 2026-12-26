@@ -11,7 +11,7 @@ fi
 cd "${CLAUDE_PROJECT_DIR:-$(dirname "$0")/..}"
 
 # Idempotent: a warm VM already has deps, so skip the network entirely.
-if [ -d node_modules ] && [ -d node_modules/defuddle ]; then
+if [ -d node_modules/defuddle ]; then
   echo "cloud-setup: node_modules present, skipping install"
   exit 0
 fi
@@ -26,5 +26,3 @@ elif npm install; then
 else
   echo "cloud-setup: both bun install and npm install failed; run one by hand" >&2
 fi
-
-exit 0

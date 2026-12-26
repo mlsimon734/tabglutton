@@ -196,6 +196,7 @@ describe("urlPaperSource and tabExportSource", () => {
       "https://arxiv.org/abs/1810.04805",
     );
     expect(urlPaperSource("https://arxiv.org/abs/1810.04805")).toBeNull();
+    expect(urlPaperSource("https://openreview.net/forum?id=YicbFdNTTy")).toBeNull();
     expect(urlPaperSource(acm)).toBeNull();
     expect(urlPaperSource(undefined)).toBeNull();
     expect(tabExportSource(acm)?.doi).toBe("10.1145/3544548.3581388");
@@ -249,10 +250,6 @@ describe("OpenReview's bot-check address", () => {
         "https://openreview.net/challenge?redirect=%2Fpdf%3Fid%3DYicbFdNTTy%26download%3D1",
       )?.pdfUrl,
     ).toBe("https://openreview.net/pdf?id=YicbFdNTTy");
-  });
-
-  test("a loaded forum tab is still read from the tab", () => {
-    expect(urlPaperSource("https://openreview.net/forum?id=YicbFdNTTy")).toBeNull();
   });
 
   test("a redirect off the site or at a page that is not a paper is not recognised", () => {

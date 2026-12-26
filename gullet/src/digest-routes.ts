@@ -1,25 +1,20 @@
 // A digest's routes on disk: one line per `note` item in the running note its
-// `topic` names, and one per `track` item in the tracker note.
+// `topic` names, one per `track` item in the tracker note, and one per `read`
+// item in the reading note when the user's reading goes there.
 //
 // Since 0.6.0 the user approves each line first, and `digest-lines.ts` writes
 // it. This file holds what a line looks like and where it goes, and the append
 // that follows a report from an older extension, which still asks for one.
 //
-// The digest mirror is the pattern (`digest-mirror.ts`): the lines are
-// generated from the parsed, sanitized fields the extension stored, never from
-// markdown an agent wrote. Every string is a single line already (the parser
-// collapsed whitespace) and is escaped with the mirror's own escapers, so a
-// title cannot open a wikilink, heading, tag, embed or HTML. A note's name is a
-// `topic` the parser held to the filename rules, re-checked here and confined
-// to the routes folder. Each line ends with a block id derived from the digest
-// id and the item's index, so a re-sent report finds its own line and appends
-// nothing. One note per topic, appended: never one note per tab.
+// Lines come from the parsed, sanitized fields the extension stored, never from
+// markdown an agent wrote. docs/ENGINEERING.md §Digest.
 
 import { appendFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import {
   digestTopicProblem,
   fateHasLine,
+  READING_NOTE,
   type DigestLineOutcome,
   type DigestNoteItem,
   type DigestNoteSource,
@@ -40,8 +35,8 @@ import type { ObsidianVaultPaths } from "./obsidian-vaults.js";
 export interface DigestRoutesConfig {
   enabled: boolean;
   /**
-   * Relative: a folder in the user's configured Obsidian vault, beside the
-   * mirror's `Digests`. Absolute: that directory itself.
+   * Relative: a folder in the user's configured Obsidian vault or notes folder,
+   * beside the mirror's `Digests`. Absolute: that directory itself.
    */
   folder: string;
   /** The note `track` lines go to, by name, in `folder`. */
@@ -54,7 +49,7 @@ export const DEFAULT_DIGEST_ROUTES: DigestRoutesConfig = {
   tracker: "Tracker",
 };
 
-/** Write the lines for these item indices of one digest. `vault` as for the mirror. */
+/** Write the lines for these item indices of one digest. `vault` as for `vaultFolder`. */
 export type DigestRouter = (
   note: DigestNoteSource,
   due: readonly number[],
@@ -81,12 +76,12 @@ export function routeMarker(digestId: string, index: number): string {
 }
 
 /**
- * One line, from the item's fields only. A `track` line and a `note` line with
- * `try` are unchecked tasks; `due` follows the reason. The marker comes last,
+ * One line, from the item's fields only. A `track` line, a `read` line and a
+ * `note` line with `try` are unchecked tasks; `due` follows the reason. The marker comes last,
  * where Obsidian looks for a block id.
  */
 export function routeLine(item: DigestNoteItem, digestId: string, index: number): string {
-  const box = item.fate === "track" || item.try ? "[ ] " : "";
+  const box = item.fate === "track" || item.fate === "read" || item.try ? "[ ] " : "";
   const title = escapeMarkdownInline(item.title || item.url);
   const due = item.fate === "track" && item.due ? ` · due ${item.due}` : "";
   return `- ${box}[${title}](${markdownLinkUrl(item.url)}) — ${escapeMarkdownInline(item.reason)}${due} ${routeMarker(digestId, index)}`;
@@ -129,6 +124,7 @@ export function hasMarker(content: string, marker: string): boolean {
 /** The note an item's line goes to, by name, or null for a fate with no line. */
 export function routeNoteName(item: DigestNoteItem, config: DigestRoutesConfig): string | null {
   if (!fateHasLine(item.fate)) return null;
+  if (item.fate === "read") return READING_NOTE;
   return item.fate === "track" ? config.tracker : (item.topic ?? null);
 }
 
@@ -192,7 +188,7 @@ export function createDigestRouter(
           "off",
           wanted.map((w) => w.index),
         );
-      const target = await vaultFolder(config.folder, "routes.folder", vault, vaultPaths);
+      const target = await vaultFolder(config.folder, "routes.folder", { vault }, vaultPaths);
       if ("reason" in target)
         return fail(
           target.failure,

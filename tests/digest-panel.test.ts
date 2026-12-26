@@ -6,7 +6,6 @@ import {
   linesProblem,
   provenance,
   routeLabel,
-  rowSaysReason,
   rowStatus,
   sectionNote,
 } from "../popup/digest-panel.js";
@@ -24,7 +23,6 @@ function row(extra: Partial<DigestItemView>): DigestItemView {
     pinned: false,
     active: false,
     hidden: false,
-    discarded: false,
     grouped: false,
     unmatchedAtReport: false,
     locked: false,
@@ -44,6 +42,28 @@ describe("routeLabel says exactly what is known", () => {
     expect(routeLabel(row({ route: { ...written, created: true } }))?.text).toBe(
       "line in LLM evals.md",
     );
+  });
+
+  test("a page an app has says so; one it does not have says why", () => {
+    const saved = { state: "saved" as const, service: "readwise" as const, noted: true, at: 1 };
+    const read = { fate: "read" as const, effectiveFate: "read" as const };
+    expect(routeLabel(row({ ...read, route: saved }))).toMatchObject({
+      text: "saved to Readwise",
+      tone: "quiet",
+    });
+    expect(routeLabel(row({ ...read, route: { ...saved, noted: false } }))?.title).toContain(
+      "The line was not added",
+    );
+    const line = { ...pending, topic: undefined, service: "readwise" as const };
+    const reason = "not-connected" as const;
+    expect(
+      routeLabel(row({ ...read, line, route: { state: "failed", reason, at: 1 } })),
+    ).toMatchObject({ text: "not saved to Readwise: connect it in Settings", tone: "failed" });
+    expect(linesProblem({ written: 0, failed: 2, reason, service: "readwise" })).toBe(
+      "2 pages not saved to Readwise: connect it in Settings",
+    );
+    expect(actLabel("close", 3, 3, true)).toBe("Save and close");
+    expect(actionSummary("close", { startedAt: 0, saved: 2, outcomes: [] })).toBe("Saved 2 pages");
   });
 
   const pending = { text: "r", yours: false, topic: "T", topicYours: false, pending: true };
@@ -73,12 +93,10 @@ describe("routeLabel says exactly what is known", () => {
     ).toMatchObject({ text: "line failed: you changed it in the note", tone: "failed" });
   });
 
-  test("a Readwise row speaks only when the agent did not claim the save", () => {
+  test("a Read row speaks only when the agent did not claim the save", () => {
+    expect(routeLabel(row({ fate: "read", effectiveFate: "read", savedTo: "Bear" }))).toBeNull();
     expect(
-      routeLabel(row({ fate: "readwise", effectiveFate: "readwise", readwise: "saved" })),
-    ).toBeNull();
-    expect(
-      routeLabel(row({ fate: "readwise", effectiveFate: "readwise", gate: "not-saved" })),
+      routeLabel(row({ fate: "read", effectiveFate: "read", gate: "not-saved" })),
     ).toMatchObject({ text: "not saved", tone: "held" });
   });
 
@@ -116,7 +134,15 @@ describe("rowStatus: at most two plain parts, the outcome first", () => {
       "done:moved to top",
     ]);
     expect(
-      texts(row({ fate: "close", effectiveFate: "close", outcome: "closed", live: "gone" })),
+      texts(
+        row({
+          fate: "close",
+          effectiveFate: "close",
+          outcome: "closed",
+          live: "gone",
+          locked: true,
+        }),
+      ),
     ).toEqual(["quiet:closed"]);
   });
 
@@ -125,7 +151,7 @@ describe("rowStatus: at most two plain parts, the outcome first", () => {
       "held:active tab",
     ]);
     expect(texts(row({ fate: "close", effectiveFate: "could-not-read" }))).toEqual([]);
-    expect(texts(row({ fate: "readwise", effectiveFate: "close" }))).toEqual([]);
+    expect(texts(row({ fate: "read", effectiveFate: "close" }))).toEqual([]);
     expect(
       texts(
         row({ fate: "could-not-read", effectiveFate: "could-not-read", unreadable: "login-wall" }),
@@ -177,12 +203,6 @@ describe("section notes count what the gate holds open", () => {
       "2 lines not written: Gullet is not running",
     );
   });
-});
-
-test("a Close row leaves its reason to the detail, so the narrow detail must show it", () => {
-  expect(rowSaysReason("close")).toBe(false);
-  expect(rowSaysReason("could-not-read")).toBe(false);
-  expect(rowSaysReason("note")).toBe(true);
 });
 
 test("the head's badge keeps the reporter self-reported and the verdicts a claim", () => {

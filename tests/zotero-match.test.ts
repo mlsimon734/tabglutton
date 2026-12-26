@@ -66,7 +66,8 @@ describe("samePaper()", () => {
   });
 
   test("a note or attachment is never the paper", () => {
-    expect(samePaper(tab(), { itemType: "note", title: "Attention Is All You Need" })).toBeNull();
+    const DOI = "10.48550/arXiv.1706.03762";
+    expect(samePaper(tab({ DOI }), { itemType: "note", DOI })).toBeNull();
   });
 });
 
@@ -105,7 +106,15 @@ describe("pdfAttachmentState()", () => {
       pdfAttachmentState([
         pdf({ linkMode: "linked_url" }),
         pdf({ linkMode: "linked_file", deleted: true }),
-        { key: "H", data: { itemType: "attachment", contentType: "text/html", md5: "x" } },
+        {
+          key: "H",
+          data: {
+            itemType: "attachment",
+            contentType: "text/html",
+            linkMode: "imported_url",
+            md5: "x",
+          },
+        },
       ]),
     ).toEqual({ kind: "none" });
   });

@@ -28,7 +28,6 @@ body {
 
   width: 600px;
   height: 560px;
-  background: var(--bone);
   overflow: hidden;
   animation: surface-in var(--duration) var(--easing) both;
 }
@@ -50,9 +49,6 @@ body {
   background: var(--paper);
 }
 
-/* Same arrangement as the cockpit at a sixth the size: the list runs the full
-   height of the popup and the two bars float over it, so the glass is
-   refracting real content rather than tinting a flat panel. */
 .chrome {
   position: absolute;
   left: 0;
@@ -118,19 +114,11 @@ header {
   flex: 1;
 }
 
-.shortcut-hint,
-kbd.shortcut-hint {
-  font-family: var(--font-mono);
-  font-size: var(--fs-tiny);
-  font-weight: 500;
+.shortcut-hint {
   letter-spacing: 0.02em;
-  color: var(--ink-soft);
   padding: 3px 7px;
-  border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-2);
-  background: var(--bone);
   white-space: nowrap;
-  user-select: none;
 }
 
 .shortcut-hint:empty {
@@ -226,10 +214,6 @@ kbd.shortcut-hint {
 
 #next-action.quiet {
   padding-right: 10px;
-}
-
-.muted {
-  color: var(--muted);
 }
 
 /* ---------- main ---------- */

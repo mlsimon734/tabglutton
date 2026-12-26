@@ -215,7 +215,6 @@ export function mountFateDrag(root: HTMLElement, host: FateDragHost): FateDrag {
     const li = from.closest<HTMLElement>(".dk-row[data-index]");
     // Touch scrolls the list; ctrl-click on macOS is the context menu.
     if (!li || e.button !== 0 || e.ctrlKey || e.pointerType === "touch") return;
-    if (from.closest("button, input")) return;
     const index = Number(li.dataset.index);
     const row = host.row(index);
     if (!row) return;

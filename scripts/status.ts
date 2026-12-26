@@ -1,12 +1,6 @@
 // Where each half of a release actually is, read from the three services rather
 // than from a sentence someone has to remember to update.
 //
-// docs/STORE.md used to open with the answer written down. It said both stores
-// served 0.3.1 and that `tabglutton-gullet` had never been published, for eight
-// days after both stopped being true — in a file whose own first paragraph calls
-// it "reference material, not a tracker". A fact with an expiry date does not
-// belong in a reference document, and the fix is not to update it more often.
-//
 // Public endpoints only: no credentials, no .env, and nothing here changes
 // anything. `bun run status`.
 

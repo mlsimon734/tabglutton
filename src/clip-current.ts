@@ -5,15 +5,11 @@ import Defuddle from "defuddle/full";
 import type { DefuddleResponse } from "defuddle/full";
 import type { ClipPayload } from "./clip-format.js";
 import { pageExtras, type PageSignals } from "./page-extras.js";
+import type { ExtractReply } from "./tab-extract.js";
 
-interface ClipResultMessage {
+interface ClipResultMessage extends ExtractReply {
   type: "clip-current-result";
   requestId: string | undefined;
-  ok: boolean;
-  payload?: ClipPayload;
-  error?: string;
-  /** How long this document has had to render; see `src/read-settle.ts`. */
-  documentAgeMs?: number;
 }
 
 declare global {
@@ -24,34 +20,8 @@ declare global {
 
 function htmlDocumentSnapshot(): Document {
   const html = `<!doctype html>${document.documentElement.outerHTML}`;
-  const snapshot = new DOMParser().parseFromString(html, "text/html");
-  removeMalformedJsonLd(snapshot);
-  return snapshot;
+  return new DOMParser().parseFromString(html, "text/html");
 }
-
-function cleanJsonLd(content: string): string {
-  return content
-    .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "")
-    .replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1")
-    .replace(/^\s*(\*\/|\/\*)\s*|\s*(\*\/|\/\*)\s*$/g, "")
-    .trim();
-}
-
-function removeMalformedJsonLd(doc: Document): void {
-  const scripts = doc.querySelectorAll('script[type="application/ld+json"]');
-  scripts.forEach((script) => {
-    try {
-      JSON.parse(cleanJsonLd(script.textContent || ""));
-    } catch {
-      script.remove();
-    }
-  });
-}
-
-function markdownFrom(result: DefuddleResponse): string {
-  return result.contentMarkdown ?? result.content ?? "";
-}
-
 /**
  * What the Digest panel shows as the page's own voice beyond Defuddle's text
  * metadata: its image and a couple of site extras, read here because the tab
@@ -79,7 +49,7 @@ function payloadFrom(result: DefuddleResponse): ClipPayload {
     description: result.description || "",
     site: result.site || result.domain || "",
     wordCount: result.wordCount || 0,
-    markdown: markdownFrom(result),
+    markdown: result.content,
     page: signalsFrom(result),
   };
 }
@@ -95,7 +65,6 @@ void (async () => {
     const defuddle = new Defuddle(htmlDocumentSnapshot(), {
       url: location.href,
       markdown: true,
-      separateMarkdown: true,
     });
     // `parseAsync`, not `parse`: the extractors that fetch only run on the
     // async path, and the snapshot above is a detached document (no

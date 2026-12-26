@@ -1,17 +1,11 @@
 #!/usr/bin/env bun
 // Chrome Web Store publishing, the counterpart to `bun run sign` for AMO.
-//
-// This targets the **V2** API at chromewebstore.googleapis.com. V1 (`www.googleapis.com/
-// chromewebstore/v1.1`) is deprecated and supported only until 15 October 2026, so nothing
-// new should be built on it. V2 paths are named `publishers/{publisherId}/items/{itemId}`,
-// which is the one shape change that bites: V1 needed only the item id, so a V1 recipe
-// ported across will 404 without CWS_PUBLISHER_ID. Setup: docs/STORE.md 7.
+// Targets the V2 API, whose paths need CWS_PUBLISHER_ID. Setup: docs/STORE.md §7.
 //
 // Uploading and publishing are separate acts on purpose. An upload only replaces the draft
 // package; nothing reaches users, and nothing is queued for review, until --publish.
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { loadEnv, requireEnv } from "./sign-env.js";
+import { loadEnv, requireEnv, run } from "./sign-env.js";
 
 const ITEM_ID = "dlploljcggbdcjcaiigmoagonmehglhi";
 const API = "https://chromewebstore.googleapis.com";
@@ -36,8 +30,6 @@ type ItemState =
   | "CANCELLED";
 
 interface UploadItemPackageResponse {
-  name: string;
-  itemId: string;
   crxVersion?: string;
   uploadState: UploadState;
 }
@@ -48,7 +40,6 @@ interface RevisionStatus {
 }
 
 interface FetchItemStatusResponse {
-  name: string;
   itemId: string;
   publishedItemRevisionStatus?: RevisionStatus;
   submittedItemRevisionStatus?: RevisionStatus;
@@ -58,8 +49,6 @@ interface FetchItemStatusResponse {
 }
 
 interface PublishItemResponse {
-  name: string;
-  itemId: string;
   state?: ItemState;
   warningInfo?: { warnings?: { reason: string; description: string }[] };
 }
@@ -224,16 +213,7 @@ if (flag("cancel")) {
 const { version } = (await Bun.file("package.json").json()) as { version: string };
 
 if (!publishOnly) {
-  if (!skipBuild) {
-    const built = spawnSync("bun", ["run", "package:chrome"], {
-      stdio: "inherit",
-      env: process.env,
-    });
-    if (built.status !== 0) {
-      console.error(`\npackage:chrome failed (status ${built.status}).`);
-      process.exit(built.status ?? 1);
-    }
-  }
+  if (!skipBuild) run("bun", ["run", "package:chrome"]);
 
   const zipPath = zipOverride ?? `web-ext-artifacts/tabglutton-chrome-${version}.zip`;
   if (!existsSync(zipPath)) {
@@ -320,9 +300,7 @@ const alreadySubmitted = versionsIn(beforePublish.submittedItemRevisionStatus).i
 const alreadyPublished = versionsIn(beforePublish.publishedItemRevisionStatus).includes(version);
 
 console.log("\nPublishing…");
-// The V2 publish body also carries STAGED_PUBLISH and a rollout percentage. Not used, and
-// deliberately not wrapped: there is no Chrome population here to stagger a release across,
-// and it is the one path that could never be exercised before shipping it.
+// STAGED_PUBLISH is deliberately not wrapped: docs/STORE.md §7.
 const published = await call<PublishItemResponse>("POST", "publish", {
   publishType: "DEFAULT_PUBLISH",
 });

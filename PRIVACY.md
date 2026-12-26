@@ -1,6 +1,6 @@
 # Privacy Policy — Tabglutton
 
-_Last updated: 30 July 2026_
+_Last updated: 25 December 2026_
 
 Tabglutton collects nothing. There is no analytics, no telemetry, no crash reporting, no
 remote server, and no account. The developer receives no data from this extension of any
@@ -76,6 +76,13 @@ When you do enable it:
 The MCP server (`gullet/`) runs on your machine, is spawned by your own agent harness, and
 has zero third-party dependencies. Whatever your agent then does with the tab content it
 reads is governed by that agent's own privacy policy, not this one.
+
+**Readwise, if you connect it.** You can give the MCP server your Readwise token so that a
+digest's reading goes there. When you press the button on the Read section, the server on your
+machine sends Readwise the address, title and note of each page in it, over HTTPS, and nothing
+else. The token is kept in a file on your machine that only you can read, never in the browser,
+and Disconnect in the settings deletes it. What Readwise does with those pages is governed by
+its own privacy policy.
 
 ## Permissions, and why each one is needed
 

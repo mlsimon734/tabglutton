@@ -12,23 +12,26 @@ import {
   asRecord,
   DIGEST_FATES,
   DIGEST_ROUTE_FAILURES,
-  digestCounts,
   digestTopicProblem,
   DIGEST_UNREADABLE,
   fateHasLine,
+  fromReadwiseItem,
   tabDomain,
   type DigestFate,
+  isSaveServiceId,
   type DigestLineChange,
   type DigestLineItem,
   type DigestLineOutcome,
   type DigestLineResult,
   type DigestMirrorState,
+  toHex,
   type DigestNoteItem,
   type DigestNoteSource,
   type DigestReportParams,
   type DigestReporter,
   type DigestRoute,
   type DigestRouteFailure,
+  type SaveServiceId,
 } from "./bridge-protocol.js";
 import type { DigestReceipt } from "./digest-receipt.js";
 import type { TabPosition } from "./move-to-top.js";
@@ -36,11 +39,12 @@ import { displayUrl, normalizeUrl, type NormalizeOpts } from "./normalize.js";
 import { factsFor, type PageFacts } from "./page-facts.js";
 import type { UndoBatch } from "./undo-log.js";
 
-export { digestCounts };
-
 export const DIGESTS_KEY = "digests";
-/** 2: the route fates (0.5.5). A version 1 store is migrated on read (`migrateV1Fate`). */
-export const DIGEST_STORE_VERSION = 2;
+/**
+ * 2: the route fates (0.5.5). 3: `readwise` became `read` (0.6.1). An older
+ * store is migrated on read (`migrateV1Record`, `migrateReadwise`).
+ */
+export const DIGEST_STORE_VERSION = 3;
 /**
  * A digest is useful for days, not months; history is the fate ledger's job
  * (#80). At the 200 KB parse cap this bounds the key near 2 MB.
@@ -64,9 +68,6 @@ export interface DigestUserLine {
 export interface DigestObserved {
   /** The named tab was open, on the item's page. */
   open: boolean;
-  lastAccessed?: number;
-  discarded?: boolean;
-  pinned?: boolean;
 }
 
 export interface DigestItemRecord extends DigestNoteItem {
@@ -100,26 +101,28 @@ export interface DigestItemRecord extends DigestNoteItem {
  * What one action did to one item. `moved`/`closed` are successes; the rest
  * say why an item was left alone, and every one of them leaves the tab as it was.
  */
-export type DigestItemOutcome =
-  | "moved"
-  | "closed"
-  | "pinned"
-  | "active"
-  | "hidden"
-  | "in-group"
-  | "gone"
-  | "ambiguous"
-  | "changed"
-  | "failed"
-  | "no-line"
-  | "line-failed"
-  | "not-saved";
+export const DIGEST_ITEM_OUTCOMES = [
+  "moved",
+  "closed",
+  "pinned",
+  "active",
+  "hidden",
+  "in-group",
+  "gone",
+  "ambiguous",
+  "changed",
+  "failed",
+  "no-line",
+  "line-failed",
+  "not-saved",
+] as const;
+export type DigestItemOutcome = (typeof DIGEST_ITEM_OUTCOMES)[number];
 
 /**
- * Why a row's route holds it open whatever its tab is doing: a `note` row
- * whose line is not on disk as it reads now (`no-line`, or `line-failed` once
- * Gullet could not write it),
- * and a `readwise` row the agent did not say it saved (`not-saved`).
+ * Why a row's route holds it open whatever its tab is doing: a `note` or `read`
+ * row whose line is not on disk as it reads now (`no-line`, or `line-failed`
+ * once Gullet could not write it), and, when the user's reading goes to an app,
+ * a `read` row the agent did not say it saved (`not-saved`).
  */
 export type DigestGate = Extract<DigestItemOutcome, "no-line" | "line-failed" | "not-saved">;
 
@@ -133,6 +136,8 @@ export interface DigestActionRecord {
   fate?: DigestFate;
   /** Lines written by the same press. */
   wrote?: number;
+  /** Pages the same press saved to an app. */
+  saved?: number;
   outcomes: Array<{ index: number; outcome: DigestItemOutcome }>;
 }
 
@@ -182,14 +187,14 @@ export type DigestAction = "top" | "close";
 
 /**
  * What a section's button does: Track moves its tabs to the top and never
- * closes them; Readwise, Note and Close close theirs, behind the route gate;
+ * closes them; Read, Note and Close close theirs, behind the route gate;
  * Could not read has no button.
  */
 export function sectionAction(fate: DigestFate): DigestAction | null {
   switch (fate) {
     case "track":
       return "top";
-    case "readwise":
+    case "read":
     case "note":
     case "close":
       return "close";
@@ -205,6 +210,8 @@ function lineUnder(
   user: DigestUserLine | undefined,
 ): DigestLineItem | null {
   if (!fateHasLine(fate)) return null;
+  // Saved in an app, by the agent's account: a line would be a second copy.
+  if (fate === "read" && item.savedTo !== undefined) return null;
   return {
     fate,
     url: item.url,
@@ -216,11 +223,18 @@ function lineUnder(
   };
 }
 
-/** The line this row should have where it sits now, or null for a section with none. */
+/**
+ * The line this row should have where it sits now, or null for one with none.
+ * Whether a `read` row is offered its line depends on the user's setting too:
+ * see `goesToApp`.
+ */
 export function wantedLine(
-  item: DigestNoteItem & Pick<DigestItemRecord, "userFate" | "userLine">,
+  item: DigestNoteItem & Pick<DigestItemRecord, "userFate" | "userLine" | "route">,
 ): DigestLineItem | null {
-  return lineUnder(item, effectiveFate(item), item.userLine);
+  const fate = effectiveFate(item);
+  // In the app already, confirmed: there is nothing left to write.
+  if (fate === "read" && item.route?.state === "saved") return null;
+  return lineUnder(item, fate, item.userLine);
 }
 
 /** The line on disk, as it was written. One from before 0.6.0 is the agent's own. */
@@ -242,20 +256,35 @@ export function lineIsCurrent(item: DigestItemRecord): boolean {
 }
 
 /**
+ * Whether this row waits for the agent to save it rather than for a line:
+ * `readingApp` is the user's setting, empty for the reading note. A row that
+ * already has a line keeps it when the setting changes.
+ */
+function goesToApp(item: DigestItemRecord, readingApp: string): boolean {
+  const kept = item.route?.state === "written" || item.route?.state === "saved";
+  return effectiveFate(item) === "read" && readingApp !== "" && !kept;
+}
+
+/**
  * Why the row's route holds it open in the section it sits in, or null. Pure
  * and per row: a `note` row closes only once its line is on disk as the user
- * approved it, whoever put the row in Note, and a `readwise` row only on the
- * agent's `saved`.
+ * approved it, whoever put the row in Note. A `read` row closes on the agent's
+ * `savedTo`, on the app's own confirmation to Gullet, or as a `note` row does
+ * when the user's reading goes to a note.
  */
-export function routeGate(item: DigestItemRecord): DigestGate | null {
+export function routeGate(item: DigestItemRecord, readingApp: string): DigestGate | null {
   const fate = effectiveFate(item);
-  if (fate === "note") {
+  if (fate === "read") {
+    if (item.savedTo !== undefined || item.route?.state === "saved") return null;
+    if (goesToApp(item, readingApp)) return "not-saved";
+  }
+  if (fate === "note" || fate === "read") {
     if (lineIsCurrent(item)) return null;
     const route = item.route;
-    const failed = route?.state === "failed" || route?.problem !== undefined;
+    const failed =
+      route?.state === "failed" || (route?.state === "written" && route.problem !== undefined);
     return failed ? "line-failed" : "no-line";
   }
-  if (fate === "readwise") return item.readwise === "saved" ? null : "not-saved";
   return null;
 }
 
@@ -326,6 +355,10 @@ export function withLineResults(
     const result = results.find((r) => r.index === index);
     const { route, lineTried, ...rest } = item;
     if (result?.state === "removed") return rest;
+    if (result?.state === "saved" && change.want) {
+      const { service, noted } = result;
+      return { ...rest, route: { state: "saved", service, noted, at } };
+    }
     if (result?.state === "written" && change.want) {
       const created = result.created ? { created: true as const } : {};
       const wrote = change.want;
@@ -359,7 +392,7 @@ function isWritten(item: DigestItemRecord, line: DigestLineItem): boolean {
 export function withoutLineFailure(item: DigestItemRecord): DigestItemRecord {
   const { route, ...rest } = item;
   if (route?.state === "failed") return rest;
-  if (route?.problem === undefined) return item;
+  if (route?.state !== "written" || route.problem === undefined) return item;
   const { problem: _spent, ...kept } = route;
   return { ...rest, route: kept };
 }
@@ -403,12 +436,10 @@ export interface LiveTab {
   id: number;
   url: string;
   windowId: number;
-  index: number;
   incognito: boolean;
   pinned: boolean;
   active: boolean;
   hidden: boolean;
-  discarded: boolean;
   /** In a tab group. Moving it to the top would take it out of its group. */
   grouped?: boolean;
   lastAccessed?: number;
@@ -528,12 +559,7 @@ export function observeReport(
       ...claims,
       tabIdHint: tabId,
       anchor: { windowId: tab.windowId, incognito: tab.incognito },
-      observed: {
-        open: true,
-        ...(seen !== undefined && seen > 0 ? { lastAccessed: seen } : {}),
-        ...(tab.discarded ? { discarded: true } : {}),
-        ...(tab.pinned ? { pinned: true } : {}),
-      },
+      observed: { open: true },
     };
   });
   return {
@@ -566,7 +592,10 @@ export interface DigestPlan {
  * Firefox-hidden tabs are not moved, which is unmeasured; a tab in a tab group
  * is not moved, because moving it out of the group's span ungroups it.
  */
-export function exclusionFor(tab: LiveTab, action: DigestAction): DigestItemOutcome | null {
+export function exclusionFor(
+  tab: Pick<LiveTab, "pinned" | "active" | "hidden" | "grouped">,
+  action: DigestAction,
+): DigestItemOutcome | null {
   if (tab.pinned) return "pinned";
   if (action === "close" && tab.active) return "active";
   if (action === "top" && tab.hidden) return "hidden";
@@ -584,6 +613,7 @@ export function planDigestAction(
   fate: DigestFate,
   live: readonly LiveTab[],
   opts: NormalizeOpts,
+  readingApp: string,
 ): DigestPlan {
   const plan: DigestPlan = { targets: [], skipped: [] };
   const action = sectionAction(fate);
@@ -591,7 +621,7 @@ export function planDigestAction(
   const resolutions = resolveDigestItems(record.items, live, opts);
   record.items.forEach((item, index) => {
     if (effectiveFate(item) !== fate) return;
-    const gate = routeGate(item);
+    const gate = routeGate(item, readingApp);
     if (gate) {
       plan.skipped.push({ index, outcome: gate });
       return;
@@ -659,7 +689,6 @@ export interface DigestUndoState {
   fate: DigestFate;
   /** Entries of the batch the undo log still holds, so Undo can still reopen. */
   restorable: number;
-  closedAt: number;
 }
 
 /** The newest close batch that still has anything to reopen, or null. */
@@ -674,7 +703,6 @@ export function digestUndoState(
         batchId: batch.id,
         fate: close.fate ?? "close",
         restorable: batch.entries.length,
-        closedAt: batch.closedAt,
       };
     }
   }
@@ -701,11 +729,6 @@ export function withClose(record: DigestRecord, entry: DigestActionRecord): Dige
     closes.splice(drop, 1);
   }
   return { ...record, closes };
-}
-
-/** Record a Move to top. Only the latest is kept: its Undo is the only one offered. */
-export function withMove(record: DigestRecord, entry: DigestMoveRecord): DigestRecord {
-  return { ...record, top: entry };
 }
 
 /** How many tabs the latest Move to top can still put back, or null. */
@@ -735,10 +758,7 @@ function canonical(value: unknown): unknown {
 export async function digestId(params: DigestReportParams): Promise<string> {
   const { reporter: _reporter, ...content } = params;
   const bytes = new TextEncoder().encode(JSON.stringify(canonical(content)));
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, "0"))
-    .join("")
-    .slice(0, 32);
+  return toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).slice(0, 32);
 }
 
 /** Newest first, capped. */
@@ -776,22 +796,6 @@ const optStr = (v: unknown): boolean => v === undefined || isStr(v);
 const optNum = (v: unknown): boolean => v === undefined || isNum(v);
 const isFate = (v: unknown): v is DigestFate =>
   isStr(v) && (DIGEST_FATES as readonly string[]).includes(v);
-const OUTCOMES: ReadonlySet<string> = new Set([
-  "moved",
-  "closed",
-  "pinned",
-  "active",
-  "hidden",
-  "in-group",
-  "gone",
-  "ambiguous",
-  "changed",
-  "failed",
-  "no-line",
-  "line-failed",
-  "not-saved",
-]);
-
 const isRouteFailure = (v: unknown): v is DigestRouteFailure =>
   isStr(v) && (DIGEST_ROUTE_FAILURES as readonly string[]).includes(v);
 
@@ -801,7 +805,9 @@ function isLine(value: unknown): value is DigestLineItem {
   const o = asRecord(value);
   return (
     o !== null &&
-    (o.fate === "note" ? isTopic(o.topic) : o.fate === "track" && o.topic === undefined) &&
+    (o.fate === "note"
+      ? isTopic(o.topic)
+      : (o.fate === "track" || o.fate === "read") && o.topic === undefined) &&
     isStr(o.url) &&
     isStr(o.title) &&
     isStr(o.reason) &&
@@ -825,6 +831,7 @@ function isRoute(value: unknown): value is DigestRoute {
       (o.wrote === undefined || isLine(o.wrote)) &&
       (o.problem === undefined || isRouteFailure(o.problem))
     );
+  if (o.state === "saved") return isSaveServiceId(o.service) && typeof o.noted === "boolean";
   return o.state === "failed" && isRouteFailure(o.reason);
 }
 
@@ -848,13 +855,12 @@ function isItem(value: unknown): value is DigestItemRecord {
     (o.topic === undefined || (isStr(o.topic) && digestTopicProblem(o.topic) === null)) &&
     (o.try === undefined || o.try === true) &&
     optStr(o.due) &&
-    (o.readwise === undefined || o.readwise === "saved") &&
+    optStr(o.savedTo) &&
     (o.userLine === undefined || isUserLine(o.userLine)) &&
     (o.route === undefined || isRoute(o.route)) &&
     (o.lineTried === undefined || (Array.isArray(o.lineTried) && o.lineTried.every(isLine))) &&
     observed !== null &&
     typeof observed.open === "boolean" &&
-    optNum(observed.lastAccessed) &&
     (o.anchor === undefined ||
       (anchor !== null && isNum(anchor.windowId) && typeof anchor.incognito === "boolean"))
   );
@@ -869,10 +875,15 @@ function isAction(value: unknown): value is DigestActionRecord {
     optStr(o.batchId) &&
     (o.fate === undefined || isFate(o.fate)) &&
     optNum(o.wrote) &&
+    optNum(o.saved) &&
     Array.isArray(o.outcomes) &&
     o.outcomes.every((x) => {
       const r = asRecord(x);
-      return r !== null && isNum(r.index) && isStr(r.outcome) && OUTCOMES.has(r.outcome);
+      return (
+        r !== null &&
+        isNum(r.index) &&
+        (DIGEST_ITEM_OUTCOMES as readonly unknown[]).includes(r.outcome)
+      );
     })
   );
 }
@@ -982,10 +993,25 @@ function migrateV1Record(value: unknown): unknown {
   };
 }
 
+/** A version 2 record in version 3's words. Lines were only ever `note` or `track` then. */
+function migrateReadwise(value: unknown): unknown {
+  const o = asRecord(value);
+  if (!o || !Array.isArray(o.items)) return value;
+  const renamed = <T>(raw: T, key: string): T => {
+    const it = asRecord(raw);
+    return it?.[key] === "readwise" ? ({ ...it, [key]: "read" } as T) : raw;
+  };
+  return {
+    ...o,
+    items: o.items.map((raw) => renamed(fromReadwiseItem(raw), "userFate")),
+    ...(Array.isArray(o.closes) ? { closes: o.closes.map((c) => renamed(c, "fate")) } : {}),
+  };
+}
+
 /**
  * Storage is user-editable and survives upgrades, so every field is checked.
- * A record that fails is dropped whole rather than half-trusted. Version 1 is
- * migrated (`migrateV1Fate`); any other unknown version yields nothing, and
+ * A record that fails is dropped whole rather than half-trusted. Versions 1 and
+ * 2 are migrated; any other unknown version yields nothing, and
  * says which version it was — never what was in it.
  */
 export function parseDigestStore(raw: unknown): {
@@ -994,19 +1020,15 @@ export function parseDigestStore(raw: unknown): {
 } {
   if (raw === undefined) return { digests: [] };
   const obj = asRecord(raw);
-  if (!obj || (obj.v !== DIGEST_STORE_VERSION && obj.v !== 1)) {
+  if (!obj || (obj.v !== DIGEST_STORE_VERSION && obj.v !== 2 && obj.v !== 1)) {
     return { digests: [], unknownVersion: obj ? obj.v : typeof raw };
   }
   const stored = Array.isArray(obj.digests) ? obj.digests : [];
-  const list = (obj.v === 1 ? stored.map(migrateV1Record) : stored).filter(isRecord);
-  // 0.5.0's Keep in a group left a `keep` record; there is nothing to undo or
-  // show from it now, so it is dropped rather than carried along.
-  const current = list.map((d) => {
-    if (!("keep" in d)) return d;
-    const { keep: _legacy, ...rest } = d as DigestRecord & { keep?: unknown };
-    return rest;
-  });
-  return { digests: retainDigests(current) };
+  const routed = obj.v === 1 ? stored.map(migrateV1Record) : stored;
+  const digests = (obj.v === DIGEST_STORE_VERSION ? routed : routed.map(migrateReadwise)).filter(
+    isRecord,
+  );
+  return { digests: retainDigests(digests) };
 }
 
 // --- views ------------------------------------------------------------------------
@@ -1022,8 +1044,10 @@ export type DigestPageView = Omit<PageFacts, "tabId" | "url">;
 export interface DigestLineView {
   text: string;
   yours: boolean;
-  /** The note it goes to. Absent for Track, whose tracker note Gullet names. */
+  /** The note it goes to. Absent for Track and Read, which have one place each. */
   topic?: string;
+  /** The app the page goes to with this line as its note, for a Read row that goes to one. */
+  service?: SaveServiceId;
   topicYours: boolean;
   /** Not on disk as it reads here, so the section's button would write it. */
   pending: boolean;
@@ -1048,8 +1072,8 @@ export interface DigestItemView {
   topic?: string;
   try?: true;
   due?: string;
-  /** The agent's claim that it saved the page to Readwise. Never checked. */
-  readwise?: "saved";
+  /** The app the agent says it saved the page to. Never checked. */
+  savedTo?: string;
   /** What became of the row's line. */
   route?: DigestRoute;
   /** The line this row gets where it sits now. Absent in a section with none. */
@@ -1065,7 +1089,6 @@ export interface DigestItemView {
   pinned: boolean;
   active: boolean;
   hidden: boolean;
-  discarded: boolean;
   grouped: boolean;
   favIconUrl?: string;
   /** The named tab was not open on this page when the report arrived. */
@@ -1104,6 +1127,10 @@ export interface DigestView {
   sitting: DigestRecord["sitting"];
   mirror: DigestMirrorState;
   items: DigestItemView[];
+  /** The app the agent saves the user's reading to, or empty. */
+  readingApp: string;
+  /** The app Gullet saves the user's reading to, or empty. With neither, the reading note. */
+  readingService: SaveServiceId | "";
   top?: DigestMoveRecord;
   /** Each closing section's latest close, by the section's fate. */
   sectionCloses: Partial<Record<DigestFate, DigestActionRecord>>;
@@ -1135,7 +1162,9 @@ export function summarizeDigest(record: DigestRecord): DigestSummary {
     track: record.items.filter((i) => effectiveFate(i) === "track").length,
     ...(record.openedAt !== undefined ? { openedAt: record.openedAt } : {}),
     acted:
-      record.closes.some((c) => c.wrote || c.outcomes.some((o) => o.outcome === "closed")) ||
+      record.closes.some(
+        (c) => c.wrote || c.saved || c.outcomes.some((o) => o.outcome === "closed"),
+      ) ||
       (record.top?.outcomes.some((o) => o.outcome === "moved") ?? false) ||
       (record.top?.wrote ?? 0) > 0,
   };
@@ -1146,11 +1175,7 @@ function waiting(summary: DigestSummary, now: number): boolean {
   return !summary.acted && now - summary.receivedAt < DIGEST_FRESH_MS;
 }
 
-/**
- * The popup's line: the newest digest, while nothing has been closed or moved
- * from it and it is under a week old. Opening it is not acting on it, so a
- * digest glanced at and left stays announced; the line says which it is.
- */
+/** The newest digest still waiting. Opening is not acting: docs/ENGINEERING.md §Digest. */
 export function freshDigest(list: readonly DigestSummary[], now: number): DigestSummary | null {
   const newest = list[0];
   return newest && waiting(newest, now) ? newest : null;
@@ -1166,7 +1191,11 @@ export function buildDigestView(
   live: readonly LiveTab[],
   log: readonly UndoBatch[],
   opts: NormalizeOpts,
-  context: { facts?: readonly PageFacts[] } = {},
+  context: {
+    facts?: readonly PageFacts[];
+    readingApp?: string;
+    readingService?: SaveServiceId | "";
+  } = {},
 ): DigestView {
   const resolutions = resolveDigestItems(record.items, live, opts);
   const sectionCloses: Partial<Record<DigestFate, DigestActionRecord>> = {};
@@ -1188,6 +1217,8 @@ export function buildDigestView(
     return undefined;
   };
   const facts = context.facts ?? [];
+  const readingApp = context.readingApp ?? "";
+  const readingService = context.readingService ?? "";
   const items = record.items.map((item, index): DigestItemView => {
     const r = resolutions[index] ?? { kind: "gone" };
     const tab = r.kind === "exact" || r.kind === "fallback" ? r.tab : null;
@@ -1199,9 +1230,9 @@ export function buildDigestView(
     const page: DigestPageView | undefined = read
       ? (({ tabId: _t, url: _u, ...rest }) => rest)(read)
       : undefined;
-    const gate = routeGate(item);
+    const gate = routeGate(item, readingApp);
     const leftBehind = lineLeftBehind(item);
-    const line = wantedLine(item);
+    const line = goesToApp(item, readingApp) ? null : wantedLine(item);
     const topic = item.userLine?.topic ?? item.topic;
     const favIconUrl = tab?.favIconUrl ?? page?.favicon;
     return {
@@ -1219,7 +1250,7 @@ export function buildDigestView(
       ...(topic ? { topic } : {}),
       ...(item.try ? { try: true as const } : {}),
       ...(item.due ? { due: item.due } : {}),
-      ...(item.readwise ? { readwise: item.readwise } : {}),
+      ...(item.savedTo ? { savedTo: item.savedTo } : {}),
       ...(item.route ? { route: item.route } : {}),
       ...(line
         ? {
@@ -1227,6 +1258,9 @@ export function buildDigestView(
               text: line.reason,
               yours: item.userLine?.text !== undefined,
               ...(line.topic ? { topic: line.topic } : {}),
+              ...(line.fate === "read" && readingService && !lineIsCurrent(item)
+                ? { service: readingService }
+                : {}),
               topicYours: item.userLine?.topic !== undefined,
               pending: !lineIsCurrent(item),
             },
@@ -1239,7 +1273,6 @@ export function buildDigestView(
       pinned: tab?.pinned ?? false,
       active: tab?.active ?? false,
       hidden: tab?.hidden ?? false,
-      discarded: tab?.discarded ?? false,
       grouped: tab?.grouped ?? false,
       ...(favIconUrl ? { favIconUrl } : {}),
       unmatchedAtReport: !item.observed.open,
@@ -1258,6 +1291,8 @@ export function buildDigestView(
     sitting: record.sitting,
     mirror: record.mirror,
     items,
+    readingApp,
+    readingService,
     ...(record.top ? { top: record.top } : {}),
     sectionCloses,
     undo: digestUndoState(record, log),

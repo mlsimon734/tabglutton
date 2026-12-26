@@ -3,7 +3,7 @@
 
 import { errorMessage } from "../../src/bridge-protocol.js";
 import { Supervisor } from "./backend.js";
-import { ConfigError, loadConfig, USAGE } from "./config.js";
+import { ConfigError, configDirectory, loadConfig, USAGE } from "./config.js";
 import { detachedHubLogPath, runDetachedHub } from "./detached.js";
 import { serveStdio } from "./mcp.js";
 import { createClipVerifier } from "./clip-verify.js";
@@ -11,6 +11,7 @@ import { createDigestMirror } from "./digest-mirror.js";
 import { createLineServer } from "./digest-lines.js";
 import { createDigestRouter } from "./digest-routes.js";
 import { createObsidianVaultLookup, createObsidianVaultPathLookup } from "./obsidian-vaults.js";
+import { createSaveServices } from "./save-services.js";
 import {
   createToolCaller,
   GULLET_INSTRUCTIONS,
@@ -42,6 +43,7 @@ export async function main(
   const serveBrowser = createLineServer(
     async () => (await loadConfig(["--detached-hub"], env)).routes,
     vaultPaths,
+    createSaveServices({ configDir: configDirectory(env) }),
   );
 
   // The detached hub is a different program wearing the same binary: no MCP
@@ -58,7 +60,7 @@ export async function main(
       token,
       version: GULLET_VERSION,
       serveBrowser,
-      ...(config.portMode === "fixed" ? { port: config.port } : {}),
+      port: config.port,
     });
   }
 
@@ -67,7 +69,7 @@ export async function main(
   // the session before `initialize`, and every client reports that the same
   // unhelpful way — "connection closed".
   const backend = new Supervisor({
-    ...(config.portMode === "fixed" ? { port: config.port } : {}),
+    port: config.port,
     token: config.token,
     resolveToken: config.resolveToken,
     detach: config.detach,

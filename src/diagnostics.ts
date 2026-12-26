@@ -10,20 +10,11 @@
  * **Everything rendered here gets pasted into a public issue**, so the two
  * things it must never carry are kept out by shape rather than by a filter:
  *
- * - The block is built from counts, enum values and version strings. It is
- *   never handed a `Settings` object — that carries `bridgeToken`, which is the
- *   entirety of the bridge's authentication — and never a tab's URL or title.
- *   `DiagnosticsFacts` is the whole of what can appear, so the guarantee is
- *   readable off one interface instead of trusted to a redaction pass nobody
- *   remembers to extend. There is deliberately no such pass: a block with
- *   nothing secret in it cannot leak one, whereas a redactor is a step you can
- *   forget.
- * - `BridgeErrorEntry.subject` is a term from a fixed vocabulary — a number, or
- *   a bridge method name — never a caught error's message. Error text from the
- *   clip and load paths quotes the URL it failed on, so a `string` here would
- *   put page addresses in the block through the one field that looks harmless.
- *   The type is the vocabulary rather than a comment describing one, so
- *   `record("method-failed", String(err))` does not compile.
+ * Never a `Settings` object, a tab's URL or title, or a caught error's message,
+ * which can quote a URL. `DiagnosticsFacts` is the whole of what can appear, and
+ * the type of `BridgeErrorEntry.subject` is its vocabulary, so
+ * `record("method-failed", String(err))` does not compile. There is deliberately no
+ * redaction pass. docs/ENGINEERING.md §Secrets in logs.
  *
  * Nothing here touches `browser.*`. The callers gather the facts (the
  * background page holds the bridge's state, the options page has the gesture
@@ -33,7 +24,8 @@
 import type { BridgeWireMethod, DigestFate } from "./bridge-protocol.js";
 import { reviewSpan, type DigestReceipt } from "./digest-receipt.js";
 import type { PermissionGrant } from "./permissions.js";
-import type { BridgePortMode, ClipDestination, ScopeMode } from "./storage.js";
+import type { ClipDestination } from "./bridge-protocol.js";
+import type { BridgePortMode, ScopeMode } from "./storage.js";
 import type { BridgeStatus } from "./bridge-client.js";
 import type { BuildTarget } from "./target.js";
 
@@ -96,13 +88,7 @@ export const BRIDGE_ERROR_CAPACITY = 10;
  * already failing, to keep a history no user has asked for.
  */
 export class BridgeErrorLog {
-  private readonly capacity: number;
   private readonly entries: BridgeErrorEntry[] = [];
-
-  constructor(capacity: number = BRIDGE_ERROR_CAPACITY) {
-    this.capacity = Math.max(1, capacity);
-  }
-
   record(kind: BridgeErrorKind, subject?: BridgeErrorSubject, at: number = Date.now()): void {
     const last = this.entries[this.entries.length - 1];
     if (last && last.kind === kind && last.subject === subject) {
@@ -111,12 +97,12 @@ export class BridgeErrorLog {
       return;
     }
     this.entries.push({ at, kind, subject, count: 1 });
-    if (this.entries.length > this.capacity) this.entries.shift();
+    if (this.entries.length > BRIDGE_ERROR_CAPACITY) this.entries.shift();
   }
 
   /** Oldest first, which is the order the block renders them in. */
   list(): readonly BridgeErrorEntry[] {
-    return this.entries.map((entry) => ({ ...entry }));
+    return this.entries;
   }
 }
 
@@ -259,7 +245,7 @@ function digestLines(digests: readonly DiagnosticsDigestFacts[], now: number): s
     const fates = d.fates;
     const total = Object.values(fates).reduce((n, count) => n + count, 0);
     const parts = [
-      `${total} tabs (track ${fates.track} · readwise ${fates.readwise} · note ${fates.note} · close ${fates.close} · unread ${fates["could-not-read"]})`,
+      `${total} tabs (track ${fates.track} · read ${fates.read} · note ${fates.note} · close ${fates.close} · unread ${fates["could-not-read"]})`,
       `lines ${d.lines.written}${d.lines.failed > 0 ? ` (${d.lines.failed} failed)` : ""}`,
     ];
     const r = d.receipt;

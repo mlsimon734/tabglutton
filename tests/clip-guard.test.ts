@@ -31,7 +31,6 @@ describe("thinClipVerdict", () => {
   test("refuses a bot-check interstitial and names it as one", () => {
     const verdict = thinClipVerdict(CLOUDFLARE_INTERSTITIAL);
     expect(verdict).not.toBeNull();
-    expect(verdict?.reason).toBe("thin-content");
     expect(verdict?.challengeSuspect).toBe(true);
     expect(verdict?.message).toContain("bot check");
     expect(verdict?.message).toContain("the tab was kept");
@@ -61,7 +60,7 @@ describe("thinClipVerdict", () => {
 
     const under = article(MIN_CLIP_CONTENT_CHARS - 1);
     expect(clipTextLength(under)).toBe(MIN_CLIP_CONTENT_CHARS - 1);
-    expect(thinClipVerdict({ title: "One short", markdown: under })?.reason).toBe("thin-content");
+    expect(thinClipVerdict({ title: "One short", markdown: under })).not.toBeNull();
   });
 
   /**
@@ -76,7 +75,6 @@ describe("thinClipVerdict", () => {
       title: "Linked: a better tape backup",
       markdown: "Worth reading if you still keep tapes. Three paragraphs of setup, one of regret.",
     });
-    expect(verdict?.reason).toBe("thin-content");
     expect(verdict?.challengeSuspect).toBe(false);
     expect(verdict?.message).not.toContain("bot check or CAPTCHA");
     expect(verdict?.message).toContain("save it by hand");

@@ -3,7 +3,7 @@
 # Tabglutton
 
 **Follow your curiosity without the tab backlog.** Close duplicates, file the keepers into
-Obsidian — or hand the whole backlog to your agent to drop the noise, keep what matters
+your notes — or hand the whole backlog to your agent to drop the noise, keep what matters
 now, and file the rest for later.
 
 For Firefox based browsers like [Zen Browser](https://zen-browser.app/) and Chromium browsers like [Helium](https://helium.computer/).
@@ -130,22 +130,24 @@ you can undo.
 
 An agent that should not close anything on its own sends a **digest** instead: each tab gets
 one of five fates, which you review in the full view's Digest, moving any row you disagree
-with, before anything closes. The Track and Note lines are yours to edit, and none is written
-until you approve it.
+with, before anything closes. The lines it would add to your notes are yours to edit, and
+none is written until you approve it.
 
 - **Track** — a deadline, or something in progress. It stays open, and once you
-  approve it Gullet adds a line to a tracker note in your vault, with the due date when there
-  is one.
-- **Readwise** — something to read or watch start to finish. The agent saves it with its own
-  Readwise tools, and the tab closes only if the agent says it did.
+  approve it Gullet adds a line to a tracker note, with the due date when there is one.
+- **Read** — something to read or watch start to finish. It goes to your reading list: a
+  checklist note, Readwise, or another app your agent can save to. For Readwise, Gullet saves
+  the page once you approve it, and the tab closes when Readwise confirms. Tabglutton can't
+  check a save your agent makes, so there the tab closes only if the agent says it made one.
 - **Note** — something you might need again. Once you approve it, Gullet appends one
   line to a running note for its topic, and the tab closes only when that line is written.
 - **Close** — nothing worth keeping.
 - **Leave open** — the agent could not read it, or you took it out of Close.
 
-Gullet writes the digest itself to `Digests/` in your vault when it arrives, and the approved
-Track and Note lines to `Routes/`; the `digestMirror` and `routes` keys in its `config.json`
-move them or switch them off.
+Gullet writes the digest itself to `Digests/` when it arrives, and the approved lines to
+`Routes/`. Both folders are in your Obsidian vault, or in `~/Tabglutton` if you save pages as
+Markdown files. The `digestMirror` and `routes` keys in Gullet's `config.json` move them or
+switch them off.
 
 The agent half is a skill, `/digest`, that ships with Gullet. It teaches the agent to keep
 tabs for a reason it can check against your projects, to settle most tabs from facts before
@@ -217,10 +219,12 @@ setting counts every window's tabs there; Chrome counts the current window.
 ## Privacy
 
 No analytics, no telemetry, no remote server, no account. Page content is extracted
-in-page and goes exactly two places: your Obsidian vault, and — only if you turn the bridge
+in-page and goes exactly two places: where you file it (your Obsidian vault, your download
+folder, or Zotero), and — only if you turn the bridge
 on — a loopback socket to an MCP server running on your own machine. Anything an agent
 reads over that socket goes wherever _that_ agent sends it, typically its model provider;
-the bridge is how you hand pages to a tool you already trust, not a channel of ours. The
+the bridge is how you hand pages to a tool you already trust, not a channel of ours. If you
+connect Readwise, Gullet sends it the address, title and note of each page you approve. The
 extension requests no permissions beyond what dedup and clipping need.
 
 ## Settings
@@ -234,7 +238,8 @@ Right-click the toolbar icon → Manage Extension → Preferences.
 - **Papers** — send papers to Zotero, and the collection they land in.
 - **Agent bridge** — off by default. Switching it on makes a token if there is none, then
   walks through saving it, adding Gullet to your agent, and checking it connected.
-  Optionally lets an agent load unloaded tabs.
+  Optionally lets an agent load unloaded tabs. Also where a digest puts your reading: a note,
+  Readwise, or another app your agent can save to.
 - **Duplicates** — ignore the part after `#` (default on), extra query params to ignore,
   which tabs count (this workspace or this window), and the optional duplicate notice.
 

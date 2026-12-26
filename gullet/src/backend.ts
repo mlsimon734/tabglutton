@@ -58,27 +58,16 @@ const TOKEN_RETRY_MAX_MS = 30_000;
 
 /**
  * How long `start()` waits for the first election before reporting a fault.
- *
- * It has to bound the *wait*, because `main` awaits `start()` before
- * `serveStdio`: an election that never settles means the MCP server never
- * answers `initialize`, and every client renders that as a hang naming no cause
- * — the exact failure the startup-error path was written to replace, reached by
- * a different road. The election itself carries on underneath and `fault()` is
- * re-read on every tool call, so a port that frees up later heals in place.
+ * It bounds the wait, not the election, because `main` awaits `start()` before
+ * answering `initialize`. docs/ENGINEERING.md §Hub election.
  */
 const ELECTION_START_TIMEOUT_MS = 4_000;
 
 /**
- * How many rounds may try to spawn a detached hub before this process gives up
- * on the idea and binds the port itself for the rest of its life.
- *
- * Without a bound, an environment where the spawn cannot work — a read-only
- * install, a sandbox that refuses `fork`, an entry path that no longer exists —
- * would start a doomed process on every election round, forever, while the
- * session it belongs to sat there with no bridge. Two attempts distinguishes a
- * lost race (the other spawn won, and we found its hub) from a spawn that will
- * never work, and the fallback is not a degraded mode: it is exactly what Gullet
- * did before detached hubs existed.
+ * How many rounds may try to spawn a detached hub before this process binds the
+ * port itself for the rest of its life. Two tells a lost race (the other spawn
+ * won, and we found its hub) from a spawn that will never work.
+ * docs/ENGINEERING.md §Detached hub.
  */
 const DETACH_ATTEMPTS = 2;
 
@@ -92,7 +81,7 @@ export interface SupervisorOptions {
   token: string;
   /** A global file or command source. Retried after a transient startup failure. */
   resolveToken?: TokenResolver;
-  /** Surfaced in logs only; the MCP half is deliberately unaware of the role. */
+  /** A test hook, so a test can wait for a role. `setRole` does the logging. */
   onRoleChange?: (role: BackendRole) => void;
   /** Overrides ELECTION_START_TIMEOUT_MS. Exists so the give-up path is testable. */
   startTimeoutMs?: number;
@@ -194,7 +183,6 @@ export class Supervisor implements BridgeBackend {
    * a reason to kill the MCP transport before it can explain the problem.
    */
   private async acquireToken(): Promise<BridgeError | null> {
-    if (this.token) return null;
     if (!this.options.resolveToken) {
       this.tokenFault = {
         code: "unauthorized",
@@ -439,21 +427,26 @@ export class Supervisor implements BridgeBackend {
     this.options.onRoleChange?.(role);
   }
 
-  // Both roles wait the same first-call window: a peer inherits it inside the
-  // hub it is attached to, a hub applies it here. No caller gets a knob — the
-  // wait lives at the layer that owns it, so the roles cannot diverge.
   /**
-   * Another Tabglutton hub holding one of the candidate ports, if any.
+   * Candidate ports held by a Tabglutton hub that is **not** this process.
    *
    * Exists because "the extension says connected" and "no browser is connected"
    * are both true when two hubs run with different tokens, and that pair of
-   * facts reads as a broken bridge rather than as the split it is. Costs a few
-   * loopback probes and is only ever called to explain a failure.
+   * facts reads as a broken bridge rather than as the split it is. Only asked to
+   * explain a failure, and probed live because a rival can appear long after the
+   * election settled.
    */
   async rivalHubs(): Promise<number[]> {
-    return rivalHubPorts(this.candidatePorts(), this.activePort);
+    const others = this.candidatePorts().filter((port) => port !== this.activePort);
+    const probes = await Promise.all(
+      others.map(async (port) => ((await probeCandidate(port)) === "compatible" ? port : null)),
+    );
+    return probes.filter((port): port is number => port !== null);
   }
 
+  // Both roles wait the same first-call window: a peer inherits it inside the
+  // hub it is attached to, a hub applies it here. No caller gets a knob — the
+  // wait lives at the layer that owns it, so the roles cannot diverge.
   async connections(): Promise<ConnectionSummary[]> {
     await this.waitForSettling();
     if (this.peer) return this.peer.connections();
@@ -476,24 +469,4 @@ export class Supervisor implements BridgeBackend {
     this.hub = null;
     this.activePort = null;
   }
-}
-
-/**
- * Candidate ports answering as a Tabglutton hub that is **not** this process.
- *
- * Only ever asked on the "no browser is connected" path, so the probes cost
- * nothing that matters and are done live rather than read from the election's
- * observations — a rival can appear long after we settled, which is exactly the
- * case worth catching.
- *
- * A compatible answer here almost always means a token mismatch: a hub sharing
- * our token would have been joined as a peer instead of left running beside us.
- * That is the diagnosis the caller turns into advice.
- */
-async function rivalHubPorts(candidates: number[], activePort: number | null): Promise<number[]> {
-  const others = candidates.filter((port) => port !== activePort);
-  const probes = await Promise.all(
-    others.map(async (port) => ((await probeCandidate(port)) === "compatible" ? port : null)),
-  );
-  return probes.filter((port): port is number => port !== null);
 }

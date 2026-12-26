@@ -4,38 +4,37 @@
 import { describe, expect, test } from "bun:test";
 import {
   clipMarkFor,
-  clipMemoryKey,
   lookupClip,
   parseClipMemory,
   pruneClipMemory,
   rememberClip,
   type ClipMemory,
 } from "../src/clip-memory.js";
-import type { NormalizeOpts } from "../src/normalize.js";
+import { pageKey, type NormalizeOpts } from "../src/normalize.js";
 
 const opts: NormalizeOpts = {};
 
-describe("clipMemoryKey", () => {
+describe("pageKey", () => {
   test("matches the same page reached two ways", () => {
-    const newsletter = clipMemoryKey(
+    const newsletter = pageKey(
       "https://www.example.com/post?utm_source=newsletter&utm_medium=email",
       opts,
     );
-    const chat = clipMemoryKey("https://example.com/post#intro", opts);
+    const chat = pageKey("https://example.com/post#intro", opts);
     expect(newsletter).toBe("example.com/post");
     expect(chat).toBe(newsletter);
   });
 
   test("is null for a tab with no address yet", () => {
-    expect(clipMemoryKey(undefined, opts)).toBeNull();
-    expect(clipMemoryKey("", opts)).toBeNull();
-    expect(clipMemoryKey("not a url", opts)).toBeNull();
+    expect(pageKey(undefined, opts)).toBeNull();
+    expect(pageKey("", opts)).toBeNull();
+    expect(pageKey("not a url", opts)).toBeNull();
   });
 
   test("follows the user's own normalization settings", () => {
     const keep: NormalizeOpts = { stripFragment: false };
-    expect(clipMemoryKey("https://example.com/post#intro", keep)).toBe("example.com/post#intro");
-    expect(clipMemoryKey("https://example.com/post#intro", opts)).toBe("example.com/post");
+    expect(pageKey("https://example.com/post#intro", keep)).toBe("example.com/post#intro");
+    expect(pageKey("https://example.com/post#intro", opts)).toBe("example.com/post");
   });
 });
 
@@ -69,10 +68,10 @@ describe("rememberClip", () => {
 
   test("a page that is not a real one is never remembered", () => {
     // normalizeUrl passes a non-http URL through unchanged, so without the gate
-    // in clipMemoryKey a Gecko tab mid-navigation would key under about:blank —
+    // in pageKey a Gecko tab mid-navigation would key under about:blank —
     // and one entry there marks every loading tab as already clipped.
     for (const url of ["about:blank", "chrome://newtab", "file:///tmp/x.html"]) {
-      expect(clipMemoryKey(url, opts)).toBeNull();
+      expect(pageKey(url, opts)).toBeNull();
       expect(rememberClip({}, { url, state: "launched", destination: "file" }, opts, 1)).toEqual(
         {},
       );

@@ -24,6 +24,7 @@
  * by upload sequence.
  */
 
+import { createHmac, randomUUID } from "node:crypto";
 const ADDON = "tabglutton";
 const API = "https://addons.mozilla.org/api/v5";
 const MEDIA = Bun.fileURLToPath(new URL("../docs/media/store/", import.meta.url));
@@ -78,40 +79,19 @@ function parseListing(payload: unknown): Listing {
   throw new Error(`unexpected add-on detail: ${JSON.stringify(payload).slice(0, 200)}`);
 }
 
-const base64url = (bytes: Uint8Array): string =>
-  btoa(String.fromCharCode(...bytes))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
+const segment = (value: unknown): string =>
+  Buffer.from(JSON.stringify(value)).toString("base64url");
 
-// The cast is the ArrayBufferLike/ArrayBuffer split: `encode` is typed as returning a view
-// over either, and crypto.subtle's BufferSource wants a plain ArrayBuffer. TextEncoder
-// never hands back a SharedArrayBuffer, so this is narrowing, not a lie.
-const utf8 = (text: string): Uint8Array<ArrayBuffer> =>
-  new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>;
-
-async function mintToken(issuer: string, secret: string): Promise<string> {
+function mintToken(issuer: string, secret: string): string {
   const issued = Math.floor(Date.now() / 1000);
-  const header = base64url(utf8(JSON.stringify({ alg: "HS256", typ: "JWT" })));
-  const payload = base64url(
-    utf8(
-      JSON.stringify({
-        iss: issuer,
-        jti: crypto.randomUUID(),
-        iat: issued,
-        exp: issued + 240, // AMO's ceiling is 300; leave slack for clock skew.
-      }),
-    ),
-  );
-  const key = await crypto.subtle.importKey(
-    "raw",
-    utf8(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const signature = await crypto.subtle.sign("HMAC", key, utf8(`${header}.${payload}`));
-  return `${header}.${payload}.${base64url(new Uint8Array(signature))}`;
+  const payload = {
+    iss: issuer,
+    jti: randomUUID(),
+    iat: issued,
+    exp: issued + 240, // AMO's ceiling is 300; leave slack for clock skew.
+  };
+  const unsigned = `${segment({ alg: "HS256", typ: "JWT" })}.${segment(payload)}`;
+  return `${unsigned}.${createHmac("sha256", secret).update(unsigned).digest("base64url")}`;
 }
 
 /**
@@ -130,7 +110,7 @@ async function call(
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(`${API}${path}`, {
       method,
-      headers: { Authorization: `JWT ${await mintToken(issuer, secret)}` },
+      headers: { Authorization: `JWT ${mintToken(issuer, secret)}` },
       body,
     });
     const text = await response.text();
@@ -176,8 +156,6 @@ async function main(): Promise<void> {
     return;
   }
 
-  // Same credentials web-ext signs with, under the names .env already uses — an AMO API key
-  // is one credential per account, not one per purpose, so `sign:dev` and this share it.
   const issuer = Bun.env.WEB_EXT_API_KEY ?? Bun.env.AMO_JWT_ISSUER;
   const secret = Bun.env.WEB_EXT_API_SECRET ?? Bun.env.AMO_JWT_SECRET;
   if (!issuer || !secret) {

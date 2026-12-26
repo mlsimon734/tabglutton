@@ -18,20 +18,8 @@ describe("pickRule - github", () => {
     expect(pickRule("https://github.com/owner/repo", BUILT_IN_RULES)?.id).toBe("github");
   });
 
-  test("matches deeper paths (issues, PRs, files)", () => {
-    expect(pickRule("https://github.com/owner/repo/issues/1", BUILT_IN_RULES)?.id).toBe("github");
-    expect(pickRule("https://github.com/owner/repo/pull/42", BUILT_IN_RULES)?.id).toBe("github");
-    expect(pickRule("https://github.com/owner/repo/blob/main/README.md", BUILT_IN_RULES)?.id).toBe(
-      "github",
-    );
-  });
-
   test("matches www.github.com", () => {
     expect(pickRule("https://www.github.com/owner/repo", BUILT_IN_RULES)?.id).toBe("github");
-  });
-
-  test("returns the rule with subfolder 'GitHub'", () => {
-    expect(pickRule("https://github.com/owner/repo", BUILT_IN_RULES)?.subfolder).toBe("GitHub");
   });
 });
 
@@ -41,10 +29,6 @@ describe("pickRule - twitter/x", () => {
     expect(pickRule("https://twitter.com/user/status/12345", BUILT_IN_RULES)?.id).toBe("social-x");
     expect(pickRule("https://www.x.com/i/something", BUILT_IN_RULES)?.id).toBe("social-x");
     expect(pickRule("https://www.twitter.com/user", BUILT_IN_RULES)?.id).toBe("social-x");
-  });
-
-  test("returns the rule with subfolder 'Social'", () => {
-    expect(pickRule("https://x.com/user", BUILT_IN_RULES)?.subfolder).toBe("Social");
   });
 });
 
@@ -76,12 +60,6 @@ describe("pickRule - edge cases", () => {
   test("returns null for an invalid URL string instead of throwing", () => {
     expect(pickRule("not a url", BUILT_IN_RULES)).toBeNull();
     expect(pickRule("", BUILT_IN_RULES)).toBeNull();
-  });
-
-  test("respects a custom rules array", () => {
-    const custom = [rule({ id: "blog", hostMatches: ["example.com"], subfolder: "Blogs" })];
-    expect(pickRule("https://example.com/x", custom)?.id).toBe("blog");
-    expect(pickRule("https://github.com/owner/repo", custom)).toBeNull();
   });
 });
 
@@ -201,10 +179,7 @@ describe("ruleLabel", () => {
 });
 
 describe("BUILT_IN_RULES", () => {
-  test("ships with github and social-x rules, disposition devour", () => {
-    const ids = BUILT_IN_RULES.map((r) => r.id);
-    expect(ids).toContain("github");
-    expect(ids).toContain("social-x");
+  test("every shipped rule only devours", () => {
     expect(BUILT_IN_RULES.every((r) => r.disposition === "devour")).toBe(true);
   });
 

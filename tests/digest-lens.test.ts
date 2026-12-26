@@ -56,7 +56,7 @@ describe("groupRows", () => {
     expect(groups[0]?.fate).toBeUndefined();
     expect(groups[0]?.counts).toEqual({
       track: 1,
-      readwise: 0,
+      read: 0,
       note: 1,
       close: 2,
       "could-not-read": 0,

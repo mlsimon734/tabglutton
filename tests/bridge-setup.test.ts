@@ -3,7 +3,6 @@ import type { BridgeStatus } from "../src/bridge-client.js";
 import {
   agentSnippets,
   bridgeStatusLine,
-  gulletLaunchCommand,
   type StatusContext,
   type StatusLine,
 } from "../src/bridge-setup.js";
@@ -14,13 +13,6 @@ const fixed: StatusContext = { ...auto, portMode: "fixed", fixedPort: 20317 };
 function text(line: StatusLine): string {
   return line.pieces.map((p) => (typeof p === "string" ? p : `\`${p.code}\``)).join("");
 }
-
-describe("gulletLaunchCommand", () => {
-  test("adds the port only when it is fixed", () => {
-    expect(gulletLaunchCommand("auto", 20317)).toBe("bunx tabglutton-gullet");
-    expect(gulletLaunchCommand("fixed", 20317)).toBe("bunx tabglutton-gullet --port 20317");
-  });
-});
 
 describe("agentSnippets", () => {
   test("installs the plugin when the port is automatic", () => {

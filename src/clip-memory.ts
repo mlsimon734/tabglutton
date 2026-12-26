@@ -21,7 +21,7 @@
 
 import type { ClipDestination, ClipMark } from "./bridge-protocol.js";
 import { errorName } from "./diagnostics.js";
-import { normalizeUrl, type NormalizeOpts } from "./normalize.js";
+import { pageKey, type NormalizeOpts } from "./normalize.js";
 import { createTaskQueue } from "./serialize.js";
 
 export const CLIP_MEMORY_KEY = "clipMemory";
@@ -62,35 +62,13 @@ export type ClipMemory = Record<string, ClipMemoryEntry>;
 /**
  * Ceiling on remembered pages, pruned least-recently-clipped first.
  *
- * A normalized-URL map grows forever otherwise, and this one is written back
- * whole on every clip. Measured at the cap with realistic keys: 617 KB
- * serialized, 0.5ms to parse and 0.46ms to upsert — comfortably inside Chrome's
- * 10 MB `storage.local` quota, and a write a clip that already waits on a page
- * load and a 200ms handoff gap will not notice. A Devour run of hundreds of tabs
+ * A normalized-URL map grows forever otherwise, and this one is written back whole
+ * on every clip. The size at the cap is in docs/ENGINEERING.md §Clip memory; it
+ * takes 0.5ms to parse and 0.46ms to upsert. A Devour run of hundreds of tabs
  * at the cap does move that much through storage per clip, which is the one
  * shape where batching a single write at the end of the run would pay.
- * Generous in time, too: at a steady seven clips a day it is about two years
- * before anything is forgotten, and what falls off is the page filed longest ago
- * — the one whose tab is least likely to still be in the backlog.
  */
 export const CLIP_MEMORY_MAX_ENTRIES = 5000;
-
-/**
- * The key a URL is remembered under, or null when it has none.
- *
- * Only a real page is remembered. `normalizeUrl` passes a non-http URL through
- * **unchanged**, so without this gate a tab mid-navigation would key under the
- * literal `about:blank` Gecko reports for it (see `tabUrl` in
- * bridge-methods.ts) — and one entry there would mark every loading tab as
- * already clipped, in the popup and in `tabs_list` alike. Nothing can currently
- * reach that key (both clip paths are behind their own `isHttpUrl` gates), which
- * is exactly why the guard belongs here rather than in the callers' good
- * intentions.
- */
-export function clipMemoryKey(url: string | undefined, opts: NormalizeOpts): string | null {
-  if (!url?.startsWith("http://") && !url?.startsWith("https://")) return null;
-  return normalizeUrl(url, opts);
-}
 
 export interface ClipRecord {
   url: string | undefined;
@@ -113,7 +91,7 @@ export function rememberClip(
   now: number,
   max: number = CLIP_MEMORY_MAX_ENTRIES,
 ): ClipMemory {
-  const key = clipMemoryKey(record.url, opts);
+  const key = pageKey(record.url, opts);
   if (key === null) return memory;
   // A sighting is never taken back, so the old one stands whenever this clip
   // produced none of its own.
@@ -144,7 +122,7 @@ export function lookupClip(
   url: string | undefined,
   opts: NormalizeOpts,
 ): ClipMemoryEntry | undefined {
-  const key = clipMemoryKey(url, opts);
+  const key = pageKey(url, opts);
   return key === null ? undefined : memory[key];
 }
 
@@ -181,13 +159,8 @@ export async function loadClipMemory(): Promise<ClipMemory> {
 /**
  * Every read-modify-write of the memory runs here, one at a time.
  *
- * The same lost update the undo log had (`withUndoLog` in bridge-methods.ts, and
- * docs/ENGINEERING.md §Concurrency): `storage.local` has no compare-and-swap, so
- * the read and the write are two awaits with a gap, and bridge requests are
- * served concurrently — two agents clipping at once would each read the same
- * map, each add their page, and the second write would drop the first. Less
- * costly than losing an undo batch, but a memory that quietly forgets under load
- * is worse than no memory, because nothing about it looks wrong.
+ * Bridge requests are served concurrently, so without this two clips at once would
+ * lose one page. docs/ENGINEERING.md §Concurrency.
  */
 const withClipMemory = createTaskQueue();
 

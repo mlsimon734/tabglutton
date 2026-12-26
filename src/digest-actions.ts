@@ -15,6 +15,7 @@ import {
   type DigestLineChange,
   type DigestLineResult,
   type DigestRouteFailure,
+  type SaveServiceId,
   type UndoCloseResult,
 } from "./bridge-protocol.js";
 import {
@@ -30,10 +31,7 @@ import {
   withClose,
   withLineResults,
   withLinesTried,
-  withMove,
   withoutLineFailure,
-  type DigestAction,
-  type DigestActionRecord,
   type DigestItemOutcome,
   type DigestRecord,
   type DigestSummary,
@@ -105,9 +103,13 @@ export interface GetDigestsResponse {
 
 export type DigestEditLineResponse = { ok: true } | { ok: false; error: string };
 
-/** What one press did about its section's lines. `reason`: why the first of `failed` was not written. */
+/**
+ * What one press did about its section's lines. `reason`: why the first of
+ * `failed` was not written. `service`: the app they were to be saved to instead.
+ */
 export interface DigestLinesDone {
   written: number;
+  service?: SaveServiceId;
   failed: number;
   reason?: DigestRouteFailure;
 }
@@ -120,14 +122,11 @@ export type DigestLinesAnswer =
 export type DigestActResponse =
   | {
       ok: true;
-      fate: DigestFate;
-      action: DigestAction;
       /** Items moved or closed. */
       done: number;
       /** Set when the section had lines to write. */
       lines?: DigestLinesDone;
       outcomes: Array<{ index: number; outcome: DigestItemOutcome }>;
-      batchId?: string;
     }
   | { ok: false; error: string };
 
@@ -156,6 +155,10 @@ export interface DigestActionDeps {
     digestId: string;
     lines: DigestLineChange[];
   }) => Promise<DigestLinesAnswer>;
+  /** The app the agent saves the user's reading to, or empty. */
+  readingApp: () => string;
+  /** The app `writeLines` has Gullet save the user's reading to, or empty. */
+  readingService: () => SaveServiceId | "";
   pageFacts: () => Promise<PageFacts[]>;
   focusTab: (tabId: number) => Promise<void>;
   openUrl: (url: string) => Promise<void>;
@@ -197,8 +200,7 @@ export class DigestActions {
     }
   }
 
-  private async find(id: unknown): Promise<DigestRecord | null> {
-    if (typeof id !== "string") return null;
+  private async find(id: string): Promise<DigestRecord | null> {
     return (await readDigests()).find((d) => d.id === id) ?? null;
   }
 
@@ -208,7 +210,11 @@ export class DigestActions {
       this.deps.readUndoLog(),
       this.deps.pageFacts().catch(() => []),
     ]);
-    const view = buildDigestView(record, live, log, this.deps.opts(), { facts });
+    const view = buildDigestView(record, live, log, this.deps.opts(), {
+      facts,
+      readingApp: this.deps.readingApp(),
+      readingService: this.deps.readingService(),
+    });
     const receipt = digestReceipt(record, Date.now());
     return receipt ? { ...view, receipt } : view;
   }
@@ -242,8 +248,6 @@ export class DigestActions {
     const refused = { ok: false, moved: 0 };
     const fate = msg.fate;
     if (fate !== null && !(DIGEST_FATES as readonly string[]).includes(fate)) return refused;
-    if (!Array.isArray(msg.indexes) || msg.indexes.length === 0) return refused;
-    if (!msg.indexes.every((i) => Number.isInteger(i))) return refused;
     const record = await this.find(msg.digestId);
     if (!record) return refused;
     const view = await this.view(record);
@@ -278,6 +282,9 @@ export class DigestActions {
     plan: typeof lineToWrite,
   ): Promise<DigestLinesDone | null> {
     return this.lineQueue(async () => {
+      const service = this.deps.readingService();
+      const savesToApp = (c: DigestLineChange): boolean =>
+        service !== "" && c.want?.fate === "read";
       let changes: DigestLineChange[] = [];
       // What is about to be asked for is on the record first: an answer that
       // never comes leaves a line nobody knew of, and this is how it is found.
@@ -287,7 +294,9 @@ export class DigestActions {
           const change = item ? plan(item, index) : null;
           return change ? [change] : [];
         });
-        return changes.some((c) => c.want) ? withLinesTried(current, changes) : null;
+        // A page sent to an app is on no disk, and saving it twice does no harm.
+        const lines = changes.filter((c) => !savesToApp(c));
+        return lines.some((c) => c.want) ? withLinesTried(current, lines) : null;
       });
       if (changes.length === 0) return null;
       const answer = await this.deps.writeLines({ digestId: id, lines: changes });
@@ -296,10 +305,11 @@ export class DigestActions {
         : changes.map(({ index }) => ({ index, state: "failed", reason: answer.reason }));
       await updateDigest(id, (current) => withLineResults(current, changes, results, Date.now()));
       announceDigestsChanged();
-      const written = results.filter((r) => r.state === "written").length;
+      const written = results.filter((r) => r.state === "written" || r.state === "saved").length;
       const failed = results.find((r) => r.state === "failed");
       return {
         written,
+        ...(service && changes.some(savesToApp) ? { service } : {}),
         failed: changes.length - results.filter((r) => r.state !== "failed").length,
         ...(failed ? { reason: failed.reason } : {}),
       };
@@ -350,9 +360,7 @@ export class DigestActions {
   }
 
   private async removeLine(id: string, index: number): Promise<{ ok: boolean }> {
-    const record = await this.find(id);
-    if (!record?.items[index]) return { ok: false };
-    const done = await this.changeLines(record.id, [index], lineToRemove);
+    const done = await this.changeLines(id, [index], lineToRemove);
     return { ok: done !== null && done.failed === 0 };
   }
 
@@ -364,9 +372,10 @@ export class DigestActions {
     // the record, so a line that failed, or was edited meanwhile, holds its tab.
     const record = await this.find(id);
     if (!record) return { ok: false, error: "That digest is no longer stored." };
-    const wrote = lines?.written ? { wrote: lines.written } : {};
+    const wrote = lines?.written ? { [lines.service ? "saved" : "wrote"]: lines.written } : {};
     const opts = this.deps.opts();
-    const plan = planDigestAction(record, fate, await this.deps.liveTabs(), opts);
+    const live = await this.deps.liveTabs();
+    const plan = planDigestAction(record, fate, live, opts, this.deps.readingApp());
 
     // The last look, immediately before acting: anything that navigated, got
     // pinned, or became active since the plan is left alone and says why.
@@ -381,18 +390,13 @@ export class DigestActions {
     const startedAt = Date.now();
     let done = 0;
     let batchId: string | undefined;
+    let from: TabPosition[] = [];
 
     if (action === "top") {
       const moved = await this.moveToTop(targets);
       outcomes.push(...moved.outcomes);
       done = moved.outcomes.filter((o) => o.outcome === "moved").length;
-      outcomes.sort((a, b) => a.index - b.index);
-      const entry = { startedAt, at: Date.now(), ...wrote, outcomes, from: moved.from };
-      await updateDigest(record.id, (current) => withMove(current, entry)).catch((err) =>
-        console.warn("[tabglutton] digest: could not record a move", String(err?.name ?? "")),
-      );
-      announceDigestsChanged();
-      return { ok: true, fate, action, done, ...(lines ? { lines } : {}), outcomes };
+      from = moved.from;
     } else if (targets.length > 0) {
       // Intent first. If the write after the close is lost, the panel finds the
       // batch again from this `startedAt` and the undo log (`findCloseBatch`);
@@ -414,27 +418,21 @@ export class DigestActions {
     }
 
     outcomes.sort((a, b) => a.index - b.index);
-    const entry: DigestActionRecord = {
-      startedAt,
-      fate,
-      at: Date.now(),
-      ...wrote,
-      ...(batchId ? { batchId } : {}),
-      outcomes,
-    };
-    // A lost write here is recoverable: the undo log still holds the batch.
-    await updateDigest(record.id, (current) => withClose(current, entry)).catch((err) =>
+    const entry = { startedAt, at: Date.now(), ...wrote, outcomes };
+    // A lost close record is recoverable: the undo log still holds the batch.
+    await updateDigest(record.id, (current) =>
+      action === "top"
+        ? { ...current, top: { ...entry, from } }
+        : withClose(current, { ...entry, fate, ...(batchId ? { batchId } : {}) }),
+    ).catch((err) =>
       console.warn("[tabglutton] digest: could not record an action", String(err?.name ?? "")),
     );
     announceDigestsChanged();
     return {
       ok: true,
-      fate,
-      action,
       done,
       ...(lines ? { lines } : {}),
       outcomes,
-      ...(batchId ? { batchId } : {}),
     };
   }
 
@@ -508,7 +506,7 @@ export class DigestActions {
         return null;
       }
       claimed = true;
-      return withMove(current, { ...current.top, undoneAt: Date.now() });
+      return { ...current, top: { ...current.top, undoneAt: Date.now() } };
     });
     if (!claimed) return { ok: false, restored: 0, skipped: 0 };
     const res = await this.deps.restoreOrder(top.from);

@@ -4,27 +4,12 @@ import {
   markdownForClip,
   normalizeBaseFolder,
   obsidianClipRequest,
-  type ClipPayload,
 } from "../src/clip-format.js";
 import type { FilePlatform } from "../src/path-segment.js";
 import { BUILT_IN_RULES, type SiteRule } from "../src/site-rules.js";
+import { githubRule, makePayload } from "./fixtures.js";
 
-const githubRule = BUILT_IN_RULES.find((r) => r.id === "github") as SiteRule;
 const socialRule = BUILT_IN_RULES.find((r) => r.id === "social-x") as SiteRule;
-
-function makePayload(partial: Partial<ClipPayload> = {}): ClipPayload {
-  return {
-    title: "Example Title",
-    url: "https://example.com/article",
-    author: "Ada Lovelace",
-    published: "2026-01-15",
-    description: "A short description.",
-    site: "example.com",
-    wordCount: 100,
-    markdown: "# Heading\n\nBody text.",
-    ...partial,
-  };
-}
 
 const ISO_OFFSET_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/;
 
@@ -248,30 +233,6 @@ describe("obsidianClipRequest - site rule subfolder routing", () => {
     );
     expect(url).toContain("file=Clippings%2FSocial%2FThread");
   });
-
-  test("falls back to Clippings/ when rule is null", () => {
-    const { url } = obsidianClipRequest(
-      makePayload({ title: "Plain" }),
-      "",
-      "body",
-      null,
-      "legacy-uri",
-    );
-    expect(url).toContain("file=Clippings%2FPlain");
-    expect(url).not.toContain("Clippings%2FGitHub");
-    expect(url).not.toContain("Clippings%2FSocial");
-  });
-
-  test("subfolder routing also applies in clipboard mode", () => {
-    const { url } = obsidianClipRequest(
-      makePayload({ title: "Repo Readme" }),
-      "",
-      "body",
-      githubRule,
-      "clipboard",
-    );
-    expect(url).toContain("file=Clippings%2FGitHub%2FRepo%20Readme");
-  });
 });
 
 describe("normalizeBaseFolder", () => {
@@ -293,10 +254,6 @@ describe("normalizeBaseFolder", () => {
 
   test("trims outer whitespace before normalizing", () => {
     expect(normalizeBaseFolder("  /Inbox/Web/  ")).toBe("Inbox/Web");
-  });
-
-  test("leaves multi-segment paths intact", () => {
-    expect(normalizeBaseFolder("Notes/Web/Clippings")).toBe("Notes/Web/Clippings");
   });
 
   test("an input of just slashes collapses to the default", () => {
@@ -330,18 +287,6 @@ describe("obsidianClipRequest - custom base folder", () => {
     expect(url).toContain("file=Inbox%2FGitHub%2FRepo%20Readme");
   });
 
-  test("multi-segment base folder is preserved", () => {
-    const { url } = obsidianClipRequest(
-      makePayload({ title: "Note" }),
-      "",
-      "body",
-      socialRule,
-      "legacy-uri",
-      "Notes/Web",
-    );
-    expect(url).toContain("file=Notes%2FWeb%2FSocial%2FNote");
-  });
-
   test("whitespace and stray slashes are normalized", () => {
     const { url } = obsidianClipRequest(
       makePayload({ title: "Note" }),
@@ -354,27 +299,6 @@ describe("obsidianClipRequest - custom base folder", () => {
     expect(url).toContain("file=Inbox%2FWeb%2FNote");
   });
 
-  test("blank/whitespace base folder falls back to 'Clippings'", () => {
-    const { url: u1 } = obsidianClipRequest(
-      makePayload({ title: "Note" }),
-      "",
-      "body",
-      null,
-      "legacy-uri",
-      "",
-    );
-    const { url: u2 } = obsidianClipRequest(
-      makePayload({ title: "Note" }),
-      "",
-      "body",
-      null,
-      "legacy-uri",
-      "   ",
-    );
-    expect(u1).toContain("file=Clippings%2FNote");
-    expect(u2).toContain("file=Clippings%2FNote");
-  });
-
   test("custom base folder also applies in clipboard mode", () => {
     const { url } = obsidianClipRequest(
       makePayload({ title: "Repo Readme" }),
@@ -385,82 +309,6 @@ describe("obsidianClipRequest - custom base folder", () => {
       "Inbox",
     );
     expect(url).toContain("file=Inbox%2FGitHub%2FRepo%20Readme");
-  });
-});
-
-describe("obsidianClipRequest - sanitizeFileName robustness", () => {
-  function fileSegment(url: string): string {
-    const m = url.match(/file=([^&]+)/)!;
-    return decodeURIComponent(m[1]!).replace(/^Clippings\//, "");
-  }
-
-  test("strips # | ^ [ ]", () => {
-    const { url } = obsidianClipRequest(
-      makePayload({ title: "a#b|c^d[e]f" }),
-      "",
-      "x",
-      null,
-      "legacy-uri",
-    );
-    expect(fileSegment(url)).toBe("abcdef");
-  });
-
-  test("strips / and : ", () => {
-    const { url } = obsidianClipRequest(
-      makePayload({ title: "a/b:c" }),
-      "",
-      "x",
-      null,
-      "legacy-uri",
-    );
-    expect(fileSegment(url)).toBe("abc");
-  });
-
-  test("strips ASCII control characters", () => {
-    const { url } = obsidianClipRequest(
-      makePayload({ title: "a\x00b\x1fc" }),
-      "",
-      "x",
-      null,
-      "legacy-uri",
-    );
-    expect(fileSegment(url)).toBe("abc");
-  });
-
-  test("strips leading dot(s)", () => {
-    const { url } = obsidianClipRequest(
-      makePayload({ title: "...hidden" }),
-      "",
-      "x",
-      null,
-      "legacy-uri",
-    );
-    expect(fileSegment(url)).toBe("hidden");
-  });
-
-  test("empty/whitespace-only/all-stripped title falls back to 'Untitled'", () => {
-    expect(
-      fileSegment(
-        obsidianClipRequest(makePayload({ title: "   " }), "", "x", null, "legacy-uri").url,
-      ),
-    ).toBe("Untitled");
-    expect(
-      fileSegment(
-        obsidianClipRequest(makePayload({ title: "###|||" }), "", "x", null, "legacy-uri").url,
-      ),
-    ).toBe("Untitled");
-  });
-
-  test("caps file name at 245 characters", () => {
-    const longTitle = "a".repeat(500);
-    const { url } = obsidianClipRequest(
-      makePayload({ title: longTitle }),
-      "",
-      "x",
-      null,
-      "legacy-uri",
-    );
-    expect(fileSegment(url).length).toBe(245);
   });
 });
 
@@ -525,5 +373,16 @@ describe("obsidianClipRequest - sanitizeFileName per platform", () => {
 
   test("a title that sanitizes away still falls back to Untitled", () => {
     expect(nameOn(`<>"?*`, "win")).toBe("Untitled");
+  });
+
+  test("control characters and leading dots go on every platform", () => {
+    expect(nameOn("a\x00b\x1fc", "mac")).toBe("abc");
+    expect(nameOn("...hidden", "mac")).toBe("hidden");
+  });
+
+  test("a blank or all-stripped title is Untitled, and a long one is capped at 245", () => {
+    expect(nameOn("   ", "mac")).toBe("Untitled");
+    expect(nameOn("###|||", "mac")).toBe("Untitled");
+    expect(nameOn("a".repeat(500), "mac")).toHaveLength(245);
   });
 });

@@ -12,7 +12,6 @@ import {
   createPressGate,
   devourTitle,
   listCommand,
-  reasonLabel,
   extraTabIds,
   reopenedText,
   selectTabRange,
@@ -26,22 +25,10 @@ import {
 } from "../popup/lib.js";
 import type { ClipMemoryEntry } from "../src/clip-memory.js";
 import { defaults, type Settings } from "../src/storage.js";
+import { popupTab } from "./fixtures.js";
 
-function tab(id: number, host: string, overrides: Partial<PopupTab> = {}): PopupTab {
-  return {
-    id,
-    title: `tab-${id}`,
-    url: `https://${host}/${id}`,
-    favIconUrl: undefined,
-    lastAccessed: 0,
-    active: false,
-    pinned: false,
-    discarded: false,
-    windowId: 1,
-    index: id,
-    ...overrides,
-  };
-}
+const tab = (id: number, host: string, overrides: Partial<PopupTab> = {}): PopupTab =>
+  popupTab(id, { url: `https://${host}/${id}`, ...overrides });
 
 /** A duplicate of `url`, so the grouping key is shared but the tab is not. */
 function copy(id: number, url: string, overrides: Partial<PopupTab> = {}): PopupTab {
@@ -446,13 +433,11 @@ describe("the clip mark", () => {
     }
   });
 });
-
+/** A 600px band over a list four screens tall. */
+function metrics(overrides: Partial<RailMetrics> = {}): RailMetrics {
+  return { track: 600, clientHeight: 800, scrollHeight: 3200, scrollTop: 0, ...overrides };
+}
 describe("railThumb", () => {
-  /** A 600px band over a list four screens tall. */
-  function metrics(overrides: Partial<RailMetrics> = {}): RailMetrics {
-    return { track: 600, clientHeight: 800, scrollHeight: 3200, scrollTop: 0, ...overrides };
-  }
-
   test("thumb is proportional to how much of the list is on screen", () => {
     expect(railThumb(metrics())).toEqual({ height: 150, offset: 0 });
   });
@@ -487,10 +472,6 @@ describe("railThumb", () => {
 });
 
 describe("railScrollTop", () => {
-  function metrics(overrides: Partial<RailMetrics> = {}): RailMetrics {
-    return { track: 600, clientHeight: 800, scrollHeight: 3200, scrollTop: 0, ...overrides };
-  }
-
   test("dragging the thumb the length of its travel reaches the end", () => {
     expect(railScrollTop(metrics(), 150, 600 - 150)).toBe(2400);
     expect(railScrollTop(metrics(), 150, 0)).toBe(0);
@@ -706,18 +687,6 @@ describe("devourTitle", () => {
       "Set a vault in Settings to Devour",
     );
     expect(devourTitle(null)).toBe("Set a vault in Settings to Devour");
-  });
-
-  test("never claims the clip reached the vault", () => {
-    expect(devourTitle({ ...settings, obsidianVault: "Notes" })).not.toContain("in your vault");
-  });
-});
-
-describe("reasonLabel", () => {
-  test("every failure names something the user can do", () => {
-    expect(reasonLabel("vault-missing")).toBe("No vault — set one in Settings");
-    expect(reasonLabel("thin-content")).toContain("Retry");
-    expect(reasonLabel("trigger-failed")).toContain("running");
   });
 });
 

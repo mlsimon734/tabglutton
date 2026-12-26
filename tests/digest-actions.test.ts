@@ -11,6 +11,7 @@ import { DigestActions, isDigestMutation, type DigestActionDeps } from "../src/d
 import { digestReceipt } from "../src/digest-receipt.js";
 import type { TabPosition } from "../src/move-to-top.js";
 import type { UndoBatch } from "../src/undo-log.js";
+import { digestItem, digestRecord, liveTab as tab } from "./fixtures.js";
 
 // The actions reach storage and runtime messaging through the `browser`
 // global; everything else is injected. An in-memory stand-in is enough.
@@ -31,44 +32,12 @@ let writes = 0;
 
 const ID = "f".repeat(32);
 
-function tab(id: number, url: string, extra: Partial<LiveTab> = {}): LiveTab {
-  return {
-    id,
-    url,
-    windowId: 1,
-    index: 0,
-    incognito: false,
-    pinned: false,
-    active: false,
-    hidden: false,
-    discarded: false,
-    ...extra,
-  };
-}
-
-function item(tabIdHint: number, url: string, fate: DigestItemRecord["fate"]): DigestItemRecord {
-  return {
-    url,
-    title: url,
-    fate,
-    reason: "r",
-    tabIdHint,
-    anchor: { windowId: 1, incognito: false },
-    observed: { open: true },
-  };
-}
+const item = (tabIdHint: number, url: string, fate: DigestItemRecord["fate"]): DigestItemRecord =>
+  digestItem(url, { tabIdHint, fate });
 
 function seed(items: DigestItemRecord[]): void {
-  const record: DigestRecord = {
-    id: ID,
-    receivedAt: 1,
-    reporter: {},
-    sitting: { sources: [] },
-    items,
-    closes: [],
-    mirror: { state: "pending" },
-  };
-  store = { [DIGESTS_KEY]: { v: 2, digests: [record] } };
+  const record = digestRecord(items, { id: ID, receivedAt: 1 });
+  store = { [DIGESTS_KEY]: { v: 3, digests: [record] } };
 }
 
 function stored(): DigestRecord {
@@ -101,6 +70,8 @@ function harness(live: LiveTab[], overrides: Partial<DigestActionDeps> = {}): Ha
   };
   h.deps = {
     opts: () => ({}),
+    readingApp: () => "",
+    readingService: () => "",
     liveTabs: async () => h.live,
     getTab: async (id) => h.live.find((t) => t.id === id) ?? null,
     readUndoLog: async () => h.log,
@@ -194,15 +165,12 @@ describe("digest actions", () => {
     const res = await actions.act(ID, "close");
     expect(res).toEqual({
       ok: true,
-      fate: "close",
-      action: "close",
       done: 1,
       outcomes: [
         { index: 0, outcome: "closed" },
         { index: 1, outcome: "pinned" },
         { index: 2, outcome: "gone" },
       ],
-      batchId: "batch-1",
     });
     expect(h.closed).toEqual([[1]]);
     expect(stored().closes[0]?.batchId).toBe("batch-1");
@@ -373,32 +341,19 @@ describe("digest actions", () => {
     expect(after.view.moveUndo).toBeNull();
   });
 
-  test("a close row moves to could-not-read, and a null fate returns it", async () => {
-    seed([item(1, "https://a.test/", "close"), item(2, "https://b.test/", "close")]);
-    const h = harness([tab(1, "https://a.test/"), tab(2, "https://b.test/")]);
-    const actions = new DigestActions(h.deps);
-    await actions.handle({
-      type: "digest-set-fate",
-      digestId: ID,
-      indexes: [1],
-      fate: "could-not-read",
-    });
-    expect(stored().items[1]?.userFate).toBe("could-not-read");
-    const res = await actions.act(ID, "close");
-    expect(res.ok && res.outcomes).toEqual([{ index: 0, outcome: "closed" }]);
-    expect(h.closed).toEqual([[1]]);
-    await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [1], fate: null });
-    expect(stored().items[1]?.userFate).toBeUndefined();
-  });
-
   test("moving a row writes userFate; a locked row cannot move", async () => {
     seed([item(1, "https://a.test/", "close"), item(2, "https://b.test/", "close")]);
     const h = harness([tab(1, "https://a.test/"), tab(2, "https://b.test/")]);
     const actions = new DigestActions(h.deps);
     expect(
-      await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [1], fate: "track" }),
+      await actions.handle({
+        type: "digest-set-fate",
+        digestId: ID,
+        indexes: [1],
+        fate: "could-not-read",
+      }),
     ).toEqual({ ok: true, moved: 1 });
-    expect(stored().items[1]?.userFate).toBe("track");
+    expect(stored().items[1]?.userFate).toBe("could-not-read");
     // Back to the agent's own fate clears the override.
     await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [1], fate: "close" });
     expect(stored().items[1]?.userFate).toBeUndefined();
@@ -596,6 +551,40 @@ describe("digest actions", () => {
     expect(await edit(0, { text: "r", topic: null })).toEqual({ ok: true });
     expect(stored().items[0]?.userLine).toBeUndefined();
     expect(h.asked).toEqual([]);
+  });
+
+  test("a Read row closes once its app confirms, and one it refused stays open", async () => {
+    seed([item(1, "https://a.test/", "read"), item(2, "https://b.test/", "read")]);
+    const h = harness([tab(1, "https://a.test/"), tab(2, "https://b.test/")], {
+      readingService: () => "readwise",
+      writeLines: async ({ lines }) => {
+        // On the record before the answer, a line would read as maybe on disk.
+        expect(stored().items.some((i) => i.lineTried)).toBe(false);
+        return {
+          ok: true,
+          lines: lines.map(({ index }) =>
+            index === 0
+              ? { index, state: "saved", service: "readwise", noted: true }
+              : { index, state: "failed", reason: "app-refused" },
+          ),
+        };
+      },
+    });
+    const res = await new DigestActions(h.deps).handle({
+      type: "digest-act",
+      digestId: ID,
+      fate: "read",
+    });
+    expect(res).toMatchObject({
+      ok: true,
+      done: 1,
+      lines: { written: 1, failed: 1, reason: "app-refused", service: "readwise" },
+    });
+    expect(h.closed).toEqual([[1]]);
+    expect(stored().items[0]?.route).toMatchObject({ state: "saved", service: "readwise" });
+    expect(stored().items[1]?.route).toMatchObject({ state: "failed", reason: "app-refused" });
+    expect(stored().closes[0]).toMatchObject({ saved: 1 });
+    expect(stored().closes[0]?.wrote).toBeUndefined();
   });
 
   test("Could not read has no action", async () => {

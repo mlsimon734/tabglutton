@@ -46,9 +46,8 @@ type TokenConfig = {
   routes: DigestRoutesConfig;
 };
 
-export type GulletConfig =
-  | ({ portMode: "auto" } & TokenConfig)
-  | ({ portMode: "fixed"; port: number } & TokenConfig);
+/** No `port` means automatic discovery. */
+export type GulletConfig = TokenConfig & { port?: number };
 
 export class ConfigError extends Error {}
 
@@ -108,14 +107,7 @@ export interface TokenCommandResult {
 export interface ConfigRuntime {
   cwd: string;
   readFile: (path: string) => Promise<string>;
-  runTokenCommand: (
-    command: string,
-    options: {
-      cwd: string;
-      env: Readonly<Record<string, string | undefined>>;
-      timeoutMs: number;
-    },
-  ) => Promise<TokenCommandResult>;
+  runTokenCommand: typeof runTokenCommand;
 }
 
 /** Read the global settings and select a token source without executing it. */
@@ -128,9 +120,8 @@ export async function loadConfig(
   const paths = configPaths(env, runtime.cwd);
   const fileConfig = await readFileConfig(paths.configFile, runtime);
 
-  const rawPort =
-    flags.port ?? firstDefined(env, "TABGLUTTON_PORT", "GULLET_PORT") ?? fileConfig.port;
-  const selection = parsePort(rawPort);
+  const rawPort = flags.port ?? env.TABGLUTTON_PORT ?? env.GULLET_PORT ?? fileConfig.port;
+  const port = parsePort(rawPort);
   const mode: HubMode = {
     // A detached hub never spawns another one; it *is* the answer.
     detach: (flags.detach ?? fileConfig.detach ?? true) && flags.detachedHub !== true,
@@ -143,22 +134,18 @@ export async function loadConfig(
   // publish. Resolving one here would be at best redundant and at worst wrong —
   // a `tokenCommand` re-run in a process with no terminal can block on a locked
   // secret manager forever.
-  if (mode.detachedHub) return assembleConfig(selection, mode, "");
+  if (mode.detachedHub) return { port, token: "", ...mode };
 
   // A flag or variable that is present but empty still counts as "the token was
   // configured here", so it stops the search rather than falling through to the
   // file sources — hence `!== undefined` rather than a truthiness check.
-  const directToken = flags.token ?? firstDefined(env, "TABGLUTTON_TOKEN", "GULLET_TOKEN");
-  if (directToken !== undefined) return assembleConfig(selection, mode, directToken.trim());
+  const directToken = flags.token ?? env.TABGLUTTON_TOKEN ?? env.GULLET_TOKEN;
+  if (directToken !== undefined) return { port, token: directToken.trim(), ...mode };
 
   if (fileConfig.tokenCommand !== undefined) {
     const command = fileConfig.tokenCommand;
-    return assembleConfig(
-      selection,
-      mode,
-      "",
-      tokenCommandResolver(command, dirname(paths.configFile), env, runtime),
-    );
+    const resolveToken = tokenCommandResolver(command, dirname(paths.configFile), env, runtime);
+    return { port, token: "", resolveToken, ...mode };
   }
 
   const tokenFile = resolveConfigPath(
@@ -166,21 +153,11 @@ export async function loadConfig(
     dirname(paths.configFile),
     paths.home,
   );
-  return assembleConfig(selection, mode, "", tokenFileResolver(tokenFile, runtime.cwd, runtime));
+  const resolveToken = tokenFileResolver(tokenFile, runtime.cwd, runtime);
+  return { port, token: "", resolveToken, ...mode };
 }
 
 type HubMode = Pick<TokenConfig, "detach" | "detachedHub" | "digestMirror" | "routes">;
-
-function assembleConfig(
-  selection: "auto" | number,
-  mode: HubMode,
-  token: string,
-  resolveToken?: TokenResolver,
-): GulletConfig {
-  return selection === "auto"
-    ? { portMode: "auto", token, resolveToken, ...mode }
-    : { portMode: "fixed", port: selection, token, resolveToken, ...mode };
-}
 
 function parseFlags(argv: readonly string[]): ParsedFlags {
   const parsed: ParsedFlags = {};
@@ -224,9 +201,9 @@ function splitFlag(arg: string): [string, string | undefined] {
   return eq === -1 ? [arg, undefined] : [arg.slice(0, eq), arg.slice(eq + 1)];
 }
 
-function parsePort(raw: string | number | undefined): "auto" | number {
+function parsePort(raw: string | number | undefined): number | undefined {
   const value = String(raw ?? "").trim();
-  if (value === "" || value === "auto") return "auto";
+  if (value === "" || value === "auto") return undefined;
   const port = /^\d+$/.test(value) ? Number(value) : Number.NaN;
   if (!isBridgePort(port)) {
     throw new ConfigError(
@@ -236,12 +213,9 @@ function parsePort(raw: string | number | undefined): "auto" | number {
   return port;
 }
 
-function firstDefined(
-  values: Readonly<Record<string, string | undefined>>,
-  primary: string,
-  alias: string,
-): string | undefined {
-  return values[primary] !== undefined ? values[primary] : values[alias];
+/** `~/.config/tabglutton`, or its place under `XDG_CONFIG_HOME`. */
+export function configDirectory(env: Readonly<Record<string, string | undefined>>): string {
+  return dirname(configPaths(env, process.cwd()).configFile);
 }
 
 function configPaths(
@@ -414,16 +388,10 @@ function parseRoutesConfig(raw: unknown, path: string): DigestRoutesConfig {
 /**
  * `TABGLUTTON_TOKEN` / `GULLET_TOKEN` out of a `.env` in the working directory.
  *
- * Deliberately the **last** source consulted, below every global one. It is the
- * only token source read out of a directory the user did not choose: an MCP host
- * sets the sidecar's cwd to whatever project the agent was started in, so a
- * cloned repository can ship a `.env` naming a token its author knows. While it
- * outranked the global file, that repo silently replaced the token the options
- * page's setup command writes — at best breaking the bridge for that session
- * with the confusing "connected on <port>" / "no browser is connected" split,
- * and at worst putting the session in a realm a stranger can also join. Below
- * the global sources it can only ever *supply* a token nothing else had, which
- * is the convenience it was added for.
+ * Deliberately the **last** source consulted: the MCP host chooses the cwd, so a
+ * cloned repository can ship a `.env` naming a token its author knows. Last, it
+ * can only *supply* a token nothing else had. docs/ENGINEERING.md §Gullet token
+ * precedence.
  */
 async function dotEnvToken(cwd: string, runtime: ConfigRuntime): Promise<string | undefined> {
   let dotEnv: string | null;
@@ -438,7 +406,8 @@ async function dotEnvToken(cwd: string, runtime: ConfigRuntime): Promise<string 
     return undefined;
   }
   if (dotEnv === null) return undefined;
-  const token = firstDefined(parseDotEnv(dotEnv), "TABGLUTTON_TOKEN", "GULLET_TOKEN")?.trim();
+  const values = parseDotEnv(dotEnv);
+  const token = (values.TABGLUTTON_TOKEN ?? values.GULLET_TOKEN)?.trim();
   return token || undefined;
 }
 
@@ -521,18 +490,13 @@ async function readOptionalFile(path: string, runtime: ConfigRuntime): Promise<s
 function parseDotEnv(text: string): Record<string, string> {
   const values: Record<string, string> = {};
   for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
+    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
     if (!match) continue;
     const key = match[1];
-    let value = match[2] ?? "";
-    if (
-      value.length >= 2 &&
-      ((value.startsWith('"') && value.endsWith('"')) ||
-        (value.startsWith("'") && value.endsWith("'")))
-    ) {
-      value = value.slice(1, -1);
-    }
-    values[key] = value;
+    const value = match[2] ?? "";
+    // A quoted value ends at its closing quote; a bare one at a comment.
+    const quoted = /^(["'])(.*?)\1\s*(?:#.*)?$/.exec(value);
+    values[key] = quoted ? (quoted[2] ?? "") : value.replace(/\s+#.*$/, "").trim();
   }
   return values;
 }
@@ -553,18 +517,13 @@ export async function runTokenCommand(
     timeoutMs: number;
   },
 ): Promise<TokenCommandResult> {
-  const env = Object.fromEntries(
-    Object.entries(options.env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  );
   const subprocess = Bun.spawn(["sh", "-c", command], {
     cwd: options.cwd,
     // A command is allowed to run children (op, rage, a credential helper).
     // Give the shell its own process group so the deadline can stop the whole
     // pipeline instead of killing only sh and then hanging on inherited pipes.
     detached: true,
-    env,
+    env: options.env,
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -598,6 +557,6 @@ export async function runTokenCommand(
   return { ...drained, exitCode: -1, timedOut: true };
 }
 
-function isNotFound(err: unknown): boolean {
+export function isNotFound(err: unknown): boolean {
   return asRecord(err)?.code === "ENOENT";
 }

@@ -97,56 +97,9 @@ jobs:
 
   # ── Publish `tabglutton-gullet` to npm ────────────────────────────────────────
   #
-  # Trusted publishing (OIDC): the job asks GitHub for a short-lived identity token
-  # and npm exchanges it for a one-shot publish credential. There is no npm token in
-  # this repository — no `NODE_AUTH_TOKEN`, no `secrets.*` in this job, nothing to
-  # leak, rotate, or steal from a compromised action.
-  #
-  # ┌──────────────────────────────────────────────────────────────────────────┐
-  # │ THIS JOB IS OFF, DELIBERATELY. It is skipped unless the repository        │
-  # │ variable PUBLISH_GULLET_TO_NPM is set to "true" (GitHub compares          │
-  # │ expression strings case-insensitively, so "True" counts as well; every    │
-  # │ other value, and an unset variable, leaves the job skipped).              │
-  # │                                                                          │
-  # │ The flip: repo Settings → Secrets and variables → Actions → Variables     │
-  # │ → New repository variable → PUBLISH_GULLET_TO_NPM = true. One human,      │
-  # │ once; every later release tag then publishes on its own.                  │
-  # └──────────────────────────────────────────────────────────────────────────┘
-  #
-  # Four things must be true before flipping it. Publishing before they are ships a
-  # package whose only documented use is broken for everyone who follows the
-  # instructions:
-  #
-  #  1. 0.4.0 is live on AMO *and* the Chrome Web Store, and has rolled out.
-  #     `BRIDGE_PROTO` went to 3 in 0.4.0 and there is deliberately no downgrade
-  #     path, so a sidecar published ahead of the extension refuses the handshake for
-  #     every installed user. The order is fixed: stores first, npm second — see the
-  #     note at the top of docs/STORE.md.
-  #
-  #  2. `tabglutton-gullet` exists on npmjs.com. The name has never been published,
-  #     and npm's trusted-publisher form lives on a package's own settings page — so
-  #     the first version has to go out by hand from a local `npm login`. This job
-  #     takes over from the second. (Reasoned from npm's docs, not tested: they say
-  #     where the form lives and are silent on unpublished names.)
-  #
-  #  3. The trusted publisher is configured at
-  #     npmjs.com/package/tabglutton-gullet/access → Trusted Publisher → GitHub
-  #     Actions, with Organization or user `mlsimon734`, Repository `tabglutton`,
-  #     Workflow filename `release.yml`, Environment blank, Allowed actions
-  #     `npm publish`. Every field is case-sensitive, and npm validates none of them
-  #     on save — a typo surfaces only as ENEEDAUTH at publish time.
-  #
-  #  4. gullet/package.json carries the tag's version. Checked below rather than
-  #     trusted, so a drifted sidecar version fails the job instead of publishing.
-  #     The tag comes from the `release` job's output, so the two halves of a release
-  #     can never build from different refs.
-  #
-  # Why the toolchain is split: Bun builds the artifact, npm ships it. Neither bun nor
-  # pnpm can mint an OIDC credential, and the exchange is implemented in npm >= 11.5.1 —
-  # newer than the npm bundled with the runner's default Node, and not something to leave
-  # to whatever the Node line happens to bundle, hence the explicit upgrade. Provenance
-  # attestations are generated automatically for an OIDC publish from a public repo;
-  # `--provenance` is not needed and is not passed.
+  # Off unless the repository variable PUBLISH_GULLET_TO_NPM is "true". It uses npm
+  # trusted publishing (OIDC), so there is no npm token here to leak. The setup, the
+  # stores-first order and why Bun builds but npm ships: docs/STORE.md §6.
   #
   # The toolchain versions are floating on purpose, and the pinning rule above is about
   # actions specifically. An action is arbitrary repository code run with this job's
@@ -171,8 +124,8 @@ jobs:
         with:
           bun-version: latest
 
-      # registry-url is what writes the .npmrc pointing at npmjs.org. Node 24 clears
-      # trusted publishing's 22.14 floor.
+      # registry-url is what writes the .npmrc pointing at npmjs.org. The Node version
+      # has to clear trusted publishing's 22.14 floor.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"

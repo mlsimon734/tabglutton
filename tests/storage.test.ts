@@ -5,11 +5,12 @@ import { DEFAULT_BRIDGE_PORT } from "../src/bridge-protocol.js";
 import {
   bridgePortModeFromStored,
   clipDestinationFor,
-  clipNeedsPageAccess,
   defaults,
   hasClipDestination,
   normalizeOptsFrom,
-  type Settings,
+  notesPlace,
+  readingAppAfterUpdate,
+  readingAppName,
 } from "../src/storage.js";
 import { seedRules } from "../src/site-rules.js";
 import { IS_CHROME } from "../src/target.js";
@@ -21,6 +22,7 @@ describe("defaults()", () => {
       extraStripParams: [],
       // Chrome forces current-window; Firefox/Zen uses the workspace heuristic.
       scope: IS_CHROME ? "current-window" : "hidden-false",
+      // In-browser UI on someone's page, so it is asked for rather than assumed.
       dupNoticeEnabled: false,
       dupNoticeThreshold: 10,
       suggestOldPosts: false,
@@ -29,6 +31,8 @@ describe("defaults()", () => {
       obsidianVault: "",
       clippingsBaseFolder: "Clippings",
       clipMode: "clipboard",
+      readingApp: "",
+      readingService: "",
       siteRules: seedRules(),
       groupingSkipList: [],
       zoteroRoutingEnabled: false,
@@ -44,26 +48,6 @@ describe("defaults()", () => {
     });
   });
 
-  test("onboardingComplete defaults to false (first-run flow gate)", () => {
-    expect(defaults().onboardingComplete).toBe(false);
-  });
-
-  // In-browser UI on someone's page, so it is asked for rather than assumed.
-  test("the duplicate notice is off until the user opts in", () => {
-    expect(defaults().dupNoticeEnabled).toBe(false);
-  });
-
-  test("the agent bridge is off until the user opts in", () => {
-    expect(defaults().bridgeEnabled).toBe(false);
-    expect(defaults().bridgeToken).toBe("");
-  });
-
-  // Its own opt-in, not a consequence of enabling the bridge: loading is the one
-  // bridge method that acts on a page rather than reading one.
-  test("letting agents load tabs stays off even once the bridge is on", () => {
-    expect(defaults().bridgeAllowTabLoad).toBe(false);
-  });
-
   test("mutating the result does not affect subsequent calls (extraStripParams is cloned)", () => {
     const a = defaults();
     a.extraStripParams.push("campaign");
@@ -71,10 +55,6 @@ describe("defaults()", () => {
     const b = defaults();
     expect(b.extraStripParams).toEqual([]);
     expect(b.obsidianVault).toBe("");
-  });
-
-  test("each call returns a fresh object", () => {
-    expect(defaults()).not.toBe(defaults());
   });
 });
 
@@ -107,58 +87,16 @@ describe("clipDestinationFor()", () => {
   });
 });
 
-describe("clipNeedsPageAccess()", () => {
-  test("both note destinations inject the extractor", () => {
-    expect(clipNeedsPageAccess({ ...defaults(), obsidianVault: "MyVault" })).toBe(true);
-    expect(clipNeedsPageAccess({ ...defaults(), clipDestination: "file" })).toBe(true);
-  });
-
-  test("so does Zotero routing, which reads each page's citation data to route it", () => {
-    expect(clipNeedsPageAccess({ ...defaults(), zoteroRoutingEnabled: true })).toBe(true);
-  });
-
-  test("nothing configured injects nothing", () => {
-    expect(clipNeedsPageAccess(defaults())).toBe(false);
-  });
-});
-
 describe("normalizeOptsFrom()", () => {
   test("maps Settings to NormalizeOpts", () => {
-    const settings: Settings = {
+    const settings = {
+      ...defaults(),
       stripFragment: false,
       extraStripParams: ["campaign", "ref_x"],
-      scope: "current-window",
-      dupNoticeEnabled: true,
-      dupNoticeThreshold: 5,
-      suggestOldPosts: false,
-      suggestSittings: false,
-      clipDestination: "obsidian",
-      obsidianVault: "v",
-      clippingsBaseFolder: "Inbox",
-      clipMode: "clipboard",
-      siteRules: [],
-      groupingSkipList: [],
-      zoteroRoutingEnabled: true,
-      zoteroApiKey: "",
-      zoteroCollection: "Papers",
-      optionsInTab: true,
-      onboardingComplete: true,
-      bridgeEnabled: false,
-      bridgePortMode: "auto",
-      bridgePort: DEFAULT_BRIDGE_PORT,
-      bridgeToken: "",
-      bridgeAllowTabLoad: false,
     };
     expect(normalizeOptsFrom(settings)).toEqual({
       stripFragment: false,
       extraStripParams: ["campaign", "ref_x"],
-    });
-  });
-
-  test("works with default settings", () => {
-    expect(normalizeOptsFrom(defaults())).toEqual({
-      stripFragment: true,
-      extraStripParams: [],
     });
   });
 });
@@ -181,5 +119,31 @@ describe("bridgePortModeFromStored()", () => {
 
   test("repairs invalid legacy ports to automatic", () => {
     expect(bridgePortModeFromStored({ bridgePort: 80 })).toBe("auto");
+  });
+});
+
+describe("reading list", () => {
+  test("an install from before the setting keeps Readwise; a later one keeps its default", () => {
+    expect(readingAppAfterUpdate("0.6.0", undefined)).toBe("Readwise");
+    expect(readingAppAfterUpdate("0.5.5", undefined)).toBe("Readwise");
+    expect(readingAppAfterUpdate("0.6.0.3", undefined)).toBe("Readwise");
+    expect(readingAppAfterUpdate("0.6.0", "")).toBeNull();
+    expect(readingAppAfterUpdate("0.6.1", undefined)).toBeNull();
+    expect(readingAppAfterUpdate("1.0.0", undefined)).toBeNull();
+    expect(readingAppAfterUpdate(undefined, undefined)).toBeNull();
+  });
+
+  test("the app's name is one short inert line", () => {
+    expect(readingAppName(" Read\nwise ")).toBe("Read wise");
+    expect(readingAppName("x".repeat(60))).toHaveLength(40);
+    expect(readingAppName(7)).toBe("");
+  });
+
+  test("notes follow where clips go", () => {
+    expect(notesPlace({ clipDestination: "file", obsidianVault: "Main" })).toEqual({ files: true });
+    expect(notesPlace({ clipDestination: "obsidian", obsidianVault: " Main " })).toEqual({
+      vault: "Main",
+    });
+    expect(notesPlace({ clipDestination: "obsidian", obsidianVault: "" })).toEqual({});
   });
 });

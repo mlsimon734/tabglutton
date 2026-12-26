@@ -3,13 +3,8 @@
 // recorded so the Digest panel can show the page's own voice beside the
 // agent's claim about it. Pure; `page-facts-store.ts` is the browser half.
 //
-// These are browser-observed, never agent-supplied: they are recorded from the
-// extension's own Defuddle read (`tab_read`), and `digest_report` has no field
-// that reaches them. They are keyed by tab id plus URL, the digest's identity
-// rule, so a report's item finds the read of that very tab on that very page.
-// The page itself is still untrusted: every string is sanitized to one inert
-// line and rendered with `textContent`, and the only image kept is a small
-// `data:` thumbnail made at read time, so the panel never loads a remote image.
+// These are browser-observed, never agent-supplied, and keyed by tab id plus URL.
+// The page itself is still untrusted. docs/ENGINEERING.md §Digest.
 
 import { asRecord, sanitizeDigestText } from "./bridge-protocol.js";
 import type { PageExtras, PageSignals } from "./page-extras.js";
@@ -40,7 +35,6 @@ export interface PageFacts {
   tabId: number;
   /** The page's committed URL at read time. */
   url: string;
-  readAt: number;
   title?: string;
   description?: string;
   site?: string;
@@ -235,7 +229,6 @@ function extras(value: unknown): PageExtras | undefined {
 export function pageFactsFrom(input: {
   tabId: number;
   url: string;
-  readAt: number;
   payload: {
     title?: string;
     description?: string;
@@ -249,7 +242,7 @@ export function pageFactsFrom(input: {
 }): PageFacts {
   const p = input.payload;
   const favicon = safeFavicon(input.tabFavicon);
-  const fields: Omit<PageFacts, "tabId" | "url" | "readAt"> = {
+  const fields: Omit<PageFacts, "tabId" | "url"> = {
     title: text(p.title, CAP.title),
     description: text(p.description, CAP.description),
     site: text(p.site, CAP.short),
@@ -260,7 +253,7 @@ export function pageFactsFrom(input: {
     extras: extras(p.page?.extras),
   };
   const kept = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-  return { tabId: input.tabId, url: input.url, readAt: input.readAt, ...kept };
+  return { tabId: input.tabId, url: input.url, ...kept };
 }
 
 /**
@@ -305,7 +298,6 @@ function isFacts(value: unknown): value is PageFacts {
   return (
     typeof o.tabId === "number" &&
     typeof o.url === "string" &&
-    typeof o.readAt === "number" &&
     optStr(o.title) &&
     optStr(o.description) &&
     optStr(o.site) &&

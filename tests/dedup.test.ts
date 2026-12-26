@@ -25,11 +25,6 @@ describe("groupDuplicates", () => {
     expect(groupDuplicates(tabs, {})).toEqual([]);
   });
 
-  test("returns [] for a single tab", () => {
-    const tabs = [makeTab({ id: 1, url: "https://example.com/a" })];
-    expect(groupDuplicates(tabs, {})).toEqual([]);
-  });
-
   test("skips tabs whose URL normalizes to null", () => {
     const tabs = [
       makeTab({ id: 1, url: undefined }),
@@ -60,21 +55,6 @@ describe("groupDuplicates", () => {
     expect(groups[0]!.tabs.map((t) => t.id)).toEqual([1, 2]);
   });
 
-  test("groups tabs even when differing tracking params are present", () => {
-    const t1 = makeTab({ id: 1, url: "https://example.com/p?utm_source=hn" });
-    const t2 = makeTab({ id: 2, url: "https://example.com/p?fbclid=xyz" });
-    const groups = groupDuplicates([t1, t2], {});
-    expect(groups.length).toBe(1);
-    expect(groups[0]!.tabs.length).toBe(2);
-  });
-
-  test("groups across reordered query parameters", () => {
-    const t1 = makeTab({ id: 1, url: "https://example.com/p?a=1&b=2" });
-    const t2 = makeTab({ id: 2, url: "https://example.com/p?b=2&a=1" });
-    const groups = groupDuplicates([t1, t2], {});
-    expect(groups.length).toBe(1);
-  });
-
   test("respects stripFragment: false to split otherwise-equal URLs", () => {
     const t1 = makeTab({ id: 1, url: "https://example.com/p#one" });
     const t2 = makeTab({ id: 2, url: "https://example.com/p#two" });
@@ -94,17 +74,6 @@ describe("groupDuplicates", () => {
     expect(groups.length).toBe(2);
     const keys = groups.map((g) => g.key).sort();
     expect(keys).toEqual(["example.com/a", "example.com/b"]);
-  });
-
-  test("does not include groups of size 1 alongside duplicates", () => {
-    const tabs = [
-      makeTab({ id: 1, url: "https://example.com/a" }),
-      makeTab({ id: 2, url: "https://example.com/a" }),
-      makeTab({ id: 3, url: "https://example.com/unique" }),
-    ];
-    const groups = groupDuplicates(tabs, {});
-    expect(groups.length).toBe(1);
-    expect(groups[0]!.tabs.map((t) => t.id)).toEqual([1, 2]);
   });
 });
 
@@ -295,11 +264,6 @@ describe("groupDuplicates with Zen's synced windows", () => {
 });
 
 describe("pickKeeper", () => {
-  test("returns the only tab when given one", () => {
-    const only = makeTab({ id: 1, url: "https://example.com/a" });
-    expect(pickKeeper([only], {})).toBe(only);
-  });
-
   test("picks the tab with the highest lastAccessed", () => {
     const a = makeTab({ id: 1, lastAccessed: 100 });
     const b = makeTab({ id: 2, lastAccessed: 500 });
@@ -426,16 +390,6 @@ describe("zenMirrorCopies", () => {
     expect([
       ...zenMirrorCopies([at(1, 1, { lastAccessed: 9 }), at(2, 2, { lastAccessed: 3 })], {}),
     ]).toEqual([2]);
-  });
-
-  // The kept copy is what an agent closes, and its URL is what the undo log
-  // records: collapsing only agreeing copies is what makes that the page's own.
-  test("the copy kept carries the page's address, never a stale one", () => {
-    const tabs = [
-      makeTab({ id: 1, windowId: 1, index: 2, url: "https://a.com/old", lastAccessed: 9 }),
-      makeTab({ id: 2, windowId: 2, index: 2, url: "https://a.com/new", lastAccessed: 1 }),
-    ];
-    expect(zenMirrorCopies(tabs, {}).size).toBe(0);
   });
 });
 

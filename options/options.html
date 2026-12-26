@@ -404,13 +404,81 @@
 
           <div class="setting block">
             <div class="setting-text">
-              <strong>Digests and notes</strong>
+              <strong id="readingLabel">Reading list</strong>
+              <small>Where a digest puts the pages you mean to read or watch.</small>
+            </div>
+            <div
+              class="setting-control radio-stack"
+              role="radiogroup"
+              aria-labelledby="readingLabel"
+            >
+              <label class="radio-card">
+                <input type="radio" name="readingList" value="note" />
+                <span class="radio-card-body">
+                  <strong>A note</strong>
+                  <small>A checklist called <code>Reading</code>, in your notes folder.</small>
+                </span>
+              </label>
+              <!-- One card per SAVE_SERVICES entry goes here (options.ts). -->
+              <template id="saveServiceCard">
+                <label class="radio-card">
+                  <input type="radio" name="readingList" />
+                  <span class="radio-card-body">
+                    <strong></strong>
+                    <small>Gullet saves each page there when you approve it.</small>
+                  </span>
+                </label>
+              </template>
+              <div id="saveServiceBlock" class="save-service" hidden>
+                <p id="saveServiceStatus" class="status-line" data-tone="off" role="status"></p>
+                <div class="field-row">
+                  <input
+                    type="password"
+                    id="saveServiceKey"
+                    class="field mono"
+                    maxlength="512"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                  <button type="button" id="saveServiceConnect">Connect</button>
+                  <button type="button" id="saveServiceForget">Disconnect</button>
+                </div>
+                <small id="saveServiceHint">
+                  <a id="saveServiceKeyLink" target="_blank" rel="noopener noreferrer"
+                    >Get your token</a
+                  >. Gullet keeps it, not the browser.
+                </small>
+              </div>
+              <label class="radio-card">
+                <input type="radio" name="readingList" value="app" />
+                <span class="radio-card-body">
+                  <strong>An app your agent can save to</strong>
+                  <small
+                    >Your agent saves there with its own tools. Tabglutton can't check it.</small
+                  >
+                </span>
+              </label>
+              <!-- maxlength mirrors DIGEST_LIMITS.app; loadSettings cuts it again. -->
+              <input
+                type="text"
+                id="readingApp"
+                class="field"
+                maxlength="40"
+                placeholder="Readwise"
+                aria-label="App name"
+              />
+              <p id="readingWarning" class="field-warning" role="status"></p>
+            </div>
+          </div>
+
+          <div class="setting block">
+            <div class="setting-text">
+              <strong>Notes folder</strong>
               <small>
-                Gullet writes each digest as a note in your vault's <code>Digests/</code> folder,
-                and a digest's Track and Note lines into <code>Routes/</code>. Both are Gullet's to
-                change: <code>digestMirror</code> and <code>routes</code> in
-                <code>~/.config/tabglutton/config.json</code> move them or switch them off. With
-                Markdown files, give <code>digestMirror</code> an absolute folder.
+                Digests go in <code>Digests</code> and their lines in <code>Routes</code>, inside
+                <span id="notesFolder">your vault</span>. To move them or switch them off, edit
+                <code>digestMirror</code> and <code>routes</code> in
+                <code>~/.config/tabglutton/config.json</code>.
               </small>
             </div>
           </div>
@@ -549,9 +617,7 @@
             />
           </div>
         </div>
-        <!-- Never `hidden`: a role="status" that is hidden until it has text is
-             not a live region when the text arrives. Empty, it collapses to
-             nothing (see the :empty rule in controls.css). -->
+        <!-- Never `hidden`: see `.field-warning:empty` in controls.css. -->
         <p id="dupNoticeWarning" class="field-warning setting-note" role="status"></p>
       </section>
 
@@ -670,5 +736,6 @@
     </div>
 
     <script type="module" src="options.js"></script>
+    <script type="module" src="../src/wordmark.js"></script>
   </body>
 </html>
