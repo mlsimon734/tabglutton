@@ -15,6 +15,7 @@ import {
   undoClose,
   type CloseOutcome,
 } from "./tab-close.js";
+import { readSiteIcons } from "./site-icons.js";
 import {
   DIGEST_READ_LINES_CAPABILITY,
   digestCounts,
@@ -171,6 +172,8 @@ export type FocusTabMessage = { type: "focus-tab"; tabId: number };
 export type UndoCloseMessage = { type: "undo-close"; batchIds: string[] };
 /** The full view's Recent: the last week of closes, clips and digests (`src/recent.ts`). */
 export type GetRecentMessage = { type: "get-recent" };
+/** Apart from `get-recent`, which the popup asks for too and shows no icons from. */
+export type GetSiteIconsMessage = { type: "get-site-icons" };
 /**
  * The duplicate notice's own close/undo, which carry a nonce because the frame
  * that sends them is embedded in an untrusted page. The popup's
@@ -199,6 +202,7 @@ export type IncomingMessage =
   | FocusTabMessage
   | UndoCloseMessage
   | GetRecentMessage
+  | GetSiteIconsMessage
   | DupNoticeActMessage
   | OpenCockpitMessage
   | GetBridgeStatusMessage
@@ -2333,7 +2337,11 @@ browser.runtime.onMessage.addListener(
         return undefined;
       case "get-scoped-tabs": {
         const scoped = (await queryScopedTabs(sender.tab?.windowId)).filter(
-          (t) => t.url && !(t.id !== undefined && removedTabs.has(t.id)),
+          (t) =>
+            t.url &&
+            !(t.id !== undefined && removedTabs.has(t.id)) &&
+            // The full view asking for its list is not one of the tabs to triage.
+            !(t.id !== undefined && t.id === sender.tab?.id),
         );
         // Both read once for the whole listing, not once per tab.
         const memory = await loadClipMemory();
@@ -2421,6 +2429,9 @@ browser.runtime.onMessage.addListener(
       case "get-recent":
         if (!undoMessageAllowed(sender)) return undefined;
         return recentForUser();
+      case "get-site-icons":
+        if (!undoMessageAllowed(sender)) return undefined;
+        return readSiteIcons();
       case "dup-notice-act": {
         // The frame lives in a page nothing here controls, so it proves itself
         // before it is allowed to close or restore anything.

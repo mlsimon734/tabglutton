@@ -13,7 +13,7 @@ body.cockpit {
      that the first paint is not visibly wrong, and they are what the layout
      falls back to if the stacks are ever measured at zero. */
   --chrome-top: 78px;
-  --chrome-bottom: 69px;
+  --chrome-bottom: 0px;
   --rail-inset: var(--space-5);
 
   position: relative;
@@ -70,8 +70,14 @@ body.cockpit {
   padding: 0 var(--edge) var(--space-4);
 }
 
+/* With no capsule to hold, it gives the list its height back. A document view
+   hides every one of them. */
+.chrome-bottom:not(:has(> :not([hidden]))),
+body.doc-mode .chrome-bottom {
+  display: none;
+}
+
 .action-cluster,
-.kbd-legend,
 .devour-failures,
 .group-preview {
   box-shadow:
@@ -89,7 +95,9 @@ body.cockpit {
    is set from the queue's scroll position in `devour.ts`. */
 .cockpit-header {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  /* Equal sides, so the switch and the search hold still when the right side
+     gains a selection count. */
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 640px) minmax(max-content, 1fr);
   align-items: center;
   gap: var(--space-5);
   padding: var(--space-3) var(--space-4);
@@ -149,8 +157,9 @@ body.chrome-lifted .cockpit-header {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  max-width: 700px;
-  margin-inline: auto;
+  /* A fixed measure, not the content's: sized by its content it re-centred, and
+     the switch slid sideways, when Digest or the clip segments appeared. */
+  width: 100%;
   min-width: 0;
 }
 
@@ -163,7 +172,6 @@ body.chrome-lifted .cockpit-header {
   border-radius: var(--radius-pill);
   padding: 0 14px 0 36px;
   height: 36px;
-  max-width: 480px;
   flex: 1;
   min-width: 0;
   width: 100%;
@@ -209,10 +217,6 @@ body.chrome-lifted .cockpit-header {
   color: var(--muted-soft);
 }
 
-.header-search:focus-within .search-hint {
-  opacity: 0;
-}
-
 /* One well holding three segments, so the group reads as a single control
    rather than three buttons that happen to be adjacent. */
 .seg {
@@ -253,6 +257,7 @@ button.seg-btn.is-on {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  justify-content: flex-end;
 }
 
 /* Below 860px one row has no room for the brand, the filters and the controls,
@@ -261,6 +266,7 @@ button.seg-btn.is-on {
    there if they must; `trackChromeHeights` makes room for the taller header. */
 @media (max-width: 860px) {
   .cockpit-header {
+    grid-template-columns: auto 1fr auto;
     grid-template-areas:
       "brand . controls"
       "filters filters filters";
@@ -278,8 +284,6 @@ button.seg-btn.is-on {
   .header-filters {
     grid-area: filters;
     flex-wrap: wrap;
-    max-width: none;
-    margin-inline: 0;
   }
 
   .header-search {
@@ -688,8 +692,7 @@ body.inspecting .inspector {
   pointer-events: none;
 }
 
-.action-cluster,
-.kbd-legend {
+.action-cluster {
   pointer-events: auto;
 }
 
@@ -710,34 +713,42 @@ body.inspecting .inspector {
   background: var(--glass-edge);
 }
 
-/* Each key/label pair is one flex item, because loose text would take the gap
-   too: 5px inside a pair, 16px between pairs. */
+/* ---------- keyboard help ---------- */
+
+/* The keys, behind the header's `?`: a panel to read once, not a strip that is
+   always there. */
+.key-help-host {
+  position: relative;
+}
+
+.key-help {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 30;
+  padding: var(--space-4);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-3);
+  background: var(--paper-raised);
+  box-shadow: 0 14px 34px -18px var(--glass-shade);
+}
+
 .kbd-legend {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
-  font-size: var(--fs-tiny);
-  color: var(--muted);
-  margin-left: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-float);
-  background: var(--glass-dense);
-  backdrop-filter: var(--glass-blur-dense);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--fs-small);
+  color: var(--ink-soft);
 }
 
 .kbd-hint {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
   white-space: nowrap;
 }
 
-/* j and k are alternatives for one action, so they read as a single unit. */
-.kbd-hint kbd + kbd {
-  margin-left: -3px;
-}
-
-.kbd-legend kbd {
+.kbd-hint kbd {
   font-size: var(--fs-tiny);
   font-weight: 500;
   padding: 1px 6px;
@@ -745,6 +756,11 @@ body.inspecting .inspector {
   border-radius: var(--radius-1);
   color: var(--ink-soft);
   background: var(--bone);
+}
+
+/* The last key keeps its distance from the word it does. */
+.kbd-hint kbd:last-of-type {
+  margin-right: 5px;
 }
 
 /* One column, and the scroll moves out to `.cockpit-main` so the queue and the
@@ -790,10 +806,6 @@ body.inspecting .inspector {
     overflow: visible;
   }
 
-  .kbd-legend {
-    display: none;
-  }
-
   /* The header has no room for it beside the search here (it ran under the
      field); Devour's count still says how many are selected. */
   .selection-summary {
@@ -816,23 +828,15 @@ body.doc-mode .header-search,
 body.doc-mode #clip-filter,
 body.doc-mode .selection-summary,
 body.doc-mode #select-all,
-body.doc-mode .action-cluster,
+body.doc-mode #group-tabs,
 body.doc-mode .kbd-legend-tabs,
-body.doc-mode #group-preview,
-body.doc-mode #devour-failures,
 body.doc-mode .inspector {
   display: none;
 }
 
 body.digest-mode .kbd-legend-digest,
 body.recent-mode .kbd-legend-recent {
-  display: inline-flex;
-}
-
-/* The legend is the bar's only capsule in a document view, so it drops the gap
-   it kept from the action cluster. */
-body.doc-mode .kbd-legend {
-  margin-left: 0;
+  display: flex;
 }
 
 /* The panel measures itself, not the window: the desk's two columns need
@@ -1919,12 +1923,6 @@ button.group-move-btn {
 
 /* Below the width where the Tabs view hides its legend, the document views hide
    theirs too: at 860px a centred capsule sat on the rows it describes. */
-@media (max-width: 980px) {
-  body.doc-mode .kbd-legend {
-    display: none;
-  }
-}
-
 /* ---- the hover card on the compact rows ---- */
 
 /* Pops ~350ms after the pointer settles (or on keyboard focus), so skimming

@@ -124,6 +124,17 @@ section {
   font-weight: 600;
 }
 
+/* An explanation nobody needs twice sits behind a badge beside the label. */
+.setting-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.section-intro .info-badge {
+  vertical-align: text-bottom;
+}
+
 /* ---------- setting rows ---------- */
 
 /* No side padding: the label's left edge is the heading's left edge. */
@@ -362,14 +373,36 @@ code {
   color: var(--accent);
 }
 
+/* The steps fold away once the bridge has connected. */
+.setup {
+  padding: var(--space-3) 0 var(--space-4);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.setup > summary {
+  width: fit-content;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  border-radius: var(--radius-1);
+  cursor: pointer;
+}
+
+.setup > summary:hover {
+  color: var(--ink);
+}
+
+.setup > summary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
 /* The steps a person follows, numbered because the order is the point. The
    numeral hangs left of the step so every step's text keeps the page's edge. */
 .setup-steps {
   list-style: none;
   counter-reset: step;
   margin: 0;
-  padding: var(--space-2) 0 var(--space-4);
-  border-bottom: 1px solid var(--hairline);
+  padding: var(--space-4) 0 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-5);

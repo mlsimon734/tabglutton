@@ -1,6 +1,6 @@
 # Privacy Policy — Tabglutton
 
-_Last updated: 25 December 2026_
+_Last updated: 26 December 2026_
 
 Tabglutton collects nothing. There is no analytics, no telemetry, no crash reporting, no
 remote server, and no account. The developer receives no data from this extension of any
@@ -20,6 +20,7 @@ Everything Tabglutton stores lives in your browser's local extension storage
 | Agent bridge token | Authenticates the local bridge, if you enable it                         |
 | Undo log           | Title, URL, window and position of recently closed tabs, so Undo works   |
 | Clip memory        | The address of each page you have clipped, so it can be marked next time |
+| Site icons         | The icon of each site you closed a tab on, so Recent can show it         |
 
 The undo log is what makes every close reversible. It holds only the metadata needed to
 reopen a tab — never page content — and it is trimmed as it ages.
@@ -30,6 +31,10 @@ anything confirmed the note on disk — no titles, no page content. It keeps the
 recently clipped pages and forgets the oldest beyond that, which at a steady handful of
 clips a day is a couple of years. There is no button to clear it short of uninstalling; if
 that matters to you, it is worth knowing before you rely on it.
+
+The site icons are one per site, are dropped about a week after you last closed a tab there, and
+are never kept for a private tab. Some browsers report an icon as a web address rather than an
+image; showing it then asks that site for the icon, as the tab list does.
 
 Uninstalling the extension removes all of it.
 

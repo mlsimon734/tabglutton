@@ -9,12 +9,12 @@
    bottom edge. */
 body {
   --chrome-top: 118px;
-  --chrome-bottom: 53px;
+  --chrome-bottom: 0px;
 
   /* The shared controls at popup size (controls.css). */
   --btn-pad: 5px 11px;
   --btn-icon: 28px;
-  --row-pad: 4px 8px 4px 6px;
+  --row-pad: 5px 8px 5px 6px;
   --row-gap: 10px;
   --fav: 18px;
   --fav-img: 16px;
@@ -62,6 +62,11 @@ body {
 
 .chrome-bottom {
   bottom: 0;
+}
+
+/* Nothing selected and nothing failed: no glass over the list's last row. */
+.chrome-bottom:not(:has(> :not([hidden]))) {
+  display: none;
 }
 
 /* ---------- header ---------- */
@@ -112,17 +117,6 @@ header {
 
 .title-spacer {
   flex: 1;
-}
-
-.shortcut-hint {
-  letter-spacing: 0.02em;
-  padding: 3px 7px;
-  border-radius: var(--radius-2);
-  white-space: nowrap;
-}
-
-.shortcut-hint:empty {
-  display: none;
 }
 
 /* ---------- search ---------- */
@@ -182,10 +176,6 @@ header {
   appearance: none;
 }
 
-.search:focus-within .search-hint {
-  opacity: 0;
-}
-
 /* ---------- headline ---------- */
 
 /* The backlog in one quiet line, and beside it the one next step. Plain text,
@@ -209,11 +199,11 @@ header {
 
 #next-action {
   font-size: var(--fs-small);
-  padding: 3px 4px 3px 12px;
+  padding: 3px 12px;
 }
 
-#next-action.quiet {
-  padding-right: 10px;
+#next-action.counted {
+  padding-right: 4px;
 }
 
 /* ---------- main ---------- */
@@ -293,6 +283,10 @@ main {
   background: var(--danger-soft);
   border: 1px solid var(--danger-ring);
   font-size: var(--fs-small);
+}
+
+.devour-failures:has(+ footer[hidden]) {
+  margin-bottom: var(--space-3);
 }
 
 /* ---------- footer ---------- */

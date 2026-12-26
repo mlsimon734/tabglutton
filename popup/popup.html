@@ -17,7 +17,6 @@
               <span id="logo-mark" class="logo-mark" aria-hidden="true"></span>
               <h1 class="title">Tabglutton</h1>
             </div>
-            <kbd id="shortcut-hint" class="shortcut-hint" aria-hidden="true"></kbd>
             <div class="title-spacer"></div>
             <button
               id="open-cockpit"
@@ -96,9 +95,10 @@
                 type="search"
                 id="filter"
                 placeholder="Filter URL or title"
+                title="Filter (/)"
+                aria-keyshortcuts="/"
                 autocomplete="off"
               />
-              <kbd class="search-hint" aria-hidden="true">/</kbd>
             </div>
           </div>
         </header>
@@ -135,7 +135,8 @@
           <ul id="devour-failures-list" class="devour-failures-list"></ul>
         </section>
 
-        <footer>
+        <!-- Shown only with a selection: `showSelectionBar`. -->
+        <footer id="selection-bar" hidden>
           <div id="bulk-bar" class="bulk-bar">
             <button id="clip-current" type="button" class="primary" disabled aria-keyshortcuts="d">
               <span class="primary-label">Devour</span>

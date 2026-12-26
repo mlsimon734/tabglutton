@@ -75,8 +75,6 @@ Glass (navigation layer only):
   direction that is flips with the theme: `--paper` in light, `--bone` in dark. A
   substrate-agnostic `--hover-strong` darkening looked right and put the placeholder at
   3.3:1. Focus lifts to `--paper-raised`.
-- Deepening the bar also cost the cockpit's keyboard legend its contrast — `--muted-soft`
-  fell to 3.8:1 light / 4.0:1 dark against it, so the legend uses `--muted` (4.7 / 4.9).
 - `--glass-rim` specular highlight on the edge facing content · `--glass-edge` the separating
   hairline · `--glass-shade` the soft lift beneath. `.u-glass` + `.u-glass-top` /
   `.u-glass-bottom` in tokens.css compose them, so popup and cockpit cannot drift on the one
@@ -152,18 +150,19 @@ rows in with `block: "nearest"` and would otherwise park the focused row under t
 just travelled beneath.
 
 - **Popup**: fixed 600×560. Top stack (title row, headline, search) / full-height scrolling
-  list / bottom stack (failures, action bar). The headline (`popup/backlog.ts`) is one quiet
+  list / bottom stack (failures, selection bar), which takes no space while both are empty. The headline (`popup/backlog.ts`) is one quiet
   line of counts — tabs, unloaded, untouched in a month — and one next-action button chosen
   in a fixed order: a waiting digest, duplicates to close, the last close while it is under
   ten minutes old, otherwise the full view. It replaced the resting "Select all · 0 of N
   chosen" row, the title-row Dedup and the bordered digest-ready strip; Select all and the
-  selected count moved to the action bar, where the selection is acted on. Plain text, not
+  selected count moved to the selection bar, where the selection is acted on. A waiting digest
+  replaces the counts with a sentence, and the button only says Review. Plain text, not
   stat tiles.
 - **Cockpit**: `.cockpit-main` is `position: absolute; inset: 0`. Main is **queue-only by
   default**; `body.inspecting` (set in `devour.ts`) opens the second column to
   `minmax(0,1.4fr) minmax(340px,0.75fr)`. The inspector exists only when it has something
   to say — a focused tab, or the no-vault setup prompt. Its old resting state held nothing
-  but a restatement of the footer's keyboard legend and reserved ~40% of the window to do
+  but a restatement of the footer's old keyboard legend and reserved ~40% of the window to do
   it. It is opaque and sits _between_ the bars rather than under them; it is a content
   surface (frontmatter preview, save path) where glass would spend contrast to say nothing.
   The queue is capped at `max-width: 1000px` when the inspector is closed (uncapped when
@@ -172,8 +171,9 @@ just travelled beneath.
   centring, a centred search bar sat over a hard-left list with ~600px of void beside it.
   `--edge` grows past 1620px so the whole app centres on `--content-max` (1500px) rather
   than the rows growing. Below 980px it collapses to one column, the scroll moves out to
-  `.cockpit-main` so queue and inspector travel as one document, and the keyboard legend
-  hides. The chrome stays fixed there too.
+  `.cockpit-main` so queue and inspector travel as one document. The header's
+  middle column is a fixed measure between equal sides, so the view switch does not move when
+  Digest or a selection count appears. The chrome stays fixed there too.
 - **Settings**: single 640px-max centered column of setting rows. No glass — it has no
   navigation layer to put it in.
 - Spacing scale: 4 / 8 / 12 / 16 / 20 / 24 / 32, plus `--pad` 14 and `--gap` 10.
@@ -201,9 +201,13 @@ in the popup the headline's action is `.primary` only while nothing is selected,
 takes the fill; in the full view Dedup is never filled.
 
 - `.count-badge` — mono, tabular, pill, tinted by context.
-- `.search` / `.header-search` — pill input with leading glyph and a `/` keycap hint.
+- `.search` / `.header-search` — pill input with leading glyph; `/` reaches it and is named in its tooltip.
 - Tab row (`.tab`, rendered by `popup/tab-rows.ts` for both surfaces) — a six-column grid:
-  checkbox, favicon (letter fallback), title + URL, marks, age, actions. The last three
+  checkbox, favicon (letter fallback), title + address on one line, marks, age, actions.
+  **At rest a row is its icon, title and marks:** checkbox, address, age and the group's Select
+  are at zero opacity until hover or keyboard focus (all checkboxes show while `body.selecting`),
+  and never hidden without a hover pointer. The address wraps out of sight rather than shorten
+  the title. The last three
   columns are fixed or right-aligned and always present, so pins, `keep` pills and ages line
   up down the list. The age column says how long since the tab was last used, or opened
   where the browser reports no use (`7h`, `3d`, `2mo`), with a hollow dot when the tab is unloaded; an unloaded tab's favicon drops
@@ -211,11 +215,9 @@ takes the fill; in the full view Dedup is never filled.
   belong to `.focused`, the row the keys act on, so the two never look alike. Marks are
   lowercase words on a tint with no border. A lone tab's group header is just its host.
 - Section rules (`.section-head`) — **Duplicates** then **Everything else**, sentence case
-  like the Digest's sections, with a count note and a select action, no hairline. The
-  Duplicates head also carries **Dedup n** (default weight, `.section-dedup`) in the popup
-  whenever the headline leads with something else (`dedupInSection`), so a waiting digest
-  never puts Dedup more than one press away. The full view never shows it: its action bar's
-  Dedup is always visible, and two would compete. **Select n** stays beside it: it is how the
+  like the Digest's sections, no hairline. The Duplicates head carries **Dedup n** (default
+  weight, `.section-dedup`) in the full view always, and in the popup whenever the headline
+  leads with something else (`dedupInSection`). **Select n** appears beside it on hover or focus: it is how the
   extras get Devoured instead of closed. They exist because
   duplicate sets are lifted to the top of the queue as their own groups, and the list has to
   say where that section stops; the headers below it are hosts, not more duplicate sets.
@@ -228,13 +230,15 @@ takes the fill; in the full view Dedup is never filled.
   a `<wbr>` after each separator, never mid-word unless one segment is wider than the pane.
 - Settings — sections ordered by the task (where pages go, site rules, papers, the agent
   bridge, duplicates), each a heading over hairline-separated rows whose labels align with the
-  heading. Custom toggle `.switch`, `.radio-card` (selected = accent border + soft fill), text
+  heading. A label's explanation is an `.info-badge` beside it; only what is needed to fill the
+  field in stays visible. Custom toggle `.switch`, `.radio-card` (selected = accent border + soft fill), text
   `.field` (6px radius). No pills and no chips for state: a status is a `.status-line`, one
   sentence after a 7px dot (accent when live, `--danger` text and dot on a fault, hollow while
   waiting or off), and every fault sentence carries its remedy.
 - Agent bridge setup is an `ol.setup-steps`: numbered in hairline circles (token, save it
   where Gullet looks, add Gullet to your agent, check it connected), shown only while the
-  bridge is on. Port selection reuses `.radio-card`: **Automatic** is the recommended default;
+  bridge is on, in a `details` that starts folded when the bridge is already connected. The
+  status line sits above it, so it never folds away. Port selection reuses `.radio-card`: **Automatic** is the recommended default;
   **Fixed port** reveals the numeric field. Status names the endpoint it found (`Connected on
   port 20317`) and never turns a skipped foreign candidate into a blocking error. The status
   sentences are `src/bridge-setup.ts`, pure and unit-tested.
@@ -299,7 +303,7 @@ takes the fill; in the full view Dedup is never filled.
   and a `.quiet` Undo; the result is said there and in the toast, nowhere else. After Close
   the closed rows fold into one `.dk-fold` line that only offers to show them. A strip of
   fate bars under the provenance line jumps to each section. The popup announces a waiting
-  digest as its headline's action ("Review digest 13") until it is acted on (something
+  digest as its headline's action ("42 tabs. An agent has sorted 22." and **Review**) until it is acted on (something
   closed or moved to top).
 - Toast timer — `.toast-timer`, a 2px `currentColor` hairline at 35% that drains over the
   toast's life (`--toast-ms`), `aria-hidden`. It replaced a "8s" countdown that read as a
@@ -308,18 +312,20 @@ takes the fill; in the full view Dedup is never filled.
   material (`.u-glass` + `.u-glass-top` / `.u-glass-bottom`), in the **cockpit** the capsules
   inside it do (an all-round rim, since a detached object shows all four edges). Either way the bars dropped the `background: var(--paper)` and hairline
   borders they used to draw themselves.
-- Cockpit action bar — two floating capsules: `[Devour · Copy URLs · Dedup | Close]` and the
-  keyboard legend. Close sits inside the first behind an `.action-divider` so a destructive
-  control still reads as separate without being a third floating object, and it is last in
-  the DOM, where it belongs in the tab sequence. **`.action-bar` is `pointer-events: none` with its capsules `auto`** — it still
-  spans the full width while only two capsules are visible, and would otherwise swallow every
+- Selection bar — `[Devour · Copy URLs | Close]`, one floating capsule in the cockpit and the
+  footer in the popup, shown only with a selection or a Devour running (`showSelectionBar`), so
+  at rest the list has the full height. Close sits behind an `.action-divider` and is last in the
+  DOM. What needs no selection lives elsewhere: Dedup on the Duplicates head, Group in the
+  header. **`.action-bar` is `pointer-events: none` with its capsule `auto`** — it still
+  spans the full width while only the capsule is visible, and would otherwise swallow every
   click on the rows behind that empty space. Detaching chrome means its box stops matching
   what you can see of it, and anything else added there needs the same treatment.
 - `.queue` carries a `mask-image` fade at both ends. Detached chrome means content is visible
   above the header and below the actions, and a 12px band of a half-drawn row there reads as
   a rendering fault rather than as depth. The bottom fade spans the action bar itself, not
   just the gap beneath it: a 20px fade let row text show between and under the capsules.
-- Keyboard legend — the keys the pane answers, as `kbd` + word. The Tabs pane shows `b` only
+- Keyboard help (`.key-help`) — the keys the pane answers, as `kbd` + word, in a panel behind the
+  header's `?` (button or key; Escape or a click elsewhere closes it). The Tabs pane shows `b` only
   while the focused row is an X post.
 
 ## Motion

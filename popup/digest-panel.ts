@@ -65,7 +65,7 @@ import {
 import { receiptSegments, REOPEN_WINDOW_MS, type DigestReceipt } from "../src/digest-receipt.js";
 import { quoteRepeatsDescription, shortPublished } from "../src/page-facts.js";
 import { plural } from "./backlog.js";
-import { button, el } from "./dom.js";
+import { button, cssUrl, el } from "./dom.js";
 import {
   clockRange,
   createFocusClaim,
@@ -324,10 +324,6 @@ function shortLink(url: string): string {
 }
 
 /** A CSS `url()` for an image the extension recorded or the browser reported. */
-function cssUrl(url: string): string {
-  return `url("${url.replace(/["\\\n\r]/g, (c) => encodeURIComponent(c))}")`;
-}
-
 /**
  * The line a section head carries after an action: what happened, counted by
  * outcome, in the order a reader cares about.

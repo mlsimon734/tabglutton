@@ -83,7 +83,7 @@ export type NextAction =
   | { kind: "full-view"; label: string; title: string };
 
 export interface BacklogHeadline {
-  /** "805 tabs · 767 unloaded · 412 untouched in a month". */
+  /** "805 tabs · 767 unloaded · 412 untouched in a month", or what a waiting digest says. */
   counts: string;
   next: NextAction;
 }
@@ -112,6 +112,11 @@ export function backlogHeadline(
     const idle = tabIdleMs(tab, now);
     if (idle !== null && idle >= UNTOUCHED_MS) untouched++;
   }
+  if (digest) {
+    // The button beside it only has to say Review: this says what of.
+    const counts = `${plural(tabs.length, "tab")}. An agent has sorted ${digest.items}.`;
+    return { counts, next: nextAction(digest, dupCount, lastClose, now) };
+  }
   const parts = [plural(tabs.length, "tab")];
   if (unloaded > 0) parts.push(`${unloaded} unloaded`);
   if (untouched > 0) parts.push(`${untouched} untouched in a month`);
@@ -128,7 +133,7 @@ function nextAction(
     const track = digest.track > 0 ? `, ${digest.track} to track` : "";
     return {
       kind: "digest",
-      label: digest.openedAt === undefined ? "Review digest" : "Finish digest",
+      label: digest.openedAt === undefined ? "Review" : "Finish reviewing",
       count: digest.items,
       title:
         digest.openedAt === undefined

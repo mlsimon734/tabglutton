@@ -44,8 +44,14 @@
                 stroke-linecap="round"
               />
             </svg>
-            <input type="search" id="filter" placeholder="Filter URL or title" autocomplete="off" />
-            <kbd class="search-hint" aria-hidden="true">/</kbd>
+            <input
+              type="search"
+              id="filter"
+              placeholder="Filter URL or title"
+              title="Filter (/)"
+              aria-keyshortcuts="/"
+              autocomplete="off"
+            />
           </div>
 
           <!-- Tabglutton's own record of what it has clipped before. Never a
@@ -87,6 +93,56 @@
             Select all
           </button>
           <button
+            id="group-tabs"
+            type="button"
+            class="quiet"
+            title="Preview the tab groups your site rules would write into the tab strip"
+          >
+            Group
+          </button>
+          <div class="key-help-host">
+            <button
+              id="key-help-toggle"
+              type="button"
+              class="icon"
+              title="Keyboard shortcuts (?)"
+              aria-label="Keyboard shortcuts"
+              aria-keyshortcuts="?"
+              aria-expanded="false"
+              aria-controls="key-help"
+            >
+              ?
+            </button>
+            <div id="key-help" class="key-help" role="group" aria-label="Keyboard shortcuts" hidden>
+              <div class="kbd-legend kbd-legend-digest">
+                <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
+                <span class="kbd-hint"><kbd>1</kbd>–<kbd>5</kbd>or drag to move</span>
+                <span class="kbd-hint"><kbd>⇧</kbd><kbd>1</kbd>–<kbd>5</kbd>whole group</span>
+                <span class="kbd-hint"><kbd>e</kbd>edit line</span>
+                <span class="kbd-hint"><kbd>l</kbd>group by</span>
+                <span class="kbd-hint"><kbd>↵</kbd>show</span>
+                <span class="kbd-hint"><kbd>v</kbd>view</span>
+              </div>
+              <div class="kbd-legend kbd-legend-recent">
+                <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
+                <span class="kbd-hint"><kbd>↵</kbd>expand</span>
+                <span class="kbd-hint"><kbd>u</kbd>undo</span>
+                <span class="kbd-hint"><kbd>v</kbd>view</span>
+              </div>
+              <div class="kbd-legend kbd-legend-tabs">
+                <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
+                <span class="kbd-hint"><kbd>space</kbd>select</span>
+                <span class="kbd-hint"><kbd>↵</kbd>show</span>
+                <span class="kbd-hint"><kbd>d</kbd>devour</span>
+                <span class="kbd-hint"><kbd>x</kbd>close</span>
+                <span id="kbd-bookmark" class="kbd-hint" hidden><kbd>b</kbd>bookmark</span>
+                <span class="kbd-hint"><kbd>⇧</kbd><kbd>D</kbd>dedup</span>
+                <span class="kbd-hint"><kbd>/</kbd>filter</span>
+                <span class="kbd-hint"><kbd>v</kbd>view</span>
+              </div>
+            </div>
+          </div>
+          <button
             id="open-options"
             type="button"
             class="icon"
@@ -115,6 +171,7 @@
         <div id="empty" class="empty" hidden>
           <p id="empty-title">No tabs in scope.</p>
           <p id="empty-sub" class="muted"></p>
+          <button id="clear-filter" type="button" class="quiet" hidden>Clear filter</button>
         </div>
         <ul id="groups" aria-label="Tabs"></ul>
         <div id="digest" class="digest" hidden></div>
@@ -165,60 +222,18 @@
         <p id="group-preview-note" class="group-preview-note"></p>
       </section>
 
-      <footer class="action-bar">
+      <!-- Shown only with a selection: `showSelectionBar`. -->
+      <footer id="selection-bar" class="action-bar" hidden>
         <div class="action-cluster">
           <button id="clip-current" type="button" class="primary" disabled aria-keyshortcuts="d">
             <span class="primary-label">Devour</span>
             <span id="clip-count" class="count-badge" hidden>0</span>
           </button>
           <button id="copy-urls" type="button" disabled>Copy URLs</button>
-          <button
-            id="dedup"
-            type="button"
-            disabled
-            title="Close duplicate tabs, keeping one copy of each (⇧D)"
-            aria-keyshortcuts="Shift+D"
-          >
-            Dedup
-            <span id="dedup-count" class="count-badge" hidden>0</span>
-          </button>
-          <button
-            id="group-tabs"
-            type="button"
-            title="Preview the tab groups your site rules would write into the tab strip"
-          >
-            Group
-          </button>
           <span class="action-divider" aria-hidden="true"></span>
           <button id="close-selected" type="button" class="danger" disabled aria-keyshortcuts="x">
             Close
           </button>
-        </div>
-        <div class="kbd-legend kbd-legend-digest" aria-hidden="true">
-          <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
-          <span class="kbd-hint"><kbd>1</kbd>–<kbd>5</kbd>or drag to move</span>
-          <span class="kbd-hint"><kbd>⇧</kbd><kbd>1</kbd>–<kbd>5</kbd>whole group</span>
-          <span class="kbd-hint"><kbd>e</kbd>edit line</span>
-          <span class="kbd-hint"><kbd>l</kbd>group by</span>
-          <span class="kbd-hint"><kbd>↵</kbd>show</span>
-          <span class="kbd-hint"><kbd>v</kbd>view</span>
-        </div>
-        <div class="kbd-legend kbd-legend-recent" aria-hidden="true">
-          <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
-          <span class="kbd-hint"><kbd>↵</kbd>expand</span>
-          <span class="kbd-hint"><kbd>u</kbd>undo</span>
-          <span class="kbd-hint"><kbd>v</kbd>view</span>
-        </div>
-        <div class="kbd-legend kbd-legend-tabs" aria-hidden="true">
-          <span class="kbd-hint"><kbd>j</kbd><kbd>k</kbd>move</span>
-          <span class="kbd-hint"><kbd>space</kbd>select</span>
-          <span class="kbd-hint"><kbd>↵</kbd>show</span>
-          <span class="kbd-hint"><kbd>d</kbd>devour</span>
-          <span class="kbd-hint"><kbd>x</kbd>close</span>
-          <span id="kbd-bookmark" class="kbd-hint" hidden><kbd>b</kbd>bookmark</span>
-          <span class="kbd-hint"><kbd>⇧</kbd><kbd>D</kbd>dedup</span>
-          <span class="kbd-hint"><kbd>/</kbd>filter</span>
-          <span class="kbd-hint"><kbd>v</kbd>view</span>
         </div>
       </footer>
     </div>

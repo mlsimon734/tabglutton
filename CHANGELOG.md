@@ -2,6 +2,37 @@
 
 All notable changes to Tabglutton are documented here.
 
+## [0.6.2](https://github.com/mlsimon734/tabglutton/compare/v0.6.1...v0.6.2) (unreleased)
+
+Quieter screens. Controls that had nothing to act on are out of the way until they do. What the
+buttons and keys do is unchanged, and so are the bridge protocol and the manifest's permissions.
+
+### Changes
+
+- **Tab rows are one line: the icon and the title.** The checkbox, address, age and a group's
+  Select show when you point at a row or reach it with the keyboard. Every checkbox shows once
+  something is selected, and a touch screen always shows everything.
+- **The bar of actions appears with a selection.** Devour, Copy URLs and Close are hidden until you
+  select a tab. In the full view, Dedup is now on the Duplicates heading and Group is in the header.
+- **The full view's key hints are behind `?`,** the button or the key. They now also open in narrow
+  windows, which never showed them.
+- **The popup says what a waiting digest is in a sentence:** "42 tabs. An agent has sorted 22.",
+  with Review beside it.
+- **Settings says less.** Explanations are behind an info icon beside each label, and the bridge's
+  setup steps start folded when it is already connected. Its status is above them.
+
+- **Recent shows each site's own icon** beside the pages it lists, where it used to show the site's
+  first letter. The icons are kept on your computer for about a week, starting with tabs closed
+  after this update, and never for private tabs.
+
+### Fixes
+
+- The full view's action bar no longer runs off both sides of a window about 1040px wide.
+- The view switch and search box stay put when Digest appears or you select a tab.
+- The full view no longer lists or counts its own tab.
+- "No matches" in the full view has a Clear filter button, as the popup does.
+- The pointer stays an arrow over the Tabglutton name.
+
 ## [0.6.1](https://github.com/mlsimon734/tabglutton/compare/v0.6.0...v0.6.1) (2026-12-26)
 
 Digests no longer assume you use Readwise or Obsidian, and if you do use Readwise, they can save
