@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tabglutton",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Devour a sprawling tab list: close duplicates, or save pages as Markdown, in Obsidian or a folder, and close them.",
   "browser_specific_settings": {
     "gecko": {

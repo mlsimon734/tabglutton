@@ -35,7 +35,7 @@ The fate built on these is still **digest**, widened from a verdict per tab to a
 The extension inventories, wakes, reads, applies fates, and keeps the undo log; the agent the
 user already runs reads and proposes. Tabglutton is the browser-side half of that loop.
 
-## Where it stands (0.6.0)
+## Where it stands (0.6.1)
 
 | Release | Shipped                                                                                                                                                                                                                                                                                                                                                         |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -46,6 +46,7 @@ user already runs reads and proposes. Tabglutton is the browser-side half of tha
 | 0.5.4   | Off this path: bookmarking X posts from the full view, which closes the post's tab once X confirms.                                                                                                                                                                                                                                                             |
 | 0.5.5   | Bets 2–6 and the skill half of bet 1 (below), ahead of the experiments that were to gate them. Five fates with routes written by Gullet; review by verdict, site or topic; every close in the undo log and a Recent view; `dupOf`, `domain`, `openedAt` / `openedFrom` in `tabs_list`; `/digest` rewritten and installed by a plugin for Claude Code and Codex. |
 | 0.6.0   | Note and Track lines are edited in the Digest panel and written only once the user approves them. Rows are dragged between sections. `tab_read` waits for slow and unrendered pages.                                                                                                                                                                            |
+| 0.6.1   | Digests need neither Obsidian nor Readwise: Read goes to a note, to an app the agent saves to, or straight to Readwise through Gullet, behind one interface for save services. Gullet no longer loads the project's `.env` or `bunfig.toml`.                                                                                                                    |
 
 Not built: the fate ledger beyond its undo-log slice (#80), sittings as a unit the extension
 offers (#81; the provenance they need is recorded), the mailbox (#82). Order by priority
@@ -231,6 +232,7 @@ below bumps `BRIDGE_PROTO`.
 | **0.5.2** | As merged: receipts, Zotero local API, Zen dedup.                                                                     |
 | **0.5.5** | As built on the omnibus branch: bets 2–6 and the skill half of bet 1 (0.5.3 and 0.5.4 shipped other work).            |
 | **0.6.0** | Lines the user edits and approves, dragging between sections, and steadier page reads.                                |
+| **0.6.1** | Reading goes to a note, a named app, or straight to Readwise; digests without a vault; a Gullet security fix.         |
 | **next**  | Round three and provenance survival, run against real use of 0.5.5 rather than ahead of it, and read against the bar. |
 | **later** | The fate ledger and mailbox only as far as receipts say.                                                              |
 
