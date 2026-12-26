@@ -2,7 +2,7 @@
 
 All notable changes to Tabglutton are documented here.
 
-## [0.6.1](https://github.com/mlsimon734/tabglutton/compare/v0.6.0...v0.6.1) (unreleased)
+## [0.6.1](https://github.com/mlsimon734/tabglutton/compare/v0.6.0...v0.6.1) (2026-12-26)
 
 Digests no longer assume you use Readwise or Obsidian, and if you do use Readwise, they can save
 to it directly. Update both the extension and Gullet to get everything here. If only one is

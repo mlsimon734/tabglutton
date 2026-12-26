@@ -68,9 +68,8 @@ These bind every release, not just the first one.
 
 ## 2. Shared listing copy
 
-> **Re-upload with 0.6.0.** The digest paragraph under AGENT BRIDGE changed: Track and Note
-> lines can be edited, and are written only once the user approves them. Paste the full
-> description into both stores when 0.6.0 goes out.
+> **Re-upload with 0.6.1.** The short and full descriptions changed: Obsidian and Readwise are now
+> examples, not requirements. Paste both into each store when 0.6.1 goes out.
 
 ### Name
 

@@ -1,6 +1,6 @@
 {
   "name": "tabglutton",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "description": "Devour duplicate tabs and save the keepers as Markdown, in Obsidian or a folder. For Zen Browser and Firefox.",
   "type": "module",
