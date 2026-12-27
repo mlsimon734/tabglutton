@@ -752,9 +752,11 @@ white paper and they vanish. `shoot-light.ts` flips every content tab to light a
 first, so the light variants are fetched; it asserts zero tabs still report a dark-variant
 favicon before capturing.
 
-Optional but high-value for the launch posts, not the stores: a ~20s screen recording of
-the full view emptying a real backlog (filter → select → Devour → notes landing in Obsidian
-→ Undo). The README already has a slot reserved for it at `docs/media/demo.gif`.
+**The demo recording.** `docs/media/demo.gif` (960px, 10 fps, 25 s) is the middle of a longer
+captioned video: the built extension in Firefox, under Xvfb, on invented `.example` pages, with
+an agent's own report replayed through Gullet so that retakes match. Say so wherever it is
+posted. `demo-still.png` stands in for it under reduced motion. Replace both when the Digest
+panel changes visibly, and keep the GIF under GitHub's 10 MB.
 
 ---
 
