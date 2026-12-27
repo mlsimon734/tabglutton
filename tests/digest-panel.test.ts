@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { DigestItemView } from "../src/digest.js";
+import { digestEnding, digestForecast, type DigestItemView } from "../src/digest.js";
 import {
   actLabel,
   actionSummary,
+  endingText,
+  forecastText,
   linesProblem,
   provenance,
+  reopenedAll,
   routeLabel,
   rowStatus,
   sectionNote,
@@ -192,6 +195,20 @@ describe("section notes count what the gate holds open", () => {
     );
   });
 
+  test("an Undo takes back the count, once nothing it closed is still closed", () => {
+    const record = {
+      startedAt: 0,
+      outcomes: [
+        { index: 0, outcome: "closed" as const },
+        { index: 1, outcome: "pinned" as const },
+      ],
+    };
+    expect(reopenedAll(record, [row({ index: 0, locked: true })])).toBe(false);
+    expect(reopenedAll(record, [row({ index: 0 }), row({ index: 1 })])).toBe(true);
+    // Nothing was closed, so why it was not is still worth saying.
+    expect(reopenedAll({ ...record, outcomes: [record.outcomes[1]!] }, [row({})])).toBe(false);
+  });
+
   test("the button says what the press does, and the toast what it could not write", () => {
     expect(actLabel("close", 3, 3)).toBe("Write and close");
     expect(actLabel("top", 2, 1)).toBe("Write and move to top");
@@ -205,11 +222,61 @@ describe("section notes count what the gate holds open", () => {
   });
 });
 
+describe("Approve says what it will do, and the end what it did", () => {
+  const pending = { text: "r", yours: false, topic: "T", topicYours: false, pending: true };
+  const close = { fate: "close" as const, effectiveFate: "close" as const };
+
+  test("the forecast counts lines, saves, closes and what stays", () => {
+    const rows = [
+      row({ line: pending, gate: "no-line" }),
+      row({ ...close }),
+      row({ ...close, pinned: true }),
+      row({ fate: "track", effectiveFate: "track", outcome: "moved" }),
+      row({ fate: "could-not-read", effectiveFate: "could-not-read" }),
+      row({ ...close, live: "gone", locked: true, outcome: "closed" }),
+    ];
+    const forecast = digestForecast(rows);
+    expect(forecast).toEqual({ presses: 2, writes: 1, saves: 0, closes: 2, stays: 3 });
+    expect(forecastText(forecast)).toBe("Write 1 line, close 2 tabs, keep 3 open");
+    expect(forecastText({ presses: 1, writes: 0, saves: 2, closes: 0, stays: 0 })).toBe(
+      "Save 2 pages",
+    );
+  });
+
+  test("the end names the notes, and only what went wrong needs another look", () => {
+    const wrote = (file: string) => ({ state: "written" as const, file, at: 1 });
+    const rows = [
+      row({ route: wrote("Routes/Zine ideas.md"), live: "gone", outcome: "closed" }),
+      row({ route: wrote("Routes/Zine ideas.md"), live: "gone", outcome: "closed" }),
+      row({ route: wrote("Routes/Baking.md"), live: "gone", outcome: "closed" }),
+      row({ fate: "track", effectiveFate: "track", route: wrote("Routes/Tracker.md") }),
+    ];
+    expect(endingText(digestEnding(rows))).toEqual({
+      title: "Done.",
+      lines: [
+        "3 tabs closed, 1 still open.",
+        "4 lines are in your notes: Zine ideas, Baking and Tracker.",
+      ],
+    });
+    const failed = row({
+      line: pending,
+      gate: "line-failed",
+      route: { state: "failed", reason: "offline", at: 1 },
+    });
+    expect(endingText(digestEnding([...rows, failed]))).toMatchObject({
+      title: "Nearly done.",
+      problem: "1 row needs another look: Gullet is not running.",
+    });
+  });
+});
+
 test("the head's badge keeps the reporter self-reported and the verdicts a claim", () => {
   const text = provenance({
     reporter: { client: "claude-code", clientVersion: "2.1.0", gullet: "0.6.0" },
     mirror: { state: "written", file: "Digests/n.md", at: 1 },
+    sitting: { sources: ["www.x.com", "news.test"] },
   });
+  expect(text).toStartWith("From x.com, news.test. ");
   expect(text).toContain("claude-code 2.1.0 (self-reported) via Gullet 0.6.0");
   expect(text).toContain("check a verdict before trusting it");
   expect(text).toContain("Digests/n.md");

@@ -19,19 +19,25 @@ import {
   type UndoCloseResult,
 } from "./bridge-protocol.js";
 import {
+  agentLineText,
   buildDigestView,
   effectiveFate,
   lineToRemove,
   lineToWrite,
   planDigestAction,
+  pressable,
   recheckTarget,
+  reopened,
   sectionAction,
   summarizeDigest,
+  takenRows,
+  undoableSteps,
   wantedLine,
   withClose,
   withLineResults,
   withLinesTried,
   withoutLineFailure,
+  type DigestActionRecord,
   type DigestItemOutcome,
   type DigestRecord,
   type DigestSummary,
@@ -64,7 +70,11 @@ export type DigestSetFateMessage = {
 };
 /** Run a section's button: the section is named by its fate, and the fate decides the action. */
 export type DigestActMessage = { type: "digest-act"; digestId: string; fate: DigestFate };
+/** Run every section's button in one press, its closes as one batch. */
+export type DigestApproveMessage = { type: "digest-approve"; digestId: string };
 export type DigestUndoMessage = { type: "digest-undo"; digestId: string };
+/** Take back everything the digest closed and moved. Lines already written stay. */
+export type DigestUndoAllMessage = { type: "digest-undo-all"; digestId: string };
 /** Put the latest Move to top's tabs back where they were. */
 export type DigestUndoMoveMessage = { type: "digest-undo-move"; digestId: string };
 /** Change a row's line. A field left out stays as it is; null returns it to the agent's. */
@@ -88,9 +98,11 @@ export type DigestMessage =
   | DigestSeenMessage
   | DigestSetFateMessage
   | DigestActMessage
+  | DigestApproveMessage
   | DigestEditLineMessage
   | DigestRemoveLineMessage
   | DigestUndoMessage
+  | DigestUndoAllMessage
   | DigestUndoMoveMessage
   | DigestShowMessage;
 
@@ -164,6 +176,11 @@ export interface DigestActionDeps {
   openUrl: (url: string) => Promise<void>;
 }
 
+/** The sections with a button, which Approve runs together. */
+const ACTING_FATES = DIGEST_FATES.filter((fate) => sectionAction(fate) !== null);
+
+type Outcome = DigestActionRecord["outcomes"][number];
+
 export function isDigestMutation(type: string): boolean {
   return type !== "get-digests" && type.startsWith("digest-");
 }
@@ -172,6 +189,12 @@ export class DigestActions {
   private readonly deps: DigestActionDeps;
   /** One request for lines at a time, each planned from the record the last one left. */
   private readonly lineQueue = createTaskQueue();
+  /**
+   * One press or Undo at a time. A second Approve, from a reloaded page or another
+   * window, would otherwise record the tabs the first is still closing, and Undo
+   * would open each of them twice.
+   */
+  private readonly tabQueue = createTaskQueue();
 
   constructor(deps: DigestActionDeps) {
     this.deps = deps;
@@ -187,14 +210,18 @@ export class DigestActions {
         return this.setFate(msg);
       case "digest-act":
         return this.act(msg.digestId, msg.fate);
+      case "digest-approve":
+        return this.approve(msg.digestId);
       case "digest-edit-line":
         return this.editLine(msg);
       case "digest-remove-line":
         return this.removeLine(msg.digestId, msg.index);
       case "digest-undo":
-        return this.undo(msg.digestId);
+        return this.tabQueue(() => this.undo(msg.digestId));
+      case "digest-undo-all":
+        return this.tabQueue(() => this.undoAll(msg.digestId));
       case "digest-undo-move":
-        return this.undoMove(msg.digestId);
+        return this.tabQueue(() => this.undoMove(msg.digestId));
       case "digest-show":
         return this.show(msg.digestId, msg.index);
     }
@@ -264,7 +291,7 @@ export class DigestActions {
         moved += 1;
         return withoutLineFailure(next);
       });
-      return moved === 0 ? null : { ...current, items };
+      return moved === 0 ? null : { ...reopened(current), items };
     });
     if (updated === null) return refused;
     if (moved > 0) void this.changeLines(record.id, [...wanted], lineToRemove).catch(() => {});
@@ -274,13 +301,14 @@ export class DigestActions {
   /**
    * Bring some rows' lines to where they belong: `plan` says what each needs,
    * asked inside the queue so it never works from a record another request has
-   * since changed. Answers null when no row needed anything.
+   * since changed. Answers null when no row needed anything. `landed`: the rows
+   * whose line is where it should be.
    */
   private changeLines(
     id: string,
     indexes: readonly number[],
     plan: typeof lineToWrite,
-  ): Promise<DigestLinesDone | null> {
+  ): Promise<(DigestLinesDone & { landed: DigestLineResult[] }) | null> {
     return this.lineQueue(async () => {
       const service = this.deps.readingService();
       const savesToApp = (c: DigestLineChange): boolean =>
@@ -305,10 +333,11 @@ export class DigestActions {
         : changes.map(({ index }) => ({ index, state: "failed", reason: answer.reason }));
       await updateDigest(id, (current) => withLineResults(current, changes, results, Date.now()));
       announceDigestsChanged();
-      const written = results.filter((r) => r.state === "written" || r.state === "saved").length;
+      const landed = results.filter((r) => r.state === "written" || r.state === "saved");
       const failed = results.find((r) => r.state === "failed");
       return {
-        written,
+        landed,
+        written: landed.length,
         ...(service && changes.some(savesToApp) ? { service } : {}),
         failed: changes.length - results.filter((r) => r.state !== "failed").length,
         ...(failed ? { reason: failed.reason } : {}),
@@ -329,7 +358,7 @@ export class DigestActions {
       if (text !== null && text.length > DIGEST_LIMITS.reason) {
         return { ok: false, error: `The line can be at most ${DIGEST_LIMITS.reason} characters.` };
       }
-      change.text = text || null;
+      change.text = text;
     }
     if (msg.topic !== undefined) {
       const topic = typeof msg.topic === "string" ? msg.topic.trim() : null;
@@ -344,7 +373,8 @@ export class DigestActions {
         const next: DigestUserLine = { ...userLine };
         if (change.text !== undefined) {
           delete next.text;
-          if (change.text !== null && change.text !== item.reason) next.text = change.text;
+          const agents = agentLineText(item);
+          if (change.text !== null && change.text !== agents) next.text = change.text;
         }
         if (change.topic !== undefined) {
           delete next.topic;
@@ -354,7 +384,7 @@ export class DigestActions {
         const edited = Object.keys(next).length > 0 ? { ...rest, userLine: next } : rest;
         return withoutLineFailure(edited);
       });
-      return { ...current, items };
+      return { ...reopened(current), items };
     });
     return updated ? { ok: true } : gone;
   }
@@ -364,95 +394,180 @@ export class DigestActions {
     return { ok: done !== null && done.failed === 0 };
   }
 
+  /** One section's button. */
   async act(id: string, fate: DigestFate): Promise<DigestActResponse> {
-    const action = (DIGEST_FATES as readonly string[]).includes(fate) ? sectionAction(fate) : null;
-    if (action === null) return { ok: false, error: "That section has no action." };
-    const lines = await this.writeSection(id, fate);
+    const known = (DIGEST_FATES as readonly string[]).includes(fate);
+    if (!known || sectionAction(fate) === null) {
+      return { ok: false, error: "That section has no action." };
+    }
+    return this.tabQueue(() => this.run(id, [fate]));
+  }
+
+  /** Every section's button in one press: all the lines, one close batch, then the moves. */
+  async approve(id: string): Promise<DigestActResponse> {
+    return this.tabQueue(() => this.run(id, ACTING_FATES));
+  }
+
+  private async run(id: string, fates: readonly DigestFate[]): Promise<DigestActResponse> {
+    const { lines, wrote } = await this.writeSections(id, fates);
     // Read after the lines were written: the gate closes a row on what is now on
     // the record, so a line that failed, or was edited meanwhile, holds its tab.
     const record = await this.find(id);
     if (!record) return { ok: false, error: "That digest is no longer stored." };
-    const wrote = lines?.written ? { [lines.service ? "saved" : "wrote"]: lines.written } : {};
     const opts = this.deps.opts();
     const live = await this.deps.liveTabs();
-    const plan = planDigestAction(record, fate, live, opts, this.deps.readingApp());
 
     // The last look, immediately before acting: anything that navigated, got
     // pinned, or became active since the plan is left alone and says why.
-    const outcomes = [...plan.skipped];
-    const targets = [];
-    for (const target of plan.targets) {
-      const refused = recheckTarget(target, await this.deps.getTab(target.tabId), action, opts);
-      if (refused) outcomes.push({ index: target.index, outcome: refused });
-      else targets.push(target);
+    const outcomes = new Map<DigestFate, Outcome[]>();
+    let targets: Array<DigestTarget & { fate: DigestFate }> = [];
+    // Tabs already at the top stay as they are, and stay undoable.
+    const moved = record.top?.undoneAt === undefined ? record.top : undefined;
+    const atTop = new Set(moved?.outcomes.filter((o) => o.outcome === "moved").map((o) => o.index));
+    // A row an earlier press closed is done, and keeps that as its outcome.
+    const taken = takenRows(record);
+    for (const fate of fates) {
+      const action = sectionAction(fate);
+      if (action === null) continue;
+      const plan = planDigestAction(record, fate, live, opts, this.deps.readingApp());
+      const said: Outcome[] = plan.skipped.filter((o) => !taken.has(o.index));
+      for (const target of plan.targets) {
+        if (taken.has(target.index) || (action === "top" && atTop.has(target.index))) continue;
+        const refused = recheckTarget(target, await this.deps.getTab(target.tabId), action, opts);
+        if (refused) said.push({ index: target.index, outcome: refused });
+        else targets.push({ ...target, fate });
+      }
+      outcomes.set(fate, said);
     }
 
     const startedAt = Date.now();
     let done = 0;
     let batchId: string | undefined;
-    let from: TabPosition[] = [];
-
-    if (action === "top") {
-      const moved = await this.moveToTop(targets);
-      outcomes.push(...moved.outcomes);
-      done = moved.outcomes.filter((o) => o.outcome === "moved").length;
-      from = moved.from;
-    } else if (targets.length > 0) {
+    const closes = (t: { fate: DigestFate }): boolean => sectionAction(t.fate) === "close";
+    if (targets.length > 0) {
       // Intent first. If the write after the close is lost, the panel finds the
       // batch again from this `startedAt` and the undo log (`findCloseBatch`);
-      // if this write fails, nothing has been closed yet.
-      const intent = await updateDigest(record.id, (current) =>
-        withClose(current, { startedAt, fate, outcomes: [] }),
-      );
+      // if this write fails, nothing has been closed yet. The same write is the
+      // last chance to see a row the user moved while its tab was being checked.
+      const planned = targets;
+      const intent = await updateDigest(record.id, (current) => {
+        targets = planned.filter((t) => {
+          const item = current.items[t.index];
+          return item !== undefined && effectiveFate(item) === t.fate;
+        });
+        return [...new Set(targets.filter(closes).map((t) => t.fate))].reduce(
+          (next, fate) => withClose(next, { startedAt, fate, outcomes: [] }),
+          current,
+        );
+      });
       if (!intent) return { ok: false, error: "That digest is no longer stored." };
-      const ids = targets.map((t) => t.tabId);
+    }
+    const closing = targets.filter(closes);
+    if (closing.length > 0) {
+      const ids = closing.map((t) => t.tabId);
       const result = await this.deps.closeTabs(ids, record.id);
       if (result.batchId !== null) batchId = result.batchId;
       const missing = new Set(result.missing);
       const open = new Set([...result.skipped, ...result.refused]);
-      for (const t of targets) {
+      for (const t of closing) {
         const outcome = missing.has(t.tabId) ? "gone" : open.has(t.tabId) ? "failed" : "closed";
-        outcomes.push({ index: t.index, outcome });
+        outcomes.get(t.fate)?.push({ index: t.index, outcome });
       }
-      done = result.closed;
+      done += result.closed;
+    }
+    // After the close, so the places Undo puts these back to are the ones the
+    // close left, and undoing the two in reverse order restores both.
+    const rising = targets.filter((t) => sectionAction(t.fate) === "top");
+    let from: TabPosition[] = [];
+    if (rising.length > 0) {
+      const top = await this.moveToTop(rising);
+      outcomes.get("track")?.push(...top.outcomes);
+      done += top.outcomes.filter((o) => o.outcome === "moved").length;
+      from = top.from;
     }
 
-    outcomes.sort((a, b) => a.index - b.index);
-    const entry = { startedAt, at: Date.now(), ...wrote, outcomes };
+    const at = Date.now();
+    const entries: DigestActionRecord[] = [];
+    for (const [fate, said] of outcomes) {
+      said.sort((a, b) => a.index - b.index);
+      // Approve has nothing to record for a section with no rows.
+      if (fates.length > 1 && said.length === 0 && !wrote.has(fate)) continue;
+      entries.push({ startedAt, at, fate, ...wrote.get(fate), outcomes: said });
+    }
     // A lost close record is recoverable: the undo log still holds the batch.
     await updateDigest(record.id, (current) =>
-      action === "top"
-        ? { ...current, top: { ...entry, from } }
-        : withClose(current, { ...entry, fate, ...(batchId ? { batchId } : {}) }),
+      entries.reduce((next, { fate, ...entry }) => {
+        if (fate !== "track") {
+          const took = entry.outcomes.some((o) => o.outcome === "closed");
+          return withClose(next, { ...entry, fate, ...(batchId && took ? { batchId } : {}) });
+        }
+        const kept = moved?.outcomes.filter((o) => atTop.has(o.index)) ?? [];
+        const all = [...kept, ...entry.outcomes].sort((a, b) => a.index - b.index);
+        return {
+          ...next,
+          top: { ...entry, outcomes: all, from: [...(moved?.from ?? []), ...from] },
+        };
+      }, current),
     ).catch((err) =>
       console.warn("[tabglutton] digest: could not record an action", String(err?.name ?? "")),
+    );
+    await this.finish(record.id, fates.length > 1 && (done > 0 || wrote.size > 0)).catch((err) =>
+      console.warn("[tabglutton] digest: could not end a sitting", String(err?.name ?? "")),
     );
     announceDigestsChanged();
     return {
       ok: true,
       done,
       ...(lines ? { lines } : {}),
-      outcomes,
+      outcomes: [...outcomes.values()].flat().sort((a, b) => a.index - b.index),
     };
+  }
+
+  /** End the sitting: on the user's Approve, or once no section's button has anything left. */
+  private async finish(id: string, approved: boolean): Promise<void> {
+    const record = await this.find(id);
+    if (!record || (!approved && (await this.view(record)).items.some(pressable))) return;
+    await updateDigest(id, (current) => ({ ...current, finishedAt: Date.now() }));
   }
 
   /**
    * The press on a section is the approval of its lines. Every row there gets
    * one, whether or not its tab is still open; a row a close already took had
-   * its say.
+   * its say. `wrote` is what landed, by section.
    */
-  private async writeSection(id: string, fate: DigestFate): Promise<DigestLinesDone | null> {
+  private async writeSections(
+    id: string,
+    fates: readonly DigestFate[],
+  ): Promise<{
+    lines: DigestLinesDone | null;
+    wrote: Map<DigestFate, Pick<DigestActionRecord, "wrote" | "saved">>;
+  }> {
+    const wrote = new Map<DigestFate, Pick<DigestActionRecord, "wrote" | "saved">>();
     const record = await this.find(id);
-    if (!record) return null;
+    if (!record) return { lines: null, wrote };
     const { items } = await this.view(record);
-    const due = items.filter((i) => i.effectiveFate === fate && i.line?.pending && !i.locked);
-    if (due.length === 0) return null;
-    return this.changeLines(
-      id,
-      due.map((i) => i.index),
-      // Approved as it read in this section: a row moved since is not written.
-      (item, index) => (effectiveFate(item) === fate ? lineToWrite(item, index) : null),
+    const due = items.filter(
+      (i) => fates.includes(i.effectiveFate) && i.line?.pending && !i.locked,
     );
+    if (due.length === 0) return { lines: null, wrote };
+    const fateOf = new Map(due.map((i) => [i.index, i.effectiveFate] as const));
+    const done = await this.changeLines(
+      id,
+      [...fateOf.keys()],
+      // Approved as it read in this section: a row moved since is not written.
+      (item, index) =>
+        effectiveFate(item) === fateOf.get(index) ? lineToWrite(item, index) : null,
+    );
+    if (!done) return { lines: null, wrote };
+    const { landed, ...lines } = done;
+    for (const { index, state } of landed) {
+      const fate = fateOf.get(index);
+      if (!fate) continue;
+      const key = state === "saved" ? "saved" : "wrote";
+      const so = wrote.get(fate) ?? {};
+      wrote.set(fate, { ...so, [key]: (so[key] ?? 0) + 1 });
+    }
+    return { lines, wrote };
   }
 
   /**
@@ -461,7 +576,7 @@ export class DigestActions {
    * the engine really put at the top count as `moved` and are recorded for Undo.
    */
   private async moveToTop(targets: DigestTarget[]): Promise<{
-    outcomes: Array<{ index: number; outcome: DigestItemOutcome }>;
+    outcomes: Outcome[];
     from: TabPosition[];
   }> {
     const byWindow = new Map<number, DigestTarget[]>();
@@ -470,7 +585,7 @@ export class DigestActions {
       if (list) list.push(t);
       else byWindow.set(t.windowId, [t]);
     }
-    const outcomes: Array<{ index: number; outcome: DigestItemOutcome }> = [];
+    const outcomes: Outcome[] = [];
     const from: TabPosition[] = [];
     for (const [windowId, list] of byWindow) {
       let landed = new Set<number>();
@@ -506,7 +621,7 @@ export class DigestActions {
         return null;
       }
       claimed = true;
-      return { ...current, top: { ...current.top, undoneAt: Date.now() } };
+      return { ...reopened(current), top: { ...current.top, undoneAt: Date.now() } };
     });
     if (!claimed) return { ok: false, restored: 0, skipped: 0 };
     const res = await this.deps.restoreOrder(top.from);
@@ -526,6 +641,26 @@ export class DigestActions {
     if (!result) return { ok: false, restored: 0, failed: 0 };
     announceDigestsChanged();
     return { ok: true, restored: result.restored, failed: result.failed };
+  }
+
+  /** The bar's and the end screen's Undo: everything the digest did to the tabs. */
+  private async undoAll(
+    id: string,
+  ): Promise<{ ok: boolean; restored: number; failed: number; moved: number }> {
+    const record = await this.find(id);
+    const sum = { restored: 0, failed: 0, moved: 0 };
+    for (const step of record ? undoableSteps(record, await this.deps.readUndoLog()) : []) {
+      if (step === "move") {
+        sum.moved = (await this.undoMove(id)).restored;
+        continue;
+      }
+      const result = await this.deps.undoClose(step);
+      sum.restored += result?.restored ?? 0;
+      sum.failed += result?.failed ?? 0;
+    }
+    if (sum.restored + sum.moved > 0) await updateDigest(id, reopened);
+    announceDigestsChanged();
+    return { ok: sum.restored + sum.moved + sum.failed > 0, ...sum };
   }
 
   /**

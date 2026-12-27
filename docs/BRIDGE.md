@@ -588,15 +588,18 @@ relayed by a model that read untrusted pages, so the parser refuses over-long fi
 than truncating them, collapses every newline, and strips control and bidi characters; the
 panel renders it through `textContent` only; and receiving a report stores it and does
 nothing else. The panel's actions re-resolve each item at click time: an item acts on a tab
-only when the tab's id and committed URL still agree, or when the URL names exactly one tab
-in the same window and privacy context — otherwise it is refused as ambiguous, never picked
-by recency. **Move to top** (Track) moves those tabs to the head of each tab's own window,
+only when the tab's id and committed URL still agree, or when the same window and privacy
+context hold exactly as many unclaimed tabs on the URL as there are items still looking for
+one — otherwise it is refused as ambiguous, never picked by recency. **Move to top** (Track) moves those tabs to the head of each tab's own window,
 after the pinned tabs, and records where each came from for its Undo (pinned and hidden
 tabs excluded; nothing is grouped); **Close** (Read, Note, Close) goes through the same
 closer `tabs_close` uses (`src/tab-close.ts`) as one batch recorded under the digest's id and
 the section's fate (pinned and active tabs excluded), and the panel's Undo is read from the
-undo log by batch id. A press on Track, Note, or Read when the reading list is a note, first sends that section's lines to Gullet
-(`digest_lines`). The route gate (`routeGate`, `src/digest.ts`) holds a Note row open until
+undo log by batch id. **Approve** does every section in one press: one `digest_lines` request,
+one close batch, then the moves. A press on Track, Note, or Read when the reading list is a note, first sends that section's lines to Gullet
+(`digest_lines`); a line whose `reason` is empty is written as the link alone.
+A Gullet too old for a Read row's line refuses the whole request, so the others are sent again
+without it and only the Read rows report `outdated`. The route gate (`routeGate`, `src/digest.ts`) holds a Note row open until
 Gullet reports its line written as it now reads. A Read row is held the same way, or, when the
 reading list is an app, until the agent gives `savedTo`. No
 `BRIDGE_PROTO` bump: Gullet refuses a report with `unsupported` before sending it to an

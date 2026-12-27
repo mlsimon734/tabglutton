@@ -70,10 +70,13 @@ body.cockpit {
   padding: 0 var(--edge) var(--space-4);
 }
 
-/* With no capsule to hold, it gives the list its height back. A document view
-   hides every one of them. */
+/* With no capsule to hold, it gives the list its height back. The Digest keeps
+   only its own, and Recent has none. */
 .chrome-bottom:not(:has(> :not([hidden]))),
-body.doc-mode .chrome-bottom {
+body.recent-mode .chrome-bottom,
+body.digest-mode .chrome-bottom:has(> #digest-bar[hidden]),
+body.digest-mode .chrome-bottom > :not(#digest-bar),
+body:not(.digest-mode) #digest-bar {
   display: none;
 }
 
@@ -817,7 +820,7 @@ body.inspecting .inspector {
 
 /* Digest mode swaps the queue for the agent's report. Everything that acts on a
    queue selection goes, and so does the inspector: the digest is one document,
-   read top to bottom, with an action per verdict section. */
+   read top to bottom, with one Approve in the bar. */
 .kbd-legend-digest,
 .kbd-legend-recent {
   display: none;
@@ -1030,7 +1033,13 @@ body.digest-mode .queue {
 
 @container digest (min-width: 880px) {
   .desk {
-    grid-template-columns: minmax(0, 1fr) minmax(330px, 26.5rem);
+    grid-template: auto 1fr / minmax(0, 1fr) minmax(330px, 26.5rem);
+  }
+
+  /* Beside the title as well as the list: under it, the pane's own buttons
+     would start out behind the bar. */
+  .desk-pane {
+    grid-area: 1 / 2 / span 2;
   }
 
   .dk-row .dk-agent,
@@ -1087,6 +1096,80 @@ body.digest-mode .queue {
   overflow: hidden;
   text-overflow: ellipsis;
   transition: opacity var(--duration-fast) var(--easing);
+}
+
+/* A section's own button is there for settling it ahead of the rest. */
+.digest-act {
+  padding: 4px 10px;
+  font-size: var(--fs-small);
+}
+
+@media (hover: hover) {
+  .digest-act {
+    opacity: 0;
+    transition: opacity var(--duration-fast) var(--easing);
+  }
+
+  .digest-section:is(:hover, :focus-within) .digest-act {
+    opacity: 1;
+  }
+}
+
+/* ---- Approve, in the floating bar, and what the list gives way to ---- */
+
+.digest-forecast {
+  padding-inline: var(--space-2) var(--space-1);
+  font-size: var(--fs-body);
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.digest-end {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: clamp(48px, 18vh, 200px) var(--space-4) var(--space-6);
+  text-align: center;
+  font-size: var(--fs-lead);
+  color: var(--ink-soft);
+  animation: digest-end-in 320ms var(--easing);
+}
+
+@keyframes digest-end-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.digest-end p {
+  max-width: 34rem;
+  margin: 0;
+  line-height: 1.55;
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+}
+
+.digest-end-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-hero);
+  font-weight: 600;
+  letter-spacing: var(--track-hero);
+  color: var(--ink);
+  outline: none;
+}
+
+.digest-end .digest-end-problem {
+  color: var(--danger);
+}
+
+.digest-end-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
 }
 
 .section-acts {
@@ -1190,11 +1273,28 @@ button.group-move-btn {
   padding-block: 9px;
 }
 
-/* Close and Leave open: favicon, one line. */
+/* Close and Leave open: favicon, one line of title and site, and the reason
+   beside it in a column of its own, so the reasons read down the list. */
 .dk-row.is-brief {
-  grid-template-columns: 18px minmax(0, 1fr) auto;
+  grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1.3fr) auto;
   align-items: center;
   padding-block: 7px;
+}
+
+/* The reason is what a close is decided on, so it has the wider half. */
+.dk-row.is-brief > .dk-say {
+  max-width: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Site beside title and reason cuts all three short. It shows on the row in
+   hand, as a tab row's address does; the icon says it for the rest. */
+@media (hover: hover) {
+  .is-brief:not(:hover, :focus-within, .focused) .dk-host {
+    display: none;
+  }
 }
 
 /* A site or topic lens: one line for every row, on one column grid for the
@@ -1799,12 +1899,15 @@ button.group-move-btn {
 /* ---- the pane, and its narrow-width stand-in ---- */
 
 /* Sticky between the bars, and never taller than the space between them, so
-   the floating legend and the toast never sit on top of it. */
+   the floating bar never sits on top of it. `top` counts from inside the
+   queue's own padding, which already clears the header. */
 .desk-pane {
   transition: opacity var(--duration-fast) var(--easing);
   position: sticky;
-  top: calc(var(--chrome-top) + var(--space-2));
-  max-height: calc(100vh - var(--chrome-top) - var(--chrome-bottom) - var(--space-6));
+  top: 0;
+  max-height: calc(
+    100vh - var(--chrome-top) - var(--space-5) - var(--chrome-bottom) - var(--space-3)
+  );
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1847,6 +1950,15 @@ button.group-move-btn {
   gap: var(--space-2);
   padding-top: var(--space-3);
   border-top: 1px solid var(--hairline);
+}
+
+/* The verdict stays in reach however long the page's text runs. */
+.desk-pane .dk-bar {
+  position: sticky;
+  bottom: calc(-1 * var(--pad));
+  margin-bottom: calc(-1 * var(--pad));
+  padding-bottom: var(--pad);
+  background: var(--paper);
 }
 
 .dk-bar .dk-show {
@@ -1892,6 +2004,16 @@ button.group-move-btn {
 }
 
 @container digest (max-width: 600px) {
+  /* The reason takes a line of its own. */
+  .dk-row.is-brief {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+
+  .is-brief > .dk-say {
+    grid-area: 2 / 2 / auto / -1;
+  }
+
   .dk-row.is-rich {
     grid-template-columns: 80px minmax(0, 1fr);
   }

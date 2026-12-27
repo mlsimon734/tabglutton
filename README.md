@@ -2,9 +2,10 @@
 
 # Tabglutton
 
-**Follow your curiosity without the tab backlog.** Close duplicates, file the keepers into
-your notes — or hand the whole backlog to your agent to drop the noise, keep what matters
-now, and file the rest for later.
+**Follow your curiosity without the tab backlog.** Your agent reads what you left open and
+says what it would do with each tab, and why. You move what it got wrong, approve once, and
+can undo it. What you keep lands in plain files you own. With no agent it still closes
+duplicates and saves pages as Markdown.
 
 For Firefox based browsers like [Zen Browser](https://zen-browser.app/) and Chromium browsers like [Helium](https://helium.computer/).
 
@@ -22,13 +23,12 @@ For Firefox based browsers like [Zen Browser](https://zen-browser.app/) and Chro
 
 ---
 
-<!-- DEMO SLOT
-     These stills are honest but static. The asset worth having is a ~20s screen
-     recording of the full view emptying a real backlog: filter → select → Devour →
-     notes landing in Obsidian → Undo. Record at 1440×900, export GIF under 10 MB
-     (GitHub's attachment cap), drop it at docs/media/demo.gif, and put it above
-     the <picture> block below.
--->
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/demo-still.png">
+  <img alt="Reviewing a digest: a reason beside every tab, one row dragged from Close to Read, a line typed for the note, then one Approve closes 41 tabs" src="docs/media/demo.gif">
+</picture>
+
+<sub>The tabs and sites are invented. The verdicts and reasons are from a real Claude run, replayed for the recording.</sub>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/cockpit-dark.png">
@@ -104,7 +104,7 @@ Every close can be undone — yours, Dedup's, Devour's, a site rule's and an age
 
 ### 3. Agent bridge <a id="agent-bridge"></a>
 
-This is the part that isn't like other tab extensions.
+This is the part in the recording above.
 
 Tabglutton ships **Gullet**, a local MCP server. Turn the bridge on in settings, run its
 one-time token setup command, and point Claude Code or Codex at
@@ -130,8 +130,8 @@ you can undo.
 
 An agent that should not close anything on its own sends a **digest** instead: each tab gets
 one of five fates, which you review in the full view's Digest, moving any row you disagree
-with, before anything closes. The lines it would add to your notes are yours to edit, and
-none is written until you approve it.
+with, before anything closes. The lines it would add to your notes are yours to edit. One
+Approve then does the lot, and one Undo reopens every tab it closed.
 
 - **Track** — a deadline, or something in progress. It stays open, and once you
   approve it Gullet adds a line to a tracker note, with the due date when there is one.

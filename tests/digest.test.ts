@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { displayUrl } from "../src/normalize.js";
 import {
   buildDigestView,
+  digestEnding,
   digestId,
   digestUndoState,
   exclusionFor,
@@ -9,6 +10,7 @@ import {
   digestLabel,
   freshDigest,
   isSenderPage,
+  lineIsCurrent,
   lineLeftBehind,
   lineToRemove,
   lineToWrite,
@@ -22,6 +24,7 @@ import {
   retainDigests,
   routeGate,
   summarizeDigest,
+  takenRows,
   waitingDigests,
   moveUndoState,
   withClose,
@@ -139,6 +142,21 @@ describe("resolveDigestItems", () => {
       opts,
     );
     expect(rs.map((r) => r.kind)).toEqual(["exact", "ambiguous"]);
+  });
+
+  test("copies reopened under new ids pair off with their rows, one each", () => {
+    const items = [rec(1, "https://a.test/x"), rec(2, "https://a.test/x")];
+    const ids = (live: ReturnType<typeof tab>[]) =>
+      resolveDigestItems(items, live, opts).map((r) => ("tab" in r ? r.tab.id : r.kind));
+    expect(ids([tab(8, "https://a.test/x"), tab(9, "https://a.test/x")])).toEqual([8, 9]);
+    // One row still has its own tab, so the other copy can only be the second row's.
+    expect(ids([tab(8, "https://a.test/x"), tab(2, "https://a.test/x")])).toEqual([8, 2]);
+    // One copy for two rows, or three for two, is still a guess.
+    expect(ids([tab(8, "https://a.test/x")])).toEqual(["ambiguous", "ambiguous"]);
+    expect(ids([7, 8, 9].map((id) => tab(id, "https://a.test/x")))).toEqual([
+      "ambiguous",
+      "ambiguous",
+    ]);
   });
 });
 
@@ -262,7 +280,7 @@ describe("close and undo state come from the undo log", () => {
     const log = [batch("b1", ["https://a.test/", "https://b.test/"])];
     expect(digestUndoState(r, log)).toEqual({
       batchId: "b1",
-      fate: "close",
+      fates: ["close"],
       restorable: 2,
     });
     // Undone (or evicted): the batch has left the log, so Undo goes away.
@@ -292,21 +310,23 @@ describe("close and undo state come from the undo log", () => {
 
   test("the newest restorable close wins, and history is capped", () => {
     let r = record(items);
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 11; i++) {
       r = withClose(r, { startedAt: i, batchId: `b${i}`, outcomes: [] });
     }
-    expect(r.closes.map((c) => c.batchId)).toEqual(["b6", "b5", "b4", "b3", "b2"]);
+    expect(r.closes.map((c) => c.batchId)).toEqual(
+      [10, 9, 8, 7, 6, 5, 4, 3, 2].map((i) => `b${i}`),
+    );
     const log = [batch("b4", ["https://a.test/"]), batch("b2", ["https://b.test/"])];
     expect(digestUndoState(r, log)?.batchId).toBe("b4");
   });
 
   test("presses that closed nothing never push out a close Undo still needs", () => {
     let r = withClose(record(items), { startedAt: 1, at: 2, batchId: "real", outcomes: [] });
-    for (let i = 10; i < 20; i++) {
+    for (let i = 10; i < 30; i++) {
       r = withClose(r, { startedAt: i, at: i + 1, fate: "note", outcomes: [] });
     }
-    expect(r.closes).toHaveLength(5);
-    expect(r.closes[0]?.startedAt).toBe(19);
+    expect(r.closes).toHaveLength(9);
+    expect(r.closes[0]?.startedAt).toBe(29);
     expect(digestUndoState(r, [batch("real", ["https://a.test/"])])?.batchId).toBe("real");
   });
 });
@@ -428,6 +448,35 @@ describe("views", () => {
     expect(view.items[2]?.page).toBeUndefined();
   });
 
+  test("a close is done with its row until an Undo or another section", () => {
+    const closed = withClose(record([rec(1, "https://a.test/"), rec(2, "https://a.test/")]), {
+      startedAt: 10,
+      at: 11,
+      batchId: "b",
+      fate: "close",
+      outcomes: [{ index: 0, outcome: "closed" }],
+    });
+    expect([...takenRows(closed)]).toEqual([0]);
+    const undone = { ...closed, use: { reopened: [], undone: [{ at: 20, indexes: [0] }] } };
+    expect(takenRows(undone).size).toBe(0);
+    const again = withClose(undone, { ...closed.closes[0]!, startedAt: 30, at: 31, batchId: "c" });
+    expect([...takenRows(again)]).toEqual([0]);
+    const [first, second] = again.items;
+    const moved = { ...again, items: [{ ...first!, userFate: "note" as const }, second!] };
+    expect(takenRows(moved).size).toBe(0);
+    // Its copy is still open, under a row that keeps it: one page, one tab.
+    const view = buildDigestView(closed, [tab(2, "https://a.test/")], [], opts);
+    expect(digestEnding(view.items)).toMatchObject({ closed: 1, open: 1 });
+  });
+
+  test("a line approved before 0.6.2 with the agent's words is left as it is", () => {
+    const row = rec(1, "https://a.test/", { fate: "close", userFate: "track" });
+    const wrote = { ...wantedLine(row)!, reason: row.reason };
+    const route = { state: "written" as const, file: "Tracker.md", at: 1, wrote };
+    expect(lineIsCurrent({ ...row, route })).toBe(true);
+    expect(lineIsCurrent({ ...row, route, userLine: { text: "" } })).toBe(false);
+  });
+
   test("a closed row locks while its page is gone, and not once copies reopen", () => {
     const r = withClose(record([rec(1, "https://a.test/"), rec(2, "https://a.test/")]), {
       startedAt: 1,
@@ -443,14 +492,20 @@ describe("views", () => {
       ["gone", true],
       ["gone", true],
     ]);
-    // An Undo reopened both under new ids: which is which cannot be told.
+    // An Undo reopened both under new ids.
     const reopened = buildDigestView(
       r,
       [tab(7, "https://a.test/"), tab(8, "https://a.test/")],
       [],
       opts,
     );
-    expect(reopened.items.map((i) => [i.live, i.locked])).toEqual([
+    expect(reopened.items.map((i) => [i.tabId, i.locked])).toEqual([
+      [7, false],
+      [8, false],
+    ]);
+    // Only one came back: whose it is cannot be told, but neither page is gone.
+    const one = buildDigestView(r, [tab(7, "https://a.test/")], [], opts);
+    expect(one.items.map((i) => [i.live, i.locked])).toEqual([
       ["ambiguous", false],
       ["ambiguous", false],
     ]);

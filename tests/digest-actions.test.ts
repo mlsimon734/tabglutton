@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { DigestLineChange } from "../src/bridge-protocol.js";
 import type { CloseOutcome } from "../src/tab-close.js";
 import {
+  digestEnding,
+  digestForecast,
   DIGESTS_KEY,
   type DigestItemRecord,
   type DigestRecord,
+  type DigestView,
   type LiveTab,
 } from "../src/digest.js";
 import { DigestActions, isDigestMutation, type DigestActionDeps } from "../src/digest-actions.js";
@@ -77,7 +80,7 @@ function harness(live: LiveTab[], overrides: Partial<DigestActionDeps> = {}): Ha
     readUndoLog: async () => h.log,
     closeTabs: async (tabIds, digestId): Promise<CloseOutcome> => {
       h.closed.push(tabIds);
-      const batchId = "batch-1";
+      const batchId = `batch-${h.closed.length}`;
       h.log = [
         {
           id: batchId,
@@ -92,6 +95,7 @@ function harness(live: LiveTab[], overrides: Partial<DigestActionDeps> = {}): Ha
             index: 0,
           })),
         },
+        ...h.log,
       ];
       h.live = h.live.filter((t) => !tabIds.includes(t.id));
       return {
@@ -386,12 +390,11 @@ describe("digest actions", () => {
       tab(4, "https://d.test/"),
     ]);
     const actions = new DigestActions(h.deps);
-    // Close row 1 alone first, so its row is locked (closed, tab gone).
-    await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [0], fate: "track" });
+    // Close row 0 alone first, so its row is locked (closed, tab gone).
+    await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [1], fate: "track" });
     await actions.act(ID, "close");
-    await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [0], fate: null });
-    expect(stored().items[0]?.userFate).toBeUndefined();
-    await actions.act(ID, "close");
+    await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [1], fate: null });
+    expect(stored().items[1]?.userFate).toBeUndefined();
     expect(h.closed.at(-1)).toEqual([1]);
 
     writes = 0;
@@ -401,7 +404,7 @@ describe("digest actions", () => {
       indexes: [0, 1, 2, 3],
       fate: "note",
     });
-    // Row 3 was already a Note: named, but not moved.
+    // Row 2 was already a Note: named, but not moved.
     expect(res).toEqual({ ok: true, moved: 2 });
     expect(writes).toBe(1);
     expect(stored().items.map((i) => i.userFate)).toEqual([undefined, "note", undefined, "note"]);
@@ -442,14 +445,15 @@ describe("digest actions", () => {
     expect(h.asked).toHaveLength(1);
     expect(h.asked[0]?.map((c) => [c.index, c.want?.reason, c.want?.topic])).toEqual([
       [0, "my words", "T"],
-      [1, "r", "Inbox"],
+      // "r" is why the agent would close it, so the line is the link alone.
+      [1, "", "Inbox"],
     ]);
     expect(h.closed).toEqual([[1, 2]]);
     expect(stored().closes[0]).toMatchObject({ fate: "note", wrote: 2 });
     const got = (await actions.handle({ type: "get-digests", view: true })) as {
-      view: { undo: { fate: string } | null };
+      view: { undo: { fates: string[] } | null };
     };
-    expect(got.view.undo?.fate).toBe("note");
+    expect(got.view.undo?.fates).toEqual(["note"]);
   });
 
   test("a row whose line failed keeps its tab, and the next press asks again", async () => {
@@ -585,6 +589,233 @@ describe("digest actions", () => {
     expect(stored().items[1]?.route).toMatchObject({ state: "failed", reason: "app-refused" });
     expect(stored().closes[0]).toMatchObject({ saved: 1 });
     expect(stored().closes[0]?.wrote).toBeUndefined();
+  });
+
+  test("words given to a row taken out of Close are the user's, even the agent's own", async () => {
+    seed([{ ...item(1, "https://a.test/", "close"), userFate: "read" }]);
+    const actions = new DigestActions(harness(abc()).deps);
+    const edit = (text: string | null) =>
+      actions.handle({ type: "digest-edit-line", digestId: ID, index: 0, text });
+    expect(await edit("r")).toEqual({ ok: true });
+    expect(stored().items[0]?.userLine).toEqual({ text: "r" });
+    expect(await edit("")).toEqual({ ok: true });
+    expect(stored().items[0]?.userLine).toBeUndefined();
+  });
+
+  test("a line the user emptied is written empty; only Reset brings the agent's words back", async () => {
+    seed([note(1, "https://a.test/")]);
+    const h = harness(abc());
+    const actions = new DigestActions(h.deps);
+    const edit = (text: string | null) =>
+      actions.handle({ type: "digest-edit-line", digestId: ID, index: 0, text });
+    await edit("");
+    await edit(null);
+    expect(stored().items[0]?.userLine).toBeUndefined();
+    await edit("");
+    await actions.act(ID, "note");
+    expect(h.asked[0]?.[0]?.want?.reason).toBe("");
+  });
+
+  describe("Approve", () => {
+    const four = (): DigestItemRecord[] => [
+      item(1, "https://a.test/", "track"),
+      note(2, "https://b.test/"),
+      item(3, "https://c.test/", "close"),
+      item(4, "https://d.test/", "could-not-read"),
+    ];
+    const tabs = (): LiveTab[] => [...abc(), tab(4, "https://d.test/")];
+    const view = async (actions: DigestActions): Promise<DigestView> => {
+      const res = (await actions.handle({ type: "get-digests", view: true })) as {
+        view: DigestView;
+      };
+      return res.view;
+    };
+
+    test("writes every line in one request, closes as one batch, then moves Track", async () => {
+      seed(four());
+      const h = harness(tabs());
+      const order: string[] = [];
+      const { closeTabs, moveToTop } = h.deps;
+      h.deps.closeTabs = (...args) => (order.push("close"), closeTabs(...args));
+      h.deps.moveToTop = (...args) => (order.push("move"), moveToTop(...args));
+      const actions = new DigestActions(h.deps);
+      expect(await actions.handle({ type: "digest-approve", digestId: ID })).toMatchObject({
+        ok: true,
+        done: 3,
+      });
+      expect(h.asked.map((lines) => lines.map((c) => c.index))).toEqual([[0, 1]]);
+      expect(h.closed).toEqual([[2, 3]]);
+      expect(h.moves).toEqual([[1, [1]]]);
+      expect(order).toEqual(["close", "move"]);
+      // One record per section, sharing the batch, so each head says its own result.
+      expect(stored().closes).toMatchObject([
+        { fate: "close", batchId: "batch-1", outcomes: [{ index: 2, outcome: "closed" }] },
+        { fate: "note", batchId: "batch-1", wrote: 1, outcomes: [{ index: 1 }] },
+      ]);
+      expect(stored().top).toMatchObject({ wrote: 1, outcomes: [{ index: 0, outcome: "moved" }] });
+      const after = await view(actions);
+      expect(after.finished).toBe(true);
+      expect(after.undo?.fates).toEqual(["close", "note"]);
+      expect(digestReceipt(stored(), Date.now())?.closed).toBe(2);
+    });
+
+    test("one Undo takes it all back, moves first, and opens the digest again", async () => {
+      seed(four());
+      const h = harness(tabs());
+      const order: string[] = [];
+      const { undoClose, restoreOrder } = h.deps;
+      h.deps.undoClose = (...args) => (order.push("close"), undoClose(...args));
+      h.deps.restoreOrder = (...args) => (order.push("move"), restoreOrder(...args));
+      const actions = new DigestActions(h.deps);
+      await actions.approve(ID);
+      const undo = { type: "digest-undo-all" as const, digestId: ID };
+      expect(await actions.handle(undo)).toMatchObject({ ok: true, restored: 1, moved: 1 });
+      expect(order).toEqual(["move", "close"]);
+      expect(stored().finishedAt).toBeUndefined();
+      expect((await view(actions)).undo).toBeNull();
+      expect(await actions.handle(undo)).toMatchObject({ ok: false });
+    });
+
+    test("with Gullet away the closes still run, the rest says why, and a second press finishes", async () => {
+      seed(four());
+      const h = harness(tabs(), { writeLines: async () => ({ ok: false, reason: "offline" }) });
+      const actions = new DigestActions(h.deps);
+      await actions.approve(ID);
+      expect(h.closed).toEqual([[3]]);
+      const ending = digestEnding((await view(actions)).items);
+      expect(ending).toMatchObject({ closed: 1, open: 3, notes: [] });
+      expect(ending.held.map((i) => i.index)).toEqual([0, 1]);
+
+      const again = harness(h.live);
+      const retry = new DigestActions(again.deps);
+      await retry.approve(ID);
+      expect(again.closed).toEqual([[2]]);
+      // Track's tab is at the top already, and keeps the place Undo knows.
+      expect(again.moves).toEqual([]);
+      expect(stored().top).toMatchObject({ outcomes: [{ index: 0, outcome: "moved" }] });
+      expect(stored().top?.from).toHaveLength(1);
+      expect(digestEnding((await view(retry)).items)).toMatchObject({
+        closed: 2,
+        open: 2,
+        held: [],
+      });
+    });
+
+    test("a press that could do nothing does not end the digest", async () => {
+      seed([note(1, "https://a.test/")]);
+      const h = harness(abc(), { writeLines: async () => ({ ok: false, reason: "offline" }) });
+      await new DigestActions(h.deps).approve(ID);
+      expect(stored().finishedAt).toBeUndefined();
+    });
+
+    test("Try again leaves alone a page the user opened again after its close", async () => {
+      seed([item(1, "https://a.test/", "close"), note(2, "https://b.test/")]);
+      const h = harness(abc(), { writeLines: async () => ({ ok: false, reason: "offline" }) });
+      const actions = new DigestActions(h.deps);
+      await actions.approve(ID);
+      expect(h.closed).toEqual([[1]]);
+      h.live = [...h.live, tab(9, "https://a.test/")];
+      const open = await view(actions);
+      expect(digestForecast(open.items)).toMatchObject({ closes: 1, presses: 1, stays: 0 });
+      expect(digestEnding(open.items)).toMatchObject({ closed: 1, open: 1 });
+      await actions.approve(ID);
+      expect(h.closed).toEqual([[1]]);
+      // Sent somewhere else since, it is a new decision about the page.
+      await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [0], fate: "track" });
+      await actions.approve(ID);
+      expect(h.moves).toEqual([[1, [9]]]);
+    });
+
+    test("two presses at once close each tab once", async () => {
+      seed(four());
+      const h = harness(tabs());
+      const actions = new DigestActions(h.deps);
+      await Promise.all([actions.approve(ID), actions.approve(ID)]);
+      expect(h.closed).toEqual([[2, 3]]);
+      expect(h.log).toHaveLength(1);
+      expect(stored().finishedAt).toBeNumber();
+    });
+
+    test("a row moved out of Close while its tab is checked is not closed", async () => {
+      seed([item(1, "https://a.test/", "close"), item(2, "https://b.test/", "close")]);
+      const h = harness(abc());
+      const actions = new DigestActions(h.deps);
+      const { getTab } = h.deps;
+      h.deps.getTab = async (id) => {
+        const move = { type: "digest-set-fate" as const, digestId: ID, fate: "track" as const };
+        if (id === 2) await actions.handle({ ...move, indexes: [0] });
+        return getTab(id);
+      };
+      await actions.act(ID, "close");
+      expect(h.closed).toEqual([[2]]);
+    });
+
+    test("a line that failed is held even when its tab is gone", async () => {
+      seed([note(8, "https://gone.test/"), item(1, "https://a.test/", "close")]);
+      const h = harness(abc(), { writeLines: async () => ({ ok: false, reason: "offline" }) });
+      const actions = new DigestActions(h.deps);
+      expect(await actions.approve(ID)).toMatchObject({ ok: true, lines: { failed: 1 } });
+      const { held } = digestEnding((await view(actions)).items);
+      expect(held.map((i) => i.index)).toEqual([0]);
+    });
+
+    test("a Track tab the browser would not move is held", async () => {
+      seed([item(1, "https://a.test/", "track"), item(2, "https://b.test/", "close")]);
+      const h = harness(abc(), { moveToTop: async () => ({ from: [], landed: [] }) });
+      const actions = new DigestActions(h.deps);
+      await actions.approve(ID);
+      const { held } = digestEnding((await view(actions)).items);
+      expect(held.map((i) => [i.index, i.outcome])).toEqual([[0, "failed"]]);
+    });
+
+    test("Undo goes back in the order things happened", async () => {
+      seed(four());
+      const h = harness(tabs());
+      const order: string[] = [];
+      const { undoClose, restoreOrder } = h.deps;
+      h.deps.undoClose = (id) => (order.push(id), undoClose(id));
+      h.deps.restoreOrder = (from) => (order.push("move"), restoreOrder(from));
+      const actions = new DigestActions(h.deps);
+      for (const fate of ["note", "track", "close"] as const) {
+        await actions.act(ID, fate);
+        await Bun.sleep(2);
+      }
+      await actions.handle({ type: "digest-undo-all", digestId: ID });
+      expect(order).toEqual(["batch-2", "move", "batch-1"]);
+    });
+
+    test("an Undo that could reopen nothing says so, and the digest stays ended", async () => {
+      seed([item(1, "https://a.test/", "close")]);
+      const h = harness(abc());
+      const actions = new DigestActions(h.deps);
+      await actions.approve(ID);
+      h.deps.undoClose = async (batchId) => ({ batchId, restored: 0, failed: 1 });
+      expect(await actions.handle({ type: "digest-undo-all", digestId: ID })).toEqual({
+        ok: true,
+        restored: 0,
+        failed: 1,
+        moved: 0,
+      });
+      expect(stored().finishedAt).toBeNumber();
+    });
+
+    test("settling the last section on its own ends the digest too; moving a row reopens it", async () => {
+      seed(four());
+      const h = harness(tabs());
+      const actions = new DigestActions(h.deps);
+      await actions.act(ID, "track");
+      await actions.act(ID, "note");
+      expect(stored().finishedAt).toBeUndefined();
+      await actions.act(ID, "close");
+      expect(stored().finishedAt).toBeNumber();
+      await actions.handle({
+        type: "digest-set-fate",
+        digestId: ID,
+        indexes: [3],
+        fate: "close",
+      });
+      expect(stored().finishedAt).toBeUndefined();
+    });
   });
 
   test("Could not read has no action", async () => {

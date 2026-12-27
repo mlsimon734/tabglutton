@@ -50,6 +50,12 @@ describe("trackerTopicProblem", () => {
 });
 
 describe("routeLine", () => {
+  test("a row with no words is its link alone", () => {
+    const line = routeLine({ ...item(), reason: "" }, ID, 0);
+    expect(line).toEndWith(`) ${routeMarker(ID, 0)}`);
+    expect(line).not.toContain("—");
+  });
+
   test("a note line, a to-try checkbox, and a track task with its due date", () => {
     expect(routeMarker(ID, 3)).toBe("^tg-0123456789ab-3");
     expect(routeLine(item(), ID, 0)).toBe(

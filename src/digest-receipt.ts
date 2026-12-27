@@ -6,7 +6,7 @@
 // What it measures, and why Undo is never regret: docs/ENGINEERING.md §Digest.
 
 import type { ClosedTabEntry, DigestFate } from "./bridge-protocol.js";
-import { findCloseBatch, type DigestRecord, type DigestUse } from "./digest.js";
+import { findCloseBatch, reopened, type DigestRecord, type DigestUse } from "./digest.js";
 import { normalizeUrl, type NormalizeOpts } from "./normalize.js";
 import type { UndoBatch } from "./undo-log.js";
 
@@ -135,7 +135,7 @@ export function withUndone(
   if (indexes.size === 0) return null;
   const use = record.use ?? NO_USE;
   return {
-    ...record,
+    ...reopened(record),
     use: {
       reopened: use.reopened.filter((r) => !(indexes.has(r.index) && r.at >= startedAt)),
       undone: [{ at, indexes: [...indexes].sort((a, b) => a - b) }, ...use.undone].slice(

@@ -52,8 +52,11 @@ export const DIGEST_STORE_VERSION = 3;
 export const DIGEST_RETENTION = 10;
 /** The popup's digest line and the view switch's badge stop announcing a digest this old. */
 export const DIGEST_FRESH_MS = 7 * 24 * 60 * 60 * 1000;
-/** Close batches remembered per digest, newest first. The undo log holds the truth. */
-const CLOSE_HISTORY = 5;
+/**
+ * Closes remembered per digest, newest first: three presses of Approve, which
+ * records one per closing section. The undo log holds the truth.
+ */
+const CLOSE_HISTORY = 9;
 
 /** The note a row moved into Note goes to until the user names one, when the agent gave no topic. */
 export const DEFAULT_NOTE_TOPIC = "Inbox";
@@ -175,6 +178,12 @@ export interface DigestRecord {
   closes: DigestActionRecord[];
   mirror: DigestMirrorState;
   use?: DigestUse;
+  /**
+   * The sitting ended: Approve ran, or a section's button left nothing to press.
+   * The panel shows its end screen from then on, across reloads. An Undo, a
+   * moved row or an edited line opens the digest again.
+   */
+  finishedAt?: number;
 }
 
 export interface DigestStore {
@@ -203,6 +212,17 @@ export function sectionAction(fate: DigestFate): DigestAction | null {
   }
 }
 
+/**
+ * What an item's line says until the user gives it words of their own. The agent's reason
+ * argues for the fate the agent chose, so it is a line only where that fate has
+ * one: on a row the user takes out of Close it says why to close the page, and
+ * writing it would file the opposite of what they decided. Such a row's line
+ * is its link alone.
+ */
+export function agentLineText(item: Pick<DigestNoteItem, "fate" | "reason">): string {
+  return fateHasLine(item.fate) ? item.reason : "";
+}
+
 /** The line an item gets under `fate`, in the user's words where they gave any, or null. */
 function lineUnder(
   item: DigestNoteItem,
@@ -216,7 +236,7 @@ function lineUnder(
     fate,
     url: item.url,
     title: item.title,
-    reason: user?.text ?? item.reason,
+    reason: user?.text ?? agentLineText(item),
     ...(fate === "note" ? { topic: user?.topic ?? item.topic ?? DEFAULT_NOTE_TOPIC } : {}),
     ...(fate === "note" && item.try ? { try: true as const } : {}),
     ...(fate === "track" && item.due ? { due: item.due } : {}),
@@ -252,7 +272,12 @@ function sameLine(a: DigestLineItem, b: DigestLineItem): boolean {
 export function lineIsCurrent(item: DigestItemRecord): boolean {
   const want = wantedLine(item);
   const written = writtenLine(item);
-  return want !== null && written !== null && sameLine(want, written);
+  if (want === null || written === null) return false;
+  if (sameLine(want, written)) return true;
+  // Approved before 0.6.2, when a row taken out of Close still brought the agent's
+  // words: that line is what the user approved, and it stays as it is.
+  const { reason } = item;
+  return want.reason === "" && !item.userLine && sameLine({ ...want, reason }, written);
 }
 
 /**
@@ -462,12 +487,13 @@ function urlKey(url: string, opts: NormalizeOpts): string | null {
  * 1. **Exact**: the hinted id is live and its committed URL normalizes to the
  *    item's. Normalized rather than raw because the agent saw Gullet's
  *    shortened URL (tracking params and `www.` dropped), which is the same cut.
- * 2. **Fallback**: otherwise, exactly one live tab on that URL in the anchored
- *    window and privacy context, not already claimed by an exact match — the
- *    Chrome-discard shape, where the tab stayed put and its id changed.
- * 3. **Ambiguous**: more than one such tab, a candidate claimed by another
- *    item, candidates only outside the anchored window, or candidates with no
- *    anchor to confine them. The item is refused and nothing is done to it.
+ * 2. **Fallback**: otherwise, exactly as many unclaimed live tabs on that URL in
+ *    the anchored window and privacy context as items still looking for one,
+ *    paired in order — the Chrome-discard shape, where the tab stayed put and
+ *    its id changed, and an Undo that reopened every copy of a page.
+ * 3. **Ambiguous**: any other count, candidates only outside the anchored
+ *    window, or candidates with no anchor to confine them. The item is refused
+ *    and nothing is done to it.
  * 4. **Gone**: no live tab on that URL at all (closed, navigated away, or — on
  *    Zen — in another workspace, which `tabs.query` does not return).
  */
@@ -495,21 +521,31 @@ export function resolveDigestItems(
   const claimed = new Set<number>();
   for (const r of out) if (r && r.kind === "exact") claimed.add(r.tab.id);
 
+  // The items still looking for a tab, by the page and the place they look in.
+  const place = (key: string | null, at: DigestItemRecord["anchor"]): string | null =>
+    key !== null && at ? JSON.stringify([key, at.windowId, at.incognito]) : null;
+  const looking = new Map<string, number[]>();
+  items.forEach((item, i) => {
+    const spot = out[i] ? null : place(keys[i] ?? null, item.anchor);
+    if (spot !== null) looking.set(spot, [...(looking.get(spot) ?? []), i]);
+  });
+
   return items.map((item, i) => {
     const exact = out[i];
     if (exact) return exact;
-    const key = keys[i];
+    const key = keys[i] ?? null;
     const candidates = key === null ? [] : (byKey.get(key) ?? []);
     if (candidates.length === 0) return { kind: "gone" };
     const anchor = item.anchor;
-    if (!anchor) return { kind: "ambiguous" };
-    const local = candidates.filter(
-      (tab) => tab.windowId === anchor.windowId && tab.incognito === anchor.incognito,
+    const peers = looking.get(place(key, anchor) ?? "") ?? [];
+    const free = candidates.filter(
+      (tab) =>
+        tab.windowId === anchor?.windowId &&
+        tab.incognito === anchor.incognito &&
+        !claimed.has(tab.id),
     );
-    const only = local.length === 1 ? local[0] : undefined;
-    if (!only || claimed.has(only.id)) return { kind: "ambiguous" };
-    claimed.add(only.id);
-    return { kind: "fallback", tab: only };
+    const tab = free.length === peers.length ? free[peers.indexOf(i)] : undefined;
+    return tab ? { kind: "fallback", tab } : { kind: "ambiguous" };
   });
 }
 
@@ -685,8 +721,8 @@ export function findCloseBatch(
 
 export interface DigestUndoState {
   batchId: string;
-  /** The section whose close it was. */
-  fate: DigestFate;
+  /** The sections it closed: one for a section's own button, several for Approve. */
+  fates: DigestFate[];
   /** Entries of the batch the undo log still holds, so Undo can still reopen. */
   restorable: number;
 }
@@ -699,14 +735,62 @@ export function digestUndoState(
   for (const close of record.closes) {
     const batch = findCloseBatch(record, close, log);
     if (batch && batch.entries.length > 0) {
+      const same = record.closes.filter((c) => findCloseBatch(record, c, [batch]) !== null);
       return {
         batchId: batch.id,
-        fate: close.fate ?? "close",
+        fates: same.map((c) => c.fate ?? "close"),
         restorable: batch.entries.length,
       };
     }
   }
   return null;
+}
+
+/**
+ * Everything of this digest's that Undo can still take back, latest first: its close
+ * batches by id, and `"move"` for the latest Move to top. The end screen counts all
+ * of it, so its Undo takes all of it, and only in reverse does each step find the
+ * row of tabs it left. A move made by the same press as a close came after it.
+ */
+export function undoableSteps(
+  record: Pick<DigestRecord, "id" | "closes" | "top">,
+  log: readonly UndoBatch[],
+): string[] {
+  const at = new Map<string, number>();
+  const top = record.top;
+  if (top && moveUndoState(record) !== null) at.set("move", top.startedAt);
+  for (const close of record.closes) {
+    const batch = findCloseBatch(record, close, log);
+    if (batch && batch.entries.length > 0 && !at.has(batch.id)) at.set(batch.id, close.startedAt);
+  }
+  return [...at].sort((a, b) => b[1] - a[1]).map(([step]) => step);
+}
+
+/**
+ * Rows whose tab a close took, while they sit in the section that closed them and no
+ * Undo has given the tab back. What was approved for such a row is done. A tab on its
+ * page now is one the user opened since, or a copy the digest never named, and
+ * nothing here may close it.
+ */
+export function takenRows(record: Pick<DigestRecord, "items" | "closes" | "use">): Set<number> {
+  const taken = new Set<number>();
+  const seen = new Set<number>();
+  for (const { startedAt, fate = "close", outcomes } of record.closes) {
+    for (const { index, outcome } of outcomes) {
+      if (outcome !== "closed" || seen.has(index)) continue;
+      seen.add(index);
+      const back = record.use?.undone.some((u) => u.at >= startedAt && u.indexes.includes(index));
+      const item = record.items[index];
+      if (item && !back && effectiveFate(item) === fate) taken.add(index);
+    }
+  }
+  return taken;
+}
+
+/** The digest open for review again: the user took something back, or changed a row. */
+export function reopened(record: DigestRecord): DigestRecord {
+  const { finishedAt: _ended, ...rest } = record;
+  return rest;
 }
 
 /**
@@ -716,7 +800,10 @@ export function digestUndoState(
  * and receipt still depend on it.
  */
 export function withClose(record: DigestRecord, entry: DigestActionRecord): DigestRecord {
-  const closes = [entry, ...record.closes.filter((c) => c.startedAt !== entry.startedAt)];
+  // Approve writes one entry per section with one `startedAt`.
+  const same = (c: DigestActionRecord): boolean =>
+    c.startedAt === entry.startedAt && c.fate === entry.fate;
+  const closes = [entry, ...record.closes.filter((c) => !same(c))];
   while (closes.length > CLOSE_HISTORY) {
     let drop = closes.length - 1;
     for (let i = closes.length - 1; i > 0; i--) {
@@ -962,7 +1049,8 @@ function isRecord(value: unknown): value is DigestRecord {
     Array.isArray(o.closes) &&
     o.closes.every(isAction) &&
     isMirror(o.mirror) &&
-    (o.use === undefined || isUse(o.use))
+    (o.use === undefined || isUse(o.use)) &&
+    optNum(o.finishedAt)
   );
 }
 
@@ -1103,6 +1191,8 @@ export interface DigestItemView {
    * open, where it was put.
    */
   locked: boolean;
+  /** Its section's close is done with it (`takenRows`), even if its page is open again. */
+  taken?: boolean;
 }
 
 export interface DigestSummary {
@@ -1139,6 +1229,8 @@ export interface DigestView {
   moveUndo: number | null;
   /** What the user did with the digest's closes, once a close has taken anything. */
   receipt?: DigestReceipt;
+  /** The sitting has ended (`DigestRecord.finishedAt`). */
+  finished: boolean;
 }
 
 /** What the digest is called: the agent's label for the sitting, else its feeds, else "tabs". */
@@ -1171,7 +1263,7 @@ export function summarizeDigest(record: DigestRecord): DigestSummary {
 }
 
 /** Under a week old and never acted on: still worth announcing. */
-function waiting(summary: DigestSummary, now: number): boolean {
+export function waiting(summary: DigestSummary, now: number): boolean {
   return !summary.acted && now - summary.receivedAt < DIGEST_FRESH_MS;
 }
 
@@ -1216,6 +1308,7 @@ export function buildDigestView(
     }
     return undefined;
   };
+  const taken = takenRows(record);
   const facts = context.facts ?? [];
   const readingApp = context.readingApp ?? "";
   const readingService = context.readingService ?? "";
@@ -1278,9 +1371,10 @@ export function buildDigestView(
       unmatchedAtReport: !item.observed.open,
       ...(page ? { page } : {}),
       ...(outcome ? { outcome } : {}),
-      // Gone, not merely unresolved: after an Undo reopens two copies of one
-      // page under new ids, the row is ambiguous — open somewhere — and says so.
+      // Gone, not merely unresolved: when one of two copies of a page comes
+      // back under a new id, the row is ambiguous — open somewhere — and says so.
       locked: outcome === "closed" && r.kind === "gone",
+      ...(taken.has(index) ? { taken: true } : {}),
     };
   });
   return {
@@ -1297,6 +1391,103 @@ export function buildDigestView(
     sectionCloses,
     undo: digestUndoState(record, log),
     moveUndo: moveUndoState(record),
+    finished: record.finishedAt !== undefined,
+  };
+}
+
+// --- the whole digest at once ------------------------------------------------------
+
+/**
+ * Whether Approve would still do something to this row, by the view's live state:
+ * write its line, close its tab or move it up. The same exclusions
+ * `planDigestAction` applies, so the count on a button is the count the
+ * background will attempt. A row waiting only for its line counts, since the
+ * same press writes it.
+ */
+export function pressable(row: DigestItemView): boolean {
+  const action = sectionAction(row.effectiveFate);
+  if (action === null || row.locked) return false;
+  if (row.line?.pending) return true;
+  return row.outcome !== "moved" && actsOnTab(row);
+}
+
+/** Whether the row's section would close or move its tab now. */
+export function actsOnTab(row: DigestItemView): boolean {
+  const action = sectionAction(row.effectiveFate);
+  return (
+    action !== null &&
+    !row.taken &&
+    (row.gate === undefined || row.line?.pending === true) &&
+    row.live === "open" &&
+    exclusionFor(row, action) === null
+  );
+}
+
+/** Whether the row's own tab is still there. Not a page opened again after its close. */
+function stillOpen(row: DigestItemView): boolean {
+  return row.live !== "gone" && !row.taken;
+}
+
+/** What pressing Approve would do now: the counts beside the button. */
+export interface DigestForecast {
+  /** Rows the press does anything to. Zero: there is nothing to approve. */
+  presses: number;
+  /** Lines written to notes. */
+  writes: number;
+  /** Pages saved to an app. */
+  saves: number;
+  closes: number;
+  /** Tabs of the digest's still open afterwards. */
+  stays: number;
+}
+
+export function digestForecast(items: readonly DigestItemView[]): DigestForecast {
+  const lines = items.filter((i) => i.line?.pending && !i.locked);
+  const saves = lines.filter((i) => i.line?.service).length;
+  const closes = items.filter(
+    (i) => sectionAction(i.effectiveFate) === "close" && actsOnTab(i),
+  ).length;
+  return {
+    presses: items.filter(pressable).length,
+    writes: lines.length - saves,
+    saves,
+    closes,
+    stays: items.filter(stillOpen).length - closes,
+  };
+}
+
+/** How a finished digest came out: what the end screen says. */
+export interface DigestEnding {
+  closed: number;
+  open: number;
+  /** The notes that hold this digest's lines, by file, most lines first. */
+  notes: Array<{ file: string; lines: number }>;
+  /** Pages an app confirmed, by app. */
+  saved: Partial<Record<SaveServiceId, number>>;
+  /** Rows that did not come out as approved: a line that failed, a tab not closed or moved. */
+  held: DigestItemView[];
+}
+
+export function digestEnding(items: readonly DigestItemView[]): DigestEnding {
+  const notes = new Map<string, number>();
+  const saved: Partial<Record<SaveServiceId, number>> = {};
+  for (const { route } of items) {
+    if (route?.state === "written") notes.set(route.file, (notes.get(route.file) ?? 0) + 1);
+    if (route?.state === "saved") saved[route.service] = (saved[route.service] ?? 0) + 1;
+  }
+  return {
+    closed: items.filter((i) => i.outcome === "closed").length,
+    open: items.filter(stillOpen).length,
+    notes: [...notes]
+      .map(([file, lines]) => ({ file, lines }))
+      .sort((a, b) => b.lines - a.lines || a.file.localeCompare(b.file)),
+    saved,
+    held: items.filter(
+      (i) =>
+        !i.locked &&
+        (i.line?.pending ||
+          (stillOpen(i) && (sectionAction(i.effectiveFate) === "close" || i.outcome === "failed"))),
+    ),
   };
 }
 

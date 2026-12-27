@@ -450,6 +450,3 @@ Don't over-explain. "It eats tabs" is the whole joke.
   thing."
 - Watch for the same question appearing in three venues; that's a README fix, not a
   comment reply.
-- The demo GIF slot in the README is still empty. If any of these posts get traction, that
-  is the highest-value asset left unbuilt — a 20-second recording of a real backlog being
-  emptied will outperform every screenshot here.

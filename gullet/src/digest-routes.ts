@@ -84,7 +84,9 @@ export function routeLine(item: DigestNoteItem, digestId: string, index: number)
   const box = item.fate === "track" || item.fate === "read" || item.try ? "[ ] " : "";
   const title = escapeMarkdownInline(item.title || item.url);
   const due = item.fate === "track" && item.due ? ` · due ${item.due}` : "";
-  return `- ${box}[${title}](${markdownLinkUrl(item.url)}) — ${escapeMarkdownInline(item.reason)}${due} ${routeMarker(digestId, index)}`;
+  // A row the user took out of Close and gave no words to is its link alone.
+  const reason = item.reason ? ` — ${escapeMarkdownInline(item.reason)}` : "";
+  return `- ${box}[${title}](${markdownLinkUrl(item.url)})${reason}${due} ${routeMarker(digestId, index)}`;
 }
 
 /**

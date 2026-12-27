@@ -71,7 +71,7 @@ import {
   tabTitle,
   type RowHost,
 } from "./tab-rows.js";
-import { announce, mountToast } from "./toast.js";
+import { announce, isUndoKey, mountToast } from "./toast.js";
 
 type CockpitView = "tabs" | "digest" | "recent";
 
@@ -143,6 +143,7 @@ const groupCancelBtn = document.getElementById("group-cancel") as HTMLButtonElem
 const kbdBookmarkEl = document.getElementById("kbd-bookmark") as HTMLElement;
 const viewSwitchEl = document.getElementById("view-switch") as HTMLDivElement;
 const digestEl = document.getElementById("digest") as HTMLDivElement;
+const digestBarEl = document.getElementById("digest-bar") as HTMLElement;
 const digestWaitingEl = document.getElementById("digest-waiting") as HTMLSpanElement;
 const recentEl = document.getElementById("recent") as HTMLDivElement;
 
@@ -178,7 +179,10 @@ const state: CockpitState = {
 
 const digestPanel = new DigestPanel(digestEl, {
   toast: (text, undo) => toast.show(text, undo),
+  clearToast: () => toast.clear(),
+  announce: (text) => announce(liveEl, text),
   onList: () => renderViewSwitch(),
+  bar: digestBarEl,
 });
 
 const recentPanel = new RecentPanel(recentEl, {
@@ -1142,6 +1146,10 @@ document.addEventListener("keydown", (e) => {
   }
   if (toast.handleKey(e, inField)) return;
   if (inField) return;
+  if (state.view === "digest" && isUndoKey(e) && digestPanel.undoKey()) {
+    e.preventDefault();
+    return;
+  }
   if (!plain) return;
   if (e.key === "?") {
     e.preventDefault();
