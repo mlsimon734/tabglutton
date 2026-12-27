@@ -272,7 +272,8 @@ takes the fill; in the full view Dedup is never filled.
   and who reported them is behind the "i". The strip of fate counts shows only in the site and
   topic lenses, since the verdict lens's headings carry the counts. **Verdict lens:** rows
   tiered by section, Track rows with a 16:9 thumbnail, Read and Note rows two lines, Close and
-  Leave open rows one line: title, host, and the agent's reason in a column of its own. A row drags into any section on screen (`.is-drop`); the fates without one wait as
+  Leave open rows one line: title and, in the wider half, the agent's reason. The host shows on
+  the row pointed at or focused, as a tab row's address does. A row drags into any section on screen (`.is-drop`); the fates without one wait as
   `.fate-bucket`s in a small `.fate-rail` to the right of the list, level with the lifted row, over the preview pane
   (`popup/fate-drag.ts`), so sections are a move up or down and buckets a move across. Below the
   desk width the rail lies over the list's right edge, or its left when the row was taken near

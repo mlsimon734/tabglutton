@@ -1276,15 +1276,25 @@ button.group-move-btn {
 /* Close and Leave open: favicon, one line of title and site, and the reason
    beside it in a column of its own, so the reasons read down the list. */
 .dk-row.is-brief {
-  grid-template-columns: 18px minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  grid-template-columns: 18px minmax(0, 1fr) minmax(0, 1.3fr) auto;
   align-items: center;
   padding-block: 7px;
 }
 
-.is-brief > .dk-say {
+/* The reason is what a close is decided on, so it has the wider half. */
+.dk-row.is-brief > .dk-say {
+  max-width: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Site beside title and reason cuts all three short. It shows on the row in
+   hand, as a tab row's address does; the icon says it for the rest. */
+@media (hover: hover) {
+  .is-brief:not(:hover, :focus-within, .focused) .dk-host {
+    display: none;
+  }
 }
 
 /* A site or topic lens: one line for every row, on one column grid for the

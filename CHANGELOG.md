@@ -15,7 +15,8 @@ it writes the line of a tab you rescued without a reason.
   the section.
 - **A digest finishes on a Done screen:** what closed, what is still open and which notes got a line,
   with one Undo for all of it. Anything that could not be done is named, with Try again.
-- **Every Close row says why the agent would close it,** without opening the preview.
+- **Every Close row says why the agent would close it,** without opening the preview. Its site shows
+  when you point at the row.
 - **Tab rows are one line: the icon and the title.** The checkbox, address, age and a group's
   Select show when you point at a row or reach it with the keyboard. Every checkbox shows once
   something is selected, and a touch screen always shows everything.
