@@ -91,6 +91,8 @@ export interface DigestPanelHost {
   toast: (text: string, undo?: () => void) => void;
   /** Take down a toast whose Undo the next press makes stale. */
   clearToast: () => void;
+  /** Say something to a screen reader that is on screen already. */
+  announce: (text: string) => void;
   /** The list of stored digests changed (the view switch shows or hides on it). */
   onList: (list: DigestSummary[]) => void;
   /** The floating bar the panel's Approve lives in. */
@@ -449,7 +451,9 @@ function heldReason(row: DigestItemView): string {
   if (row.pinned) return "pinned";
   if (row.active) return "the tab you were on";
   if (row.live === "ambiguous") return "more than one tab matches";
-  return "the tab did not close";
+  return sectionAction(row.effectiveFate) === "top"
+    ? "the tab did not move"
+    : "the tab did not close";
 }
 
 /** The end screen's words. `problem` is what still needs the user. */
@@ -587,7 +591,7 @@ function renderAgent(row: DigestItemView, clamp?: "clamp2", withReason = true): 
   return box;
 }
 
-const UNDO_ALL_TITLE = "Reopen every tab this digest closed. Lines in your notes stay there.";
+const UNDO_ALL_TITLE = "Reopen every tab this digest closed (u). Lines in your notes stay there.";
 
 /** The line editor counts characters only once this few are left. */
 const COUNT_FROM = 40;
@@ -636,12 +640,14 @@ export class DigestPanel {
     this.focusClaim = createFocusClaim(root);
     const cluster = el("div", "action-cluster");
     cluster.append(this.forecast, this.undoAllButton, this.backButton, this.approveButton);
+    this.forecast.id = "digest-forecast";
+    this.approveButton.setAttribute("aria-describedby", this.forecast.id);
     host.bar.append(cluster);
     this.approveButton.addEventListener("click", () => void this.approve());
     this.undoAllButton.addEventListener("click", () => void this.undoAll());
     this.backButton.addEventListener("click", () => {
       this.showList = false;
-      this.focusClaim.take();
+      this.takeFocus();
       this.render();
     });
     this.drag = mountFateDrag(root, {
@@ -706,6 +712,17 @@ export class DigestPanel {
   /** Digests under a week old that nothing has been closed or moved from, for the view switch's badge. */
   get waiting(): number {
     return waitingDigests(this.list, Date.now());
+  }
+
+  /**
+   * Bring focus into the panel at the next render. From a button in the bar it is
+   * blurred by hand: the bar is about to hide it, and until the browser notices,
+   * the panel would not count as holding focus (lib.ts `showSelectionBar`).
+   */
+  private takeFocus(): void {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && this.host.bar.contains(active)) active.blur();
+    this.focusClaim.take();
   }
 
   /** Show this digest next time the panel renders (Recent's Open). */
@@ -819,14 +836,17 @@ export class DigestPanel {
     if (!view || this.ended) return;
     const forecast = digestForecast(view.items);
     const { finished } = view;
-    // A list with nothing left to press and no end to go back to says nothing.
-    if (!finished && forecast.presses === 0) this.host.bar.hidden = true;
-    this.forecast.textContent = finished
-      ? (endingText(digestEnding(view.items)).lines[0] ?? "")
-      : forecastText(forecast);
-    this.approveButton.hidden = finished;
+    const approves = !finished && forecast.presses > 0;
+    // One section's close has its own Undo in that section's head.
+    const undoes = this.canUndoAll(view) && (finished || (view.undo?.fates.length ?? 0) > 1);
+    // A list with nothing to press or take back, and no end to return to, says nothing.
+    this.host.bar.hidden = !finished && !approves && !undoes;
+    this.forecast.textContent = approves
+      ? forecastText(forecast)
+      : (endingText(digestEnding(view.items)).lines[0] ?? "");
+    this.approveButton.hidden = !approves;
     this.approveButton.disabled = this.busy;
-    this.undoAllButton.hidden = !finished || !this.canUndoAll(view);
+    this.undoAllButton.hidden = !undoes;
     this.undoAllButton.disabled = this.busy;
     this.backButton.hidden = !finished;
   }
@@ -1583,17 +1603,26 @@ export class DigestPanel {
   /** Every section at once. How it came out is the end screen's to say. */
   private async approve(): Promise<void> {
     this.showList = false;
-    this.focusClaim.take();
+    this.takeFocus();
     const res = await this.press((digestId) => ({ type: "digest-approve", digestId }));
-    if (!res || this.ended) return;
+    // Something was done and the list still stands: an editor is open over it, and
+    // the end screen follows once it closes.
+    if (!res || this.ended || res.done > 0 || res.lines?.written) return;
     const held = this.view ? digestEnding(this.view.items) : null;
     this.host.toast(`Nothing changed. ${(held && endingText(held).problem) ?? ""}`.trim());
   }
 
+  /** The end screen's words for a screen reader: its heading takes focus, the rest is read out. */
+  private sayEnd(): void {
+    if (!this.view || !this.ended) return;
+    const { lines, problem } = endingText(digestEnding(this.view.items));
+    this.host.announce([...lines, problem].filter(Boolean).join(" "));
+  }
+
   /**
    * Send what was approved, and show the result. Null when nothing was sent or
-   * the background refused, which has then been said. `fate`: the one section
-   * pressed, or every section.
+   * the background refused, which has then been said, or when another digest is
+   * showing by the time it answers. `fate`: the one section pressed, or every section.
    */
   private async press(
     message: (digestId: string) => DigestActMessage | DigestApproveMessage,
@@ -1603,6 +1632,8 @@ export class DigestPanel {
     // refused is not what the user thinks they are approving.
     await this.saving;
     if (!this.view || this.busy) return null;
+    // A refused edit goes with its editor: a row moved to Close has none to fix it in.
+    if (this.draft?.error && !this.view.items[this.draft.index]?.line) this.draft = null;
     const refused = this.draft?.error ? this.draft : null;
     if (refused && (!fate || this.view.items[refused.index]?.effectiveFate === fate)) {
       this.focus(refused.index);
@@ -1612,9 +1643,12 @@ export class DigestPanel {
     this.busy = true;
     this.host.clearToast();
     this.render();
-    const res = await sendMessage<DigestActResponse>(message(this.view.id));
+    const digestId = this.view.id;
+    const res = await sendMessage<DigestActResponse>(message(digestId));
     this.busy = false;
     await this.refresh();
+    if (this.view?.id !== digestId) return null;
+    this.sayEnd();
     if (res?.ok) return res;
     this.host.toast(res?.error ?? "Nothing happened — the background page did not answer.");
     return null;
@@ -1661,9 +1695,17 @@ export class DigestPanel {
     );
   }
 
+  /** `u` or ⌘/Ctrl+Z, while an Undo for the whole digest is on screen: Approve shows no toast to carry it. */
+  undoKey(): boolean {
+    if (!this.view || !this.canUndoAll(this.view)) return false;
+    if (!this.ended && (this.host.bar.hidden || this.undoAllButton.hidden)) return false;
+    void this.undoAll();
+    return true;
+  }
+
   /** Everything the digest did to the tabs, back to the list as it was. */
   private undoAll(): Promise<void> {
-    this.focusClaim.take();
+    this.takeFocus();
     const wrote = this.view ? digestEnding(this.view.items).notes.length > 0 : false;
     return this.sendUndo("digest-undo-all", ({ restored, failed = 0, moved = 0 }) =>
       [

@@ -300,7 +300,8 @@ takes the fill; in the full view Dedup is never filled.
   nothing is left to press the list gives way to `.digest-end`: "Done." (or "Nearly done." with
   the reason and Try again), what closed and stayed, the notes by name, then Undo and Show the
   list as `quiet` buttons. It is the only screen with nothing on it to decide, so it carries no
-  colour and no picture. Show the list brings the rows back with the same Undo in the bar. **The line that will be written is the user's to edit:** in the pane a Note or
+  colour and no picture. Show the list brings the rows back with the same Undo in the bar, and
+  the bar keeps offering it after a row is moved. `u` and ⌘/Ctrl+Z press it, as they would a toast's. **The line that will be written is the user's to edit:** in the pane a Note or
   Track row carries it in a field, with the note's name below (`.dk-note`) and no caption. It
   is italic while it is still the agent's words and upright once edited; `e` goes to it, Enter
   or leaving keeps the edit, Escape drops it, and characters are counted only near the limit. A row moved out of Close has no line to

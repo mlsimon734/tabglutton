@@ -28,6 +28,7 @@ import {
   type ZoteroAttachPdfParams,
   type ZoteroAttachPdfResult,
   type SaveServiceParams,
+  type DigestLineChange,
   type SaveServiceResult,
 } from "./bridge-protocol.js";
 import { browserVersionLabel, getBrowserInfoOnce, isZen } from "./browser-info.js";
@@ -39,6 +40,7 @@ import {
   DigestActions,
   isDigestMutation,
   liveTabById,
+  type DigestLinesAnswer,
   type DigestMessage,
 } from "./digest-actions.js";
 import { digestReceipt, reopenWatchList, type ReopenWatch } from "./digest-receipt.js";
@@ -2078,19 +2080,41 @@ const digestActions = new DigestActions({
   moveToTop: moveTabsToTop,
   restoreOrder: restoreTabOrder,
   writeLines: async (request) => {
-    const reads = request.lines.some(({ want, was }) =>
-      [want, ...was].some((line) => line?.fate === "read"),
-    );
-    // Named only for a page to save, so moving a row out never needs the app.
-    const reading = request.lines.some(({ want }) => want?.fate === "read")
-      ? settings.readingService
-      : "";
-    const answer = await bridge.request(
-      "digest_lines",
-      { ...request, ...notesPlace(settings), ...(reading ? { reading } : {}) },
-      reading ? saveServiceCapability(reading) : reads ? DIGEST_READ_LINES_CAPABILITY : undefined,
-    );
-    return answer.ok ? { ok: true, lines: parseDigestLineResults(answer.result) } : answer;
+    const isRead = ({ want, was }: DigestLineChange): boolean =>
+      [want, ...was].some((line) => line?.fate === "read");
+    const send = async (lines: DigestLineChange[]): Promise<DigestLinesAnswer> => {
+      // Named only for a page to save, so moving a row out never needs the app.
+      const reading = lines.some(({ want }) => want?.fate === "read")
+        ? settings.readingService
+        : "";
+      const answer = await bridge.request(
+        "digest_lines",
+        { ...request, lines, ...notesPlace(settings), ...(reading ? { reading } : {}) },
+        reading
+          ? saveServiceCapability(reading)
+          : lines.some(isRead)
+            ? DIGEST_READ_LINES_CAPABILITY
+            : undefined,
+      );
+      return answer.ok ? { ok: true, lines: parseDigestLineResults(answer.result) } : answer;
+    };
+    const answer = await send(request.lines);
+    // Approve asks for every section at once, and a Gullet too old for a Read
+    // row's line still takes the others: only what it cannot write is refused.
+    const others = request.lines.filter((line) => !isRead(line));
+    if (answer.ok || answer.reason !== "outdated" || others.length === 0) return answer;
+    const rest = others.length < request.lines.length ? await send(others) : answer;
+    if (!rest.ok) return rest;
+    const { reason } = answer;
+    return {
+      ok: true,
+      lines: [
+        ...rest.lines,
+        ...request.lines
+          .filter(isRead)
+          .map(({ index }) => ({ index, state: "failed" as const, reason })),
+      ],
+    };
   },
   readingApp: () => settings.readingApp,
   readingService: () => settings.readingService,

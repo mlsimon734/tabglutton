@@ -3,6 +3,7 @@ import type { DigestLineChange } from "../src/bridge-protocol.js";
 import type { CloseOutcome } from "../src/tab-close.js";
 import {
   digestEnding,
+  digestForecast,
   DIGESTS_KEY,
   type DigestItemRecord,
   type DigestRecord,
@@ -79,7 +80,7 @@ function harness(live: LiveTab[], overrides: Partial<DigestActionDeps> = {}): Ha
     readUndoLog: async () => h.log,
     closeTabs: async (tabIds, digestId): Promise<CloseOutcome> => {
       h.closed.push(tabIds);
-      const batchId = "batch-1";
+      const batchId = `batch-${h.closed.length}`;
       h.log = [
         {
           id: batchId,
@@ -94,6 +95,7 @@ function harness(live: LiveTab[], overrides: Partial<DigestActionDeps> = {}): Ha
             index: 0,
           })),
         },
+        ...h.log,
       ];
       h.live = h.live.filter((t) => !tabIds.includes(t.id));
       return {
@@ -600,6 +602,20 @@ describe("digest actions", () => {
     expect(stored().items[0]?.userLine).toBeUndefined();
   });
 
+  test("a line the user emptied is written empty; only Reset brings the agent's words back", async () => {
+    seed([note(1, "https://a.test/")]);
+    const h = harness(abc());
+    const actions = new DigestActions(h.deps);
+    const edit = (text: string | null) =>
+      actions.handle({ type: "digest-edit-line", digestId: ID, index: 0, text });
+    await edit("");
+    await edit(null);
+    expect(stored().items[0]?.userLine).toBeUndefined();
+    await edit("");
+    await actions.act(ID, "note");
+    expect(h.asked[0]?.[0]?.want?.reason).toBe("");
+  });
+
   describe("Approve", () => {
     const four = (): DigestItemRecord[] => [
       item(1, "https://a.test/", "track"),
@@ -690,6 +706,97 @@ describe("digest actions", () => {
       const h = harness(abc(), { writeLines: async () => ({ ok: false, reason: "offline" }) });
       await new DigestActions(h.deps).approve(ID);
       expect(stored().finishedAt).toBeUndefined();
+    });
+
+    test("Try again leaves alone a page the user opened again after its close", async () => {
+      seed([item(1, "https://a.test/", "close"), note(2, "https://b.test/")]);
+      const h = harness(abc(), { writeLines: async () => ({ ok: false, reason: "offline" }) });
+      const actions = new DigestActions(h.deps);
+      await actions.approve(ID);
+      expect(h.closed).toEqual([[1]]);
+      h.live = [...h.live, tab(9, "https://a.test/")];
+      const open = await view(actions);
+      expect(digestForecast(open.items)).toMatchObject({ closes: 1, presses: 1, stays: 0 });
+      expect(digestEnding(open.items)).toMatchObject({ closed: 1, open: 1 });
+      await actions.approve(ID);
+      expect(h.closed).toEqual([[1]]);
+      // Sent somewhere else since, it is a new decision about the page.
+      await actions.handle({ type: "digest-set-fate", digestId: ID, indexes: [0], fate: "track" });
+      await actions.approve(ID);
+      expect(h.moves).toEqual([[1, [9]]]);
+    });
+
+    test("two presses at once close each tab once", async () => {
+      seed(four());
+      const h = harness(tabs());
+      const actions = new DigestActions(h.deps);
+      await Promise.all([actions.approve(ID), actions.approve(ID)]);
+      expect(h.closed).toEqual([[2, 3]]);
+      expect(h.log).toHaveLength(1);
+      expect(stored().finishedAt).toBeNumber();
+    });
+
+    test("a row moved out of Close while its tab is checked is not closed", async () => {
+      seed([item(1, "https://a.test/", "close"), item(2, "https://b.test/", "close")]);
+      const h = harness(abc());
+      const actions = new DigestActions(h.deps);
+      const { getTab } = h.deps;
+      h.deps.getTab = async (id) => {
+        const move = { type: "digest-set-fate" as const, digestId: ID, fate: "track" as const };
+        if (id === 2) await actions.handle({ ...move, indexes: [0] });
+        return getTab(id);
+      };
+      await actions.act(ID, "close");
+      expect(h.closed).toEqual([[2]]);
+    });
+
+    test("a line that failed is held even when its tab is gone", async () => {
+      seed([note(8, "https://gone.test/"), item(1, "https://a.test/", "close")]);
+      const h = harness(abc(), { writeLines: async () => ({ ok: false, reason: "offline" }) });
+      const actions = new DigestActions(h.deps);
+      expect(await actions.approve(ID)).toMatchObject({ ok: true, lines: { failed: 1 } });
+      const { held } = digestEnding((await view(actions)).items);
+      expect(held.map((i) => i.index)).toEqual([0]);
+    });
+
+    test("a Track tab the browser would not move is held", async () => {
+      seed([item(1, "https://a.test/", "track"), item(2, "https://b.test/", "close")]);
+      const h = harness(abc(), { moveToTop: async () => ({ from: [], landed: [] }) });
+      const actions = new DigestActions(h.deps);
+      await actions.approve(ID);
+      const { held } = digestEnding((await view(actions)).items);
+      expect(held.map((i) => [i.index, i.outcome])).toEqual([[0, "failed"]]);
+    });
+
+    test("Undo goes back in the order things happened", async () => {
+      seed(four());
+      const h = harness(tabs());
+      const order: string[] = [];
+      const { undoClose, restoreOrder } = h.deps;
+      h.deps.undoClose = (id) => (order.push(id), undoClose(id));
+      h.deps.restoreOrder = (from) => (order.push("move"), restoreOrder(from));
+      const actions = new DigestActions(h.deps);
+      for (const fate of ["note", "track", "close"] as const) {
+        await actions.act(ID, fate);
+        await Bun.sleep(2);
+      }
+      await actions.handle({ type: "digest-undo-all", digestId: ID });
+      expect(order).toEqual(["batch-2", "move", "batch-1"]);
+    });
+
+    test("an Undo that could reopen nothing says so, and the digest stays ended", async () => {
+      seed([item(1, "https://a.test/", "close")]);
+      const h = harness(abc());
+      const actions = new DigestActions(h.deps);
+      await actions.approve(ID);
+      h.deps.undoClose = async (batchId) => ({ batchId, restored: 0, failed: 1 });
+      expect(await actions.handle({ type: "digest-undo-all", digestId: ID })).toEqual({
+        ok: true,
+        restored: 0,
+        failed: 1,
+        moved: 0,
+      });
+      expect(stored().finishedAt).toBeNumber();
     });
 
     test("settling the last section on its own ends the digest too; moving a row reopens it", async () => {

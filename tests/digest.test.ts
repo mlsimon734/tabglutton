@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { displayUrl } from "../src/normalize.js";
 import {
   buildDigestView,
+  digestEnding,
   digestId,
   digestUndoState,
   exclusionFor,
@@ -9,6 +10,7 @@ import {
   digestLabel,
   freshDigest,
   isSenderPage,
+  lineIsCurrent,
   lineLeftBehind,
   lineToRemove,
   lineToWrite,
@@ -22,6 +24,7 @@ import {
   retainDigests,
   routeGate,
   summarizeDigest,
+  takenRows,
   waitingDigests,
   moveUndoState,
   withClose,
@@ -443,6 +446,35 @@ describe("views", () => {
     // A gone tab keeps the favicon it had when it was read.
     expect(view.items[1]?.favIconUrl).toBe("https://b.test/f.ico");
     expect(view.items[2]?.page).toBeUndefined();
+  });
+
+  test("a close is done with its row until an Undo or another section", () => {
+    const closed = withClose(record([rec(1, "https://a.test/"), rec(2, "https://a.test/")]), {
+      startedAt: 10,
+      at: 11,
+      batchId: "b",
+      fate: "close",
+      outcomes: [{ index: 0, outcome: "closed" }],
+    });
+    expect([...takenRows(closed)]).toEqual([0]);
+    const undone = { ...closed, use: { reopened: [], undone: [{ at: 20, indexes: [0] }] } };
+    expect(takenRows(undone).size).toBe(0);
+    const again = withClose(undone, { ...closed.closes[0]!, startedAt: 30, at: 31, batchId: "c" });
+    expect([...takenRows(again)]).toEqual([0]);
+    const [first, second] = again.items;
+    const moved = { ...again, items: [{ ...first!, userFate: "note" as const }, second!] };
+    expect(takenRows(moved).size).toBe(0);
+    // Its copy is still open, under a row that keeps it: one page, one tab.
+    const view = buildDigestView(closed, [tab(2, "https://a.test/")], [], opts);
+    expect(digestEnding(view.items)).toMatchObject({ closed: 1, open: 1 });
+  });
+
+  test("a line approved before 0.6.2 with the agent's words is left as it is", () => {
+    const row = rec(1, "https://a.test/", { fate: "close", userFate: "track" });
+    const wrote = { ...wantedLine(row)!, reason: row.reason };
+    const route = { state: "written" as const, file: "Tracker.md", at: 1, wrote };
+    expect(lineIsCurrent({ ...row, route })).toBe(true);
+    expect(lineIsCurrent({ ...row, route, userLine: { text: "" } })).toBe(false);
   });
 
   test("a closed row locks while its page is gone, and not once copies reopen", () => {

@@ -38,6 +38,8 @@ it writes the line of a tab you rescued without a reason.
   line starts empty, and is just the link if you leave it so.
 - Moving a row in a digest keeps your place in the list, and the preview stays on the row you moved.
 - The preview's buttons are in reach at every scroll position and never under the bar.
+- Emptying a digest line leaves it empty. It used to bring back the agent's words; Reset does that.
+- Pressing a section's button again no longer closes a page you had opened again yourself.
 - After Undo, two copies of one page can be closed again; they used to be left as "ambiguous".
 - The full view's action bar no longer runs off both sides of a window about 1040px wide.
 - The view switch and search box stay put when Digest appears or you select a tab.

@@ -597,7 +597,9 @@ closer `tabs_close` uses (`src/tab-close.ts`) as one batch recorded under the di
 the section's fate (pinned and active tabs excluded), and the panel's Undo is read from the
 undo log by batch id. **Approve** does every section in one press: one `digest_lines` request,
 one close batch, then the moves. A press on Track, Note, or Read when the reading list is a note, first sends that section's lines to Gullet
-(`digest_lines`); a line whose `reason` is empty is written as the link alone. The route gate (`routeGate`, `src/digest.ts`) holds a Note row open until
+(`digest_lines`); a line whose `reason` is empty is written as the link alone.
+A Gullet too old for a Read row's line refuses the whole request, so the others are sent again
+without it and only the Read rows report `outdated`. The route gate (`routeGate`, `src/digest.ts`) holds a Note row open until
 Gullet reports its line written as it now reads. A Read row is held the same way, or, when the
 reading list is an app, until the agent gives `savedTo`. No
 `BRIDGE_PROTO` bump: Gullet refuses a report with `unsupported` before sending it to an
