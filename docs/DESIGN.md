@@ -265,11 +265,14 @@ takes the fill; in the full view Dedup is never filled.
   becomes `.dk-expand` under the row, which leaves out what the row already shows). The Digest
   is wider than the Tabs queue (1240px against 1000px) and the pane holds at 26.5rem (its fate switch, at 9px per button, and Show on one line), so the
   extra room goes to the list in every lens; the verdict lens keeps the agent's reasoning to a
-  24rem measure, so switching lens moves neither the head nor the pane. The head
-  is the sitting's label, a `.seg.digest-lens` (Verdict | Site | Topic) and the Earlier
-  select, then one meta line. **Verdict lens:** rows tiered by section, Track rows with a
-  16:9 thumbnail, Read and Note rows two lines, Close and Leave open rows one
-  line. A row drags into any section on screen (`.is-drop`); the fates without one wait as
+  24rem measure, so switching lens moves neither the head nor the pane. The head sits over the
+  list, not over the pane, so the pane has the window's whole height and its fate buttons
+  (sticky at its foot) start above the bar. It is the sitting's label, a `.seg.digest-lens`
+  (Verdict | Site | Topic) and the Earlier select, then "N tabs · date"; where they came from
+  and who reported them is behind the "i". The strip of fate counts shows only in the site and
+  topic lenses, since the verdict lens's headings carry the counts. **Verdict lens:** rows
+  tiered by section, Track rows with a 16:9 thumbnail, Read and Note rows two lines, Close and
+  Leave open rows one line: title, host, and the agent's reason in a column of its own. A row drags into any section on screen (`.is-drop`); the fates without one wait as
   `.fate-bucket`s in a small `.fate-rail` to the right of the list, level with the lifted row, over the preview pane
   (`popup/fate-drag.ts`), so sections are a move up or down and buckets a move across. Below the
   desk width the rail lies over the list's right edge, or its left when the row was taken near
@@ -291,15 +294,22 @@ takes the fill; in the full view Dedup is never filled.
   `--muted-soft` / hairline, so Close is not red. **Two voices, visibly apart:** upright text and
   images are the page's own (recorded by the extension), italic text behind a dashed rule
   labelled "Agent" is the agent's claim; a quote that only repeats the description is not
-  shown. **The line that will be written is the user's to edit:** in the pane a Note or
+  shown. **One Approve:** the floating bar (`#digest-bar`, the Tabs side's action bar in the same
+  place) says what pressing it does and does it for every section. A section's own button
+  (`.digest-act`) is `quiet` and shows while the section is pointed at or holds focus. Once
+  nothing is left to press the list gives way to `.digest-end`: "Done." (or "Nearly done." with
+  the reason and Try again), what closed and stayed, the notes by name, then Undo and Show the
+  list as `quiet` buttons. It is the only screen with nothing on it to decide, so it carries no
+  colour and no picture. Show the list brings the rows back with the same Undo in the bar. **The line that will be written is the user's to edit:** in the pane a Note or
   Track row carries it in a field, with the note's name below (`.dk-note`) and no caption. It
   is italic while it is still the agent's words and upright once edited; `e` goes to it, Enter
-  or leaving keeps the edit, Escape drops it, and characters are counted only near the limit. The section's button says what it will do:
+  or leaving keeps the edit, Escape drops it, and characters are counted only near the limit. A row moved out of Close has no line to
+  start from (the agent argued for the opposite), so its field is empty and asks "Why keep it?". The section's button says what it will do:
   **Write and close** / **Write and move to top** while a line is pending, plain **Close** /
   **Move to top** when none is. A failed line says why on its row (`.st-failed`). Compact rows pop B's hover card (`.dk-peek`) after 350ms, never on the focused row,
   below the desk width, or without a hover pointer. A missing image is the favicon tile, not
-  a blank. Fate sections reuse `.section-head`; **Move to top** is `.primary` (the only fill
-  on the page), **Close n** `.danger`, and after an action the head carries the result line
+  a blank. Fate sections reuse `.section-head`; **Approve** is `.primary`, the only fill
+  on the page, and after a section's own action its head carries the result line
   and a `.quiet` Undo; the result is said there and in the toast, nowhere else. After Close
   the closed rows fold into one `.dk-fold` line that only offers to show them. A strip of
   fate bars under the provenance line jumps to each section. The popup announces a waiting

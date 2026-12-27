@@ -17,10 +17,10 @@
 //
 // The one place that holds the user's own words is the line editor in the
 // preview: what a Track, Read or Note row will leave in its note. Editing it writes
-// nothing; the section's button approves its rows' lines and then acts.
+// nothing; Approve, or the section's own button, writes the lines and then acts.
 //
-// Nothing here acts on a tab by itself. The verdict sections' buttons send the
-// background a request; the background re-resolves every row against the
+// Nothing here acts on a tab by itself. Approve, and each verdict section's own
+// button, send the background a request; the background re-resolves every row against the
 // browser at that moment and reports what it did per row. A lens only gathers
 // rows differently, and a group-wide move is a fate change, never a close.
 
@@ -32,25 +32,34 @@ import {
   SAVE_SERVICES,
   type DigestFate,
   type DigestRouteFailure,
+  type SaveServiceId,
 } from "../src/bridge-protocol.js";
 import type {
+  DigestActMessage,
   DigestActResponse,
+  DigestApproveMessage,
   DigestEditLineResponse,
   DigestLinesDone,
   GetDigestsResponse,
 } from "../src/digest-actions.js";
 import {
+  actsOnTab,
+  digestEnding,
+  digestForecast,
   digestSources,
+  pressable,
   sectionAction,
+  waiting,
   waitingDigests,
   type DigestAction,
   type DigestActionRecord,
+  type DigestEnding,
+  type DigestForecast,
   type DigestItemOutcome,
   type DigestItemView,
   type DigestLineView,
   type DigestSummary,
   type DigestView,
-  exclusionFor,
 } from "../src/digest.js";
 import {
   countsText,
@@ -80,27 +89,31 @@ import { stepFocus } from "./tab-rows.js";
 export interface DigestPanelHost {
   /** Show a result, with Undo when `undo` is given. */
   toast: (text: string, undo?: () => void) => void;
+  /** Take down a toast whose Undo the next press makes stale. */
+  clearToast: () => void;
   /** The list of stored digests changed (the view switch shows or hides on it). */
   onList: (list: DigestSummary[]) => void;
+  /** The floating bar the panel's Approve lives in. */
+  bar: HTMLElement;
 }
 
 /** What each verdict section's button does and what stays open, behind the badge in its head. */
 function sectionInfo(fate: DigestFate, view: DigestView | null): string {
   if (fate === "read" && view?.readingService) {
     const { name } = SAVE_SERVICES[view.readingService];
-    return `Saves each page to ${name} with its line as the note, then closes the tab. Nothing is saved before you press the button. A tab stays open unless ${name} confirms the save.`;
+    return `Approving saves each page to ${name} with its line as the note, then closes the tab. A tab stays open unless ${name} confirms the save.`;
   }
   const readingApp = view?.readingApp;
   if (fate !== "read" || !readingApp) return SECTION_INFO[fate];
-  return `Closes the tabs the agent says it saved to ${readingApp}. Tabglutton has not checked. The others stay open.`;
+  return `Approving closes the tabs the agent says it saved to ${readingApp}. Tabglutton has not checked. The others stay open.`;
 }
 
 const SECTION_INFO: Record<DigestFate, string> = {
   track:
-    "These stay open. The button writes each line to your tracker note, then moves the tabs to the top of their window.",
-  read: `Writes each line to your ${READING_NOTE} note, then closes the tab. Nothing is written before you press the button. A tab whose line fails stays open.`,
-  note: "Writes each line to its note, then closes the tab. Nothing is written before you press the button. A tab whose line fails stays open.",
-  close: "Closes these as one batch. Undo brings them back.",
+    "These stay open. Approving writes each line to your tracker note, then moves the tabs to the top of their window.",
+  read: `Approving writes each line to your ${READING_NOTE} note, then closes the tab. A tab whose line fails stays open.`,
+  note: "Approving writes each line to its note, then closes the tab. A tab whose line fails stays open.",
+  close: "Approving closes these. Undo brings them back.",
   "could-not-read": "The agent could not read these, or you moved them here. They stay open.",
 };
 
@@ -170,7 +183,7 @@ export function routeLabel(row: DigestItemView): StatusPart | null {
       text: `saved to ${name}`,
       tone: "quiet",
       title: row.route.noted
-        ? `${name} confirmed the save. The line is its note there.`
+        ? `${name} confirmed the save.`
         : `${name} confirmed it has the page. The line was not added: the page was already there, or ${name} did not take the note.`,
     };
   }
@@ -211,7 +224,7 @@ export function routeLabel(row: DigestItemView): StatusPart | null {
   return {
     text: "edit not written",
     tone: "quiet",
-    title: `${basename(route.file)} still has the line as it was. The ${FATE_NAME[fate]} section's button updates it.`,
+    title: `${basename(route.file)} still has the line as it was. Approving updates it.`,
   };
 }
 
@@ -296,8 +309,14 @@ function infoBadge(text: string, key: string): HTMLButtonElement {
   return b;
 }
 
-/** Who reported the digest, where its note is, and what its verdicts are worth. */
-export function provenance(view: Pick<DigestView, "reporter" | "mirror">): string {
+/** Where the sitting's tabs came from, who reported them, and what the verdicts are worth. */
+export function provenance(view: Pick<DigestView, "reporter" | "mirror" | "sitting">): string {
+  const { sources, firstAccessed, lastAccessed } = view.sitting;
+  const from = sources.length > 0 ? `From ${digestSources(sources).join(", ")}. ` : "";
+  const used =
+    firstAccessed !== undefined && lastAccessed !== undefined
+      ? `Tabs last used ${clockRange(firstAccessed, lastAccessed)}. `
+      : "";
   const client = [view.reporter.client, view.reporter.clientVersion].filter(Boolean).join(" ");
   const by = client ? `Reported by ${client} (self-reported)` : "Written by an agent";
   const via = view.reporter.gullet ? ` via Gullet ${view.reporter.gullet}` : "";
@@ -307,7 +326,7 @@ export function provenance(view: Pick<DigestView, "reporter" | "mirror">): strin
       : view.mirror.state === "off"
         ? " The digest note is off."
         : "";
-  return `${by}${via}. An agent’s reading of web pages: check a verdict before trusting it.${note}`;
+  return `${from}${used}${by}${via}. An agent’s reading of web pages: check a verdict before trusting it.${note}`;
 }
 
 /** host + path of an outbound link, in mono — shown, never linked. */
@@ -323,7 +342,6 @@ function shortLink(url: string): string {
   }
 }
 
-/** A CSS `url()` for an image the extension recorded or the browser reported. */
 /**
  * The line a section head carries after an action: what happened, counted by
  * outcome, in the order a reader cares about.
@@ -372,6 +390,12 @@ export function sectionNote(rows: readonly DigestItemView[]): string {
   return held > 0 ? `${held} held open` : "";
 }
 
+/** An Undo has put back every tab this press closed, so its count is no longer true. */
+export function reopenedAll(record: DigestActionRecord, rows: readonly DigestItemView[]): boolean {
+  const closed = record.outcomes.filter((o) => o.outcome === "closed").map((o) => o.index);
+  return closed.length > 0 && !rows.some((r) => r.locked && closed.includes(r.index));
+}
+
 /** Rows whose line the section's button would write. */
 function writable(items: DigestItemView[]): DigestItemView[] {
   return items.filter((i) => i.line?.pending && !i.locked);
@@ -390,19 +414,66 @@ export function actLabel(
   return acts === 0 ? verb : `${verb} and ${act.toLowerCase()}`;
 }
 
-/**
- * Rows the section's button would act on right now, by the view's live state —
- * the same exclusions `planDigestAction` applies, so the count on the button is
- * the count the background will attempt. A row waiting only for its line counts,
- * since the same press writes it.
- */
-function actionable(items: DigestItemView[], action: DigestAction): DigestItemView[] {
-  return items.filter(
-    (i) =>
-      (i.gate === undefined || i.line?.pending) &&
-      i.live === "open" &&
-      exclusionFor(i, action) === null,
-  );
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** What Approve will do, as the words beside it. */
+export function forecastText(f: DigestForecast): string {
+  const parts = [
+    ...(f.saves ? [`save ${plural(f.saves, "page")}`] : []),
+    ...(f.writes ? [`write ${plural(f.writes, "line")}`] : []),
+    ...(f.closes ? [`close ${plural(f.closes, "tab")}`] : []),
+    ...(f.stays ? [`keep ${f.stays} open`] : []),
+  ];
+  return capital(parts.join(", "));
+}
+
+/** "Zine ideas, Baking and 2 more": note names, without folders or `.md`. */
+function noteNames(files: readonly string[]): string {
+  const names = files.map((f) => basename(f).replace(/\.md$/, ""));
+  const shown = names.length > 3 ? names.slice(0, 2) : names;
+  const rest = names.length - shown.length;
+  const all = rest > 0 ? [...shown, `${rest} more`] : shown;
+  return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : (all[0] ?? "");
+}
+
+/** Why a row did not come out as approved. */
+function heldReason(row: DigestItemView): string {
+  const failed =
+    row.route?.state === "failed"
+      ? row.route.reason
+      : row.route?.state === "written"
+        ? row.route.problem
+        : undefined;
+  if (failed) return ROUTE_FAILURE[failed];
+  if (row.gate === "not-saved") return "the agent did not say it saved it";
+  if (row.pinned) return "pinned";
+  if (row.active) return "the tab you were on";
+  if (row.live === "ambiguous") return "more than one tab matches";
+  return "the tab did not close";
+}
+
+/** The end screen's words. `problem` is what still needs the user. */
+export function endingText(e: DigestEnding): { title: string; lines: string[]; problem?: string } {
+  const closed = `${plural(e.closed, "tab")} closed`;
+  const lines = [e.open > 0 ? `${closed}, ${e.open} still open.` : `${closed}.`];
+  const wrote = e.notes.reduce((n, note) => n + note.lines, 0);
+  if (wrote > 0) {
+    lines.push(
+      `${plural(wrote, "line")} ${wrote === 1 ? "is" : "are"} in your notes: ${noteNames(e.notes.map((n) => n.file))}.`,
+    );
+  }
+  for (const [id, n] of Object.entries(e.saved)) {
+    const { name } = SAVE_SERVICES[id as SaveServiceId];
+    lines.push(`${plural(n, "page")} ${n === 1 ? "is" : "are"} in ${name}.`);
+  }
+  if (e.held.length === 0) return { title: "Done.", lines };
+  const why = [...new Set(e.held.map(heldReason))].join("; ");
+  const n = e.held.length;
+  return {
+    title: "Nearly done.",
+    lines,
+    problem: `${n} ${n === 1 ? "row needs" : "rows need"} another look: ${why}.`,
+  };
 }
 
 /** The status parts, as one line of plain text. Each part is text and a tooltip, nothing else. */
@@ -472,9 +543,14 @@ function renderSiteLine(row: DigestItemView): HTMLElement {
   return line;
 }
 
-/** The words a row carries: the user's for its line where they gave any, else the agent's reason. */
+/**
+ * The words a row carries: the user's for its line where they gave any, else the
+ * agent's reason. A row the user took out of Close has neither until they write
+ * some, and shows its site instead.
+ */
 function renderSay(row: DigestItemView): HTMLElement {
   const text = row.line?.text ?? row.reason;
+  if (text === "") return el("p", "dk-say one is-yours", row.host);
   const say = el("p", row.line?.yours ? "dk-say one is-yours" : "dk-say one", text);
   say.title = text;
   return say;
@@ -511,6 +587,8 @@ function renderAgent(row: DigestItemView, clamp?: "clamp2", withReason = true): 
   return box;
 }
 
+const UNDO_ALL_TITLE = "Reopen every tab this digest closed. Lines in your notes stay there.";
+
 /** The line editor counts characters only once this few are left. */
 const COUNT_FROM = 40;
 
@@ -531,7 +609,13 @@ export class DigestPanel {
   private focusedIndex: number | null = null;
   private lens: DigestLens = "verdict";
   private showClosed = false;
+  /** The list of a finished digest, asked for from its end screen. */
+  private showList = false;
   private busy = false;
+  private readonly forecast = el("span", "digest-forecast");
+  private readonly approveButton = button("primary", "Approve");
+  private readonly undoAllButton = button("quiet", "Undo", UNDO_ALL_TITLE);
+  private readonly backButton = button("quiet", "Hide the list");
   /** Set while an edit is being kept, and after one that was refused. */
   private draft: LineDraft | null = null;
   private editors = 0;
@@ -550,6 +634,16 @@ export class DigestPanel {
     this.host = host;
     this.watchTabs();
     this.focusClaim = createFocusClaim(root);
+    const cluster = el("div", "action-cluster");
+    cluster.append(this.forecast, this.undoAllButton, this.backButton, this.approveButton);
+    host.bar.append(cluster);
+    this.approveButton.addEventListener("click", () => void this.approve());
+    this.undoAllButton.addEventListener("click", () => void this.undoAll());
+    this.backButton.addEventListener("click", () => {
+      this.showList = false;
+      this.focusClaim.take();
+      this.render();
+    });
     this.drag = mountFateDrag(root, {
       row: (index) => {
         const row = this.view?.items[index];
@@ -620,6 +714,7 @@ export class DigestPanel {
     this.selectedId = digestId;
     this.focusedIndex = null;
     this.showClosed = false;
+    this.showList = false;
   }
 
   /** `takeFocus`: the view switch hands DOM focus over to this panel. */
@@ -677,9 +772,17 @@ export class DigestPanel {
     const view = this.view;
     const hadFocus = this.focusClaim.held();
     const focusKey = (document.activeElement as HTMLElement | null)?.dataset?.focusKey;
+    this.renderBar();
     if (!view) {
       this.pane = null;
       this.root.replaceChildren(this.renderEmpty());
+      return;
+    }
+    if (this.ended) {
+      this.pane = null;
+      const end = this.renderEnd(view);
+      this.root.replaceChildren(end);
+      if (hadFocus) end.querySelector<HTMLElement>(".digest-end-title")?.focus();
       return;
     }
     const order = this.orderedIndices();
@@ -687,7 +790,6 @@ export class DigestPanel {
       this.focusedIndex = order[0] ?? null;
     }
     const doc = el("article", "digest-doc");
-    doc.append(this.renderHead(view));
     const desk = el("div", "desk");
     const list = el("div", "desk-list");
     // A site or topic lens is one column grid down every group (devour.css `.lens-grid`).
@@ -698,17 +800,92 @@ export class DigestPanel {
     const pane = el("aside", "desk-pane");
     pane.setAttribute("aria-label", "Preview");
     this.pane = pane;
-    desk.append(list, pane);
+    desk.append(this.renderHead(view), list, pane);
     doc.append(desk);
     this.root.replaceChildren(doc);
     this.renderFocus();
     if (hadFocus) this.restoreFocus(focusKey);
   }
 
+  /** The end screen is up in place of the list. */
+  private get ended(): boolean {
+    return this.view?.finished === true && !this.showList;
+  }
+
+  /** The floating bar: what Approve will do and the button, or a finished list's way back. */
+  private renderBar(): void {
+    const view = this.view;
+    this.host.bar.hidden = !view || this.ended;
+    if (!view || this.ended) return;
+    const forecast = digestForecast(view.items);
+    const { finished } = view;
+    // A list with nothing left to press and no end to go back to says nothing.
+    if (!finished && forecast.presses === 0) this.host.bar.hidden = true;
+    this.forecast.textContent = finished
+      ? (endingText(digestEnding(view.items)).lines[0] ?? "")
+      : forecastText(forecast);
+    this.approveButton.hidden = finished;
+    this.approveButton.disabled = this.busy;
+    this.undoAllButton.hidden = !finished || !this.canUndoAll(view);
+    this.undoAllButton.disabled = this.busy;
+    this.backButton.hidden = !finished;
+  }
+
+  private canUndoAll(view: DigestView): boolean {
+    return view.undo !== null || view.moveUndo !== null;
+  }
+
+  /** What the list gives way to once it is approved: how it came out, and Undo. */
+  private renderEnd(view: DigestView): HTMLElement {
+    const doc = el("article", "digest-doc");
+    const head = el("header", "digest-head");
+    const bar = el("div", "digest-titlebar");
+    bar.append(el("h2", "digest-title", this.titleOf(view)));
+    const earlier = this.renderEarlier(view);
+    if (earlier) bar.append(earlier);
+    head.append(bar);
+
+    const ending = digestEnding(view.items);
+    const { title, lines, problem } = endingText(ending);
+    const end = el("section", "digest-end");
+    const name = el("h3", "digest-end-title", title);
+    name.tabIndex = -1;
+    end.append(name, ...lines.map((line) => el("p", undefined, line)));
+    if (problem) end.append(el("p", "digest-end-problem", problem));
+
+    const acts = el("div", "digest-end-acts");
+    const add = (cls: string, text: string, does: () => void, tip?: string): void => {
+      const b = button(cls, text, tip);
+      b.disabled = this.busy;
+      b.addEventListener("click", does);
+      acts.append(b);
+    };
+    const next = this.list.find((d) => d.id !== view.id && waiting(d, Date.now()));
+    if (ending.held.some(pressable)) add("primary", "Try again", () => void this.approve());
+    else if (next) {
+      add("primary", "Next digest", () => {
+        this.select(next.id);
+        this.focusClaim.take();
+        void this.refresh();
+      });
+    }
+    if (this.canUndoAll(view)) add("quiet", "Undo", () => void this.undoAll(), UNDO_ALL_TITLE);
+    add("quiet", "Show the list", () => {
+      this.showList = true;
+      this.focusClaim.take();
+      this.render();
+    });
+    end.append(acts);
+    doc.append(head, end);
+    return doc;
+  }
+
   /**
    * Put DOM focus back after a rebuild: on the same control when it has a
    * stable key (the lens buttons), else on the focused row, so Tab and j/k
-   * never drift apart and a fate key never drops focus to `<body>`.
+   * never drift apart and a fate key never drops focus to `<body>`. It never
+   * scrolls: a rebuild is not the user going anywhere, and the focused row may
+   * be a long way from what they are looking at. The keys scroll for themselves.
    */
   private restoreFocus(focusKey: string | undefined): void {
     const same = focusKey
@@ -721,7 +898,6 @@ export class DigestPanel {
     const row = this.rowEl(this.focusedIndex);
     if (!row) return;
     row.focus({ preventScroll: true });
-    row.scrollIntoView({ block: "nearest" });
   }
 
   private rowEl(index: number | null): HTMLElement | null {
@@ -741,30 +917,24 @@ export class DigestPanel {
   private renderHead(view: DigestView): HTMLElement {
     const head = el("header", "digest-head");
     const bar = el("div", "digest-titlebar");
-    const sources = digestSources(view.sitting.sources);
-    bar.append(
-      el("h2", "digest-title", view.sitting.label || sources.join(" · ") || "Digest"),
-      this.renderTools(view),
-    );
+    bar.append(el("h2", "digest-title", this.titleOf(view)), this.renderTools(view));
     head.append(bar);
 
-    const meta: string[] = [];
-    if (view.sitting.label && sources.length > 0) meta.push(sources.join(" · "));
-    meta.push(plural(view.items.length, "tab"));
-    const { firstAccessed, lastAccessed } = view.sitting;
-    if (firstAccessed !== undefined && lastAccessed !== undefined) {
-      meta.push(clockRange(firstAccessed, lastAccessed));
-    }
-    meta.push(dayAndClock(view.receivedAt));
-    const line = el("p", "digest-meta", meta.join(" · "));
+    const meta = `${plural(view.items.length, "tab")} · ${dayAndClock(view.receivedAt)}`;
+    const line = el("p", "digest-meta", meta);
     line.append(infoBadge(provenance(view), "about"));
     head.append(line);
     if (view.mirror.state === "failed") {
       head.append(el("p", "digest-problem", `Digest note not written: ${view.mirror.reason}`));
     }
     if (view.receipt) head.append(this.renderReceipt(view.receipt));
-    head.append(this.renderStrip(view));
+    // The verdict lens's own headings carry these counts.
+    if (this.lens !== "verdict") head.append(this.renderStrip(view));
     return head;
+  }
+
+  private titleOf(view: DigestView): string {
+    return view.sitting.label || digestSources(view.sitting.sources).join(" · ") || "Digest";
   }
 
   /** The lens switch and, with more than one digest, the earlier ones. */
@@ -784,31 +954,32 @@ export class DigestPanel {
       seg.append(b);
     }
     tools.append(seg);
-
-    if (this.list.length > 1) {
-      const select = el("select", "digest-earlier");
-      select.setAttribute("aria-label", "Show an earlier digest");
-      select.dataset.focusKey = "earlier";
-      for (const d of this.list) {
-        const option = el(
-          "option",
-          undefined,
-          `${dayAndClock(d.receivedAt)} · ${d.label} (${d.items})`,
-        );
-        option.value = d.id;
-        option.selected = d.id === view.id;
-        select.append(option);
-      }
-      select.addEventListener("change", () => {
-        this.selectedId = select.value;
-        this.draft = null;
-        this.focusedIndex = null;
-        this.showClosed = false;
-        void this.refresh();
-      });
-      tools.append(select);
-    }
+    const earlier = this.renderEarlier(view);
+    if (earlier) tools.append(earlier);
     return tools;
+  }
+
+  /** The stored digests to switch between, or null with only one. */
+  private renderEarlier(view: DigestView): HTMLElement | null {
+    if (this.list.length < 2) return null;
+    const select = el("select", "digest-earlier");
+    select.setAttribute("aria-label", "Show an earlier digest");
+    select.dataset.focusKey = "earlier";
+    for (const d of this.list) {
+      const option = el(
+        "option",
+        undefined,
+        `${dayAndClock(d.receivedAt)} · ${d.label} (${d.items})`,
+      );
+      option.value = d.id;
+      option.selected = d.id === view.id;
+      select.append(option);
+    }
+    select.addEventListener("change", () => {
+      this.select(select.value);
+      void this.refresh();
+    });
+    return select;
   }
 
   /** What the user did with the digest's closes. Counts only; the rows say which. */
@@ -881,7 +1052,11 @@ export class DigestPanel {
     return section;
   }
 
-  /** A verdict section's note and its one action, with Undo once it has run. */
+  /**
+   * A verdict section's note, and its own action for settling it ahead of the
+   * rest: out of sight until the section is pointed at or holds focus, since
+   * Approve covers it. Undo stays in sight once it has run.
+   */
   private renderVerdictHead(
     view: DigestView,
     fate: DigestFate,
@@ -897,12 +1072,12 @@ export class DigestPanel {
         : action === "close"
           ? view.sectionCloses[fate]
           : undefined;
-    const targets = action ? actionable(rows, action) : [];
+    const targets = rows.filter(actsOnTab);
     const writes = action ? writable(rows) : [];
-    const pressed = new Set([...targets, ...writes]).size;
+    const pressed = rows.filter(pressable).length;
     const saves = writes.some((r) => r.line?.service);
     let note: string;
-    if (action && record) note = actionSummary(action, record);
+    if (action && record && !reopenedAll(record, rows)) note = actionSummary(action, record);
     else if (action && pressed === 0 && rows.every((r) => r.live !== "open")) {
       note = "none open in this workspace";
     } else note = sectionNote(rows);
@@ -916,7 +1091,7 @@ export class DigestPanel {
       undo.addEventListener("click", () => void this.undoMove());
       acts.append(undo);
     }
-    if (action === "close" && view.undo?.fate === fate) {
+    if (action === "close" && view.undo?.fates.length === 1 && view.undo.fates[0] === fate) {
       const undo = button(
         "quiet digest-undo",
         "Undo",
@@ -938,7 +1113,7 @@ export class DigestPanel {
           ? "Move these tabs to the top of their window, after the pinned tabs. Undo puts them back."
           : "Close these tabs as one batch — Undo brings them back";
       const act = button(
-        action === "top" ? "primary digest-act" : "danger digest-act",
+        "quiet digest-act",
         actLabel(action, writes.length, targets.length, saves),
         writes.length > 0
           ? `${saves ? `Save ${plural(writes.length, "page")}` : `Write ${plural(writes.length, "line")} to your vault`} as they read here${targets.length > 0 ? `, then: ${does}` : "."}`
@@ -1032,7 +1207,8 @@ export class DigestPanel {
     } else {
       const l1 = el("div", "dk-l1");
       l1.append(this.titleEl(row), this.hostEl(row));
-      li.append(renderFavicon(row), l1, renderStatus(status));
+      // The reason is what a close is trusted on, so it is read without a click.
+      li.append(renderFavicon(row), l1, renderSay(row), renderStatus(status));
     }
     // A page Tabglutton has not read has nothing to preview.
     if (fate !== "track" && row.page) li.append(this.renderPeek(row));
@@ -1090,12 +1266,12 @@ export class DigestPanel {
     if (description) {
       body.append(el("p", "dk-excerpt", description));
     }
-    // A brief row (close, could-not-read) leaves the reason to this detail.
-    const onRow = inline && this.lens === "verdict" && fateHasLine(row.effectiveFate);
+    const onRow = inline && this.lens === "verdict";
     if (row.line) {
       body.append(this.renderLine(row, row.line));
-      // The agent's words are in the editor, and on its Reset once changed.
-      const agent = renderAgent(row, undefined, false);
+      // The agent's words are in the editor, and on its Reset once changed, unless
+      // they argued for a close the user did not agree to.
+      const agent = renderAgent(row, undefined, !fateHasLine(row.fate));
       if (agent.childElementCount > 1) body.append(agent);
     } else {
       body.append(renderAgent(row, undefined, !onRow));
@@ -1153,6 +1329,7 @@ export class DigestPanel {
     text.value = draft?.text ?? line.text;
     text.disabled = row.locked;
     text.setAttribute("aria-label", "The line to write");
+    text.placeholder = "Why keep it? Optional";
 
     const foot = el("div", "dk-note-foot");
     let topic: HTMLInputElement | undefined;
@@ -1190,7 +1367,11 @@ export class DigestPanel {
     text.addEventListener("input", recount);
     foot.append(count);
     if ((line.yours || line.topicYours) && !row.locked) {
-      const reset = button("quiet", "Reset", `Back to the agent’s words: ${row.reason}`);
+      const reset = button(
+        "quiet",
+        "Reset",
+        fateHasLine(row.fate) ? `Back to the agent’s words: ${row.reason}` : "Back to no words",
+      );
       reset.addEventListener("click", () => {
         this.draft = null;
         void this.saveLine(row, { text: null, topic: null });
@@ -1331,13 +1512,14 @@ export class DigestPanel {
    * Move one row. A fate key (1–5) or a fate button works down a list: in the
    * verdict lens a row that changes section leaves the place the user was
    * working through, so focus goes on to the row after it. In a site or topic group the row
-   * stays put, and so does focus.
+   * stays put, and so does focus. `follow` keeps focus on the row wherever it goes.
    */
-  private async setFate(index: number, fate: DigestFate): Promise<boolean> {
+  private async setFate(index: number, fate: DigestFate, follow = false): Promise<boolean> {
     await this.saving;
     const row = this.view?.items[index];
     if (!this.view || !row || row.locked) return false;
-    if (this.lens === "verdict" && fate !== row.effectiveFate && index === this.focusedIndex) {
+    const leaves = this.lens === "verdict" && fate !== row.effectiveFate;
+    if (leaves && !follow && index === this.focusedIndex) {
       const order = this.orderedIndices();
       const at = order.indexOf(index);
       const next = order[at + 1] ?? order[at - 1];
@@ -1354,9 +1536,10 @@ export class DigestPanel {
   }
 
   /**
-   * A dragged row landed on another fate. The list keeps its place, on the row
-   * after the one that left, as it does for the keys. Undo names the digest the
-   * drop was made in, since another one may be showing by then.
+   * A dragged row landed on another fate. The list keeps its place and the
+   * preview shows the row that moved, where a page taken out of Close has a line
+   * to write. Undo names the digest the drop was made in, since another one may
+   * be showing by then.
    */
   private async dropRow(index: number, fate: DigestFate): Promise<HTMLElement | null> {
     const digestId = this.view?.id;
@@ -1364,7 +1547,7 @@ export class DigestPanel {
     if (!digestId || !row) return null;
     const before = row.effectiveFate === row.fate ? null : row.effectiveFate;
     this.focusedIndex = index;
-    if (await this.setFate(index, fate)) {
+    if (await this.setFate(index, fate, true)) {
       this.host.toast(`Moved to ${FATE_NAME[fate]}`, () => {
         void sendMessage({
           type: "digest-set-fate",
@@ -1397,31 +1580,50 @@ export class DigestPanel {
     await sendMessage({ type: "digest-show", digestId: this.view.id, index });
   }
 
-  private async act(fate: DigestFate, action: DigestAction): Promise<void> {
+  /** Every section at once. How it came out is the end screen's to say. */
+  private async approve(): Promise<void> {
+    this.showList = false;
+    this.focusClaim.take();
+    const res = await this.press((digestId) => ({ type: "digest-approve", digestId }));
+    if (!res || this.ended) return;
+    const held = this.view ? digestEnding(this.view.items) : null;
+    this.host.toast(`Nothing changed. ${(held && endingText(held).problem) ?? ""}`.trim());
+  }
+
+  /**
+   * Send what was approved, and show the result. Null when nothing was sent or
+   * the background refused, which has then been said. `fate`: the one section
+   * pressed, or every section.
+   */
+  private async press(
+    message: (digestId: string) => DigestActMessage | DigestApproveMessage,
+    fate?: DigestFate,
+  ): Promise<Extract<DigestActResponse, { ok: true }> | null> {
     // An edit still being kept is part of what is approved, and one that was
     // refused is not what the user thinks they are approving.
     await this.saving;
-    if (!this.view || this.busy) return;
+    if (!this.view || this.busy) return null;
     const refused = this.draft?.error ? this.draft : null;
-    if (refused && this.view.items[refused.index]?.effectiveFate === fate) {
+    if (refused && (!fate || this.view.items[refused.index]?.effectiveFate === fate)) {
       this.focus(refused.index);
       this.host.toast(`Nothing written. ${refused.error}`);
-      return;
+      return null;
     }
     this.busy = true;
+    this.host.clearToast();
     this.render();
-    const id = this.view.id;
-    const res = await sendMessage<DigestActResponse>({ type: "digest-act", digestId: id, fate });
+    const res = await sendMessage<DigestActResponse>(message(this.view.id));
     this.busy = false;
     await this.refresh();
-    if (!res) {
-      this.host.toast("Nothing happened — the background page did not answer.");
-      return;
-    }
-    if (!res.ok) {
-      this.host.toast(res.error);
-      return;
-    }
+    if (res?.ok) return res;
+    this.host.toast(res?.error ?? "Nothing happened — the background page did not answer.");
+    return null;
+  }
+
+  private async act(fate: DigestFate, action: DigestAction): Promise<void> {
+    const res = await this.press((digestId) => ({ type: "digest-act", digestId, fate }), fate);
+    // The end screen says it, with its own Undo.
+    if (!res || this.ended) return;
     const summary = [
       actionSummary(action, {
         startedAt: 0,
@@ -1459,9 +1661,22 @@ export class DigestPanel {
     );
   }
 
+  /** Everything the digest did to the tabs, back to the list as it was. */
+  private undoAll(): Promise<void> {
+    this.focusClaim.take();
+    const wrote = this.view ? digestEnding(this.view.items).notes.length > 0 : false;
+    return this.sendUndo("digest-undo-all", ({ restored, failed = 0, moved = 0 }) =>
+      [
+        restored > 0 || moved === 0 ? `Reopened ${restored}` : `Put ${moved} back`,
+        ...(failed > 0 ? [`${failed} could not be reopened`] : []),
+        ...(wrote ? ["the lines stay in your notes"] : []),
+      ].join(" · "),
+    );
+  }
+
   private async sendUndo(
-    type: "digest-undo" | "digest-undo-move",
-    said: (res: { restored: number; failed?: number; skipped?: number }) => string,
+    type: "digest-undo" | "digest-undo-all" | "digest-undo-move",
+    said: (res: { restored: number; failed?: number; skipped?: number; moved?: number }) => string,
   ): Promise<void> {
     if (!this.view || this.busy) return;
     this.busy = true;
@@ -1496,6 +1711,7 @@ export class DigestPanel {
    * anything. Returns whether the key was handled.
    */
   handleKey(e: Pick<KeyboardEvent, "key" | "code" | "shiftKey">): boolean {
+    if (this.ended) return false;
     const key = e.key;
     if (key === "l" || key === "L") {
       this.setLens(nextLens(this.lens));
@@ -1547,7 +1763,9 @@ export class DigestPanel {
     }
     const fate = e.shiftKey ? undefined : FATE_KEYS.find((f) => f.key === key)?.fate;
     if (fate) {
-      void this.setFate(this.focusedIndex, fate);
+      void this.setFate(this.focusedIndex, fate).then(() =>
+        this.rowEl(this.focusedIndex)?.scrollIntoView({ block: "nearest" }),
+      );
       return true;
     }
     if (key === "Enter") {

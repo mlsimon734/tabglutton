@@ -4,11 +4,18 @@ All notable changes to Tabglutton are documented here.
 
 ## [0.6.2](https://github.com/mlsimon734/tabglutton/compare/v0.6.1...v0.6.2) (unreleased)
 
-Quieter screens. Controls that had nothing to act on are out of the way until they do. What the
-buttons and keys do is unchanged, and so are the bridge protocol and the manifest's permissions.
+Quieter screens, and a digest that ends. Controls that had nothing to act on are out of the way
+until they do. The bridge protocol and the manifest's permissions are unchanged. Update Gullet too:
+it writes the line of a tab you rescued without a reason.
 
 ### Changes
 
+- **One Approve for a whole digest.** The bar says what it will do ("Write 18 lines, close 48 tabs,
+  keep 2 open") and does it in one press. Each section's own button is still there when you point at
+  the section.
+- **A digest finishes on a Done screen:** what closed, what is still open and which notes got a line,
+  with one Undo for all of it. Anything that could not be done is named, with Try again.
+- **Every Close row says why the agent would close it,** without opening the preview.
 - **Tab rows are one line: the icon and the title.** The checkbox, address, age and a group's
   Select show when you point at a row or reach it with the keyboard. Every checkbox shows once
   something is selected, and a touch screen always shows everything.
@@ -27,6 +34,11 @@ buttons and keys do is unchanged, and so are the bridge protocol and the manifes
 
 ### Fixes
 
+- A tab you move out of Close no longer takes the agent's reason for closing it into your notes. Its
+  line starts empty, and is just the link if you leave it so.
+- Moving a row in a digest keeps your place in the list, and the preview stays on the row you moved.
+- The preview's buttons are in reach at every scroll position and never under the bar.
+- After Undo, two copies of one page can be closed again; they used to be left as "ambiguous".
 - The full view's action bar no longer runs off both sides of a window about 1040px wide.
 - The view switch and search box stay put when Digest appears or you select a tab.
 - The full view no longer lists or counts its own tab.

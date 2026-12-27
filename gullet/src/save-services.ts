@@ -97,6 +97,8 @@ export function readwise(http: typeof fetch = fetch): SaveService {
       // The API does not say whether saving again replaces a document's note, so
       // the line is put only on a document this call created.
       if (res.status === 200) return { noted: false };
+      // No words to add: the page is all there was to save.
+      if (!reason) return { noted: true };
       const noted = await call("PATCH", `/v3/update/${id}/`, key, signal, { notes: reason }).then(
         (r) => r.ok,
         () => false,

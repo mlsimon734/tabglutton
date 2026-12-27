@@ -2459,9 +2459,11 @@ browser.runtime.onMessage.addListener(
       case "digest-seen":
       case "digest-set-fate":
       case "digest-act":
+      case "digest-approve":
       case "digest-edit-line":
       case "digest-remove-line":
       case "digest-undo":
+      case "digest-undo-all":
       case "digest-undo-move":
       case "digest-show":
         await settingsReady;

@@ -130,8 +130,8 @@ you can undo.
 
 An agent that should not close anything on its own sends a **digest** instead: each tab gets
 one of five fates, which you review in the full view's Digest, moving any row you disagree
-with, before anything closes. The lines it would add to your notes are yours to edit, and
-none is written until you approve it.
+with, before anything closes. The lines it would add to your notes are yours to edit. One
+Approve then does the lot, and one Undo reopens every tab it closed.
 
 - **Track** — a deadline, or something in progress. It stays open, and once you
   approve it Gullet adds a line to a tracker note, with the due date when there is one.

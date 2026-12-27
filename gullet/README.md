@@ -190,8 +190,8 @@ the `digest_id` in its frontmatter — and never overwrites a note that is alrea
 ```
 
 A digest's lines go to the same place, but only after you approve them. In the Digest panel
-you can edit each line and the note it goes to; the section's button then has Gullet write
-them. A Note row's line goes to its topic note (`Routes/<topic>.md`, created if it is new), a
+you can edit each line and the note it goes to; Approve, or one section's own button, then has
+Gullet write them. A Note row's line goes to its topic note (`Routes/<topic>.md`, created if it is new), a
 Track row's to the tracker note (`Routes/Tracker.md`), and a Read row's to `Routes/Reading.md`
 when the reading list in Tabglutton's settings is a note: a link to the page and the one-line
 reason, a checkbox for "to try", for reading and for tracked items (with the due date),

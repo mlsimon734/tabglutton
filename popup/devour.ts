@@ -143,6 +143,7 @@ const groupCancelBtn = document.getElementById("group-cancel") as HTMLButtonElem
 const kbdBookmarkEl = document.getElementById("kbd-bookmark") as HTMLElement;
 const viewSwitchEl = document.getElementById("view-switch") as HTMLDivElement;
 const digestEl = document.getElementById("digest") as HTMLDivElement;
+const digestBarEl = document.getElementById("digest-bar") as HTMLElement;
 const digestWaitingEl = document.getElementById("digest-waiting") as HTMLSpanElement;
 const recentEl = document.getElementById("recent") as HTMLDivElement;
 
@@ -178,7 +179,9 @@ const state: CockpitState = {
 
 const digestPanel = new DigestPanel(digestEl, {
   toast: (text, undo) => toast.show(text, undo),
+  clearToast: () => toast.clear(),
   onList: () => renderViewSwitch(),
+  bar: digestBarEl,
 });
 
 const recentPanel = new RecentPanel(recentEl, {
